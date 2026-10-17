@@ -35,11 +35,11 @@ const grants = {
   audit: "API_AUDIT_SECRET RUN_CONTROL_AUDIT_SECRET CHAT_AUDIT_SECRET WORKSPACE_AUDIT_SECRET",
   "runtime-dsh": "RUNTIME_RUN_CONTROL_SECRET",
   knowledge: "RUN_CONTROL_KNOWLEDGE_SECRET KNOWLEDGE_RUN_CONTROL_SECRET",
-  web: "",
+  web: "WEB_SESSION_ENCRYPTION_KEY",
 };
 const urls = { api:["chat","workspace","catalog","run-control","quota","audit"], chat:["workspace","catalog","audit"],
   workspace:["run-control","audit"], "run-control":["chat","catalog","quota","audit"], "runtime-dsh":["run-control","workspace","knowledge"], knowledge:["run-control"] };
-const dbPrefixes = {chat:"CHAT",workspace:"WORKSPACE",catalog:"CATALOG_READ","run-control":"RUN_CONTROL",quota:"QUOTA",audit:"AUDIT_WRITER"};
+const dbPrefixes = {chat:"CHAT",workspace:"WORKSPACE",catalog:"CATALOG_READ","run-control":"RUN_CONTROL",quota:"QUOTA",audit:"AUDIT_WRITER",web:"WEB"};
 async function nativeEnv() { return parseEnv(await readFile(resolve(state,".env"),"utf8")); }
 async function model() {
   const env = parseEnv(await readFile(resolve(root,".env"),"utf8"));
@@ -58,7 +58,9 @@ export async function serviceEnvironment(name) {
   for(const service of urls[name] ?? []) env[service.toUpperCase().replaceAll("-","_")+"_URL"] = origin(service);
   if (dbPrefixes[name]) env.DATABASE_URL = native[dbPrefixes[name]+"_DATABASE_URL"];
   if (name === "catalog" && config.studioEnabled) env.CATALOG_STUDIO_DATABASE_URL = native.CATALOG_DATABASE_URL;
+  if (name === "catalog" && config.studioEnabled) for (const key of ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY"]) env["SKILL_" + key] = native[key];
   if (name === "web") Object.assign(env,{API_URL:origin("api"),STREAM_URL:origin("stream"),IAM_ISSUER:issuer,WEB_ORIGIN:"http://localhost:3000",IAM_CLIENT_ID:"agent-web"});
+  if (name === "web" && config.emailLoginEnabled) env.IAM_EMAIL_CLIENT_ID = "agent-web-email";
   if (["api","stream"].includes(name)) Object.assign(env,{IAM_ISSUER:issuer,IAM_JWKS_URL:issuer+"/protocol/openid-connect/certs",IAM_AUDIENCE:"agent-platform"});
   if (["stream","chat","run-control"].includes(name)) env.NATS_URL = "nats://127.0.0.1:4222";
   if (name === "workspace") for(const key of ["S3_ENDPOINT","S3_REGION","S3_BUCKET","S3_ACCESS_KEY","S3_SECRET_KEY"]) env[key] = native[key];
@@ -107,7 +109,7 @@ async function configure(javaHome) {
 }
 async function migrate() {
   const env = await nativeEnv();
-  for(const [service,prefix] of Object.entries({chat:"CHAT",workspace:"WORKSPACE",catalog:"CATALOG","run-control":"RUN_CONTROL",quota:"QUOTA",audit:"AUDIT",knowledge:"KNOWLEDGE"})) {
+  for(const [service,prefix] of Object.entries({chat:"CHAT",workspace:"WORKSPACE",catalog:"CATALOG","run-control":"RUN_CONTROL",quota:"QUOTA",audit:"AUDIT",knowledge:"KNOWLEDGE",web:"WEB"})) {
     await runNode(`dsh-agent-${service}/dist/migrate.js`,[],{DATABASE_URL:env[prefix+"_DATABASE_URL"]});
     console.log(`${service}: migrations ready`);
   }
@@ -134,6 +136,18 @@ async function setDefault(name) {
   await runNode("dsh-agent-catalog/dist/publish.js",["--file",resolve(state,name+".json"),"--tenant","local-dev","--default"],{DATABASE_URL:native.CATALOG_DATABASE_URL});
 }
 async function serve(name) {
+  if (name === "mailpit") {
+    const mail = await json(resolve(state,"mail-login.json"));
+    const child = spawn(resolve(root,".tools/mail-login/mailpit-1.31.5/mailpit.exe"),[
+      "--listen","127.0.0.1:8025","--smtp","127.0.0.1:1025","--allowed-hosts","localhost,127.0.0.1",
+      "--database",resolve(state,"mailpit.db"),"--max","100","--max-age","1h","--max-message-size","1",
+      "--smtp-max-recipients","1","--smtp-allowed-recipients","@example[.]invalid$","--smtp-disable-rdns",
+      "--disable-version-check","--block-remote-css-and-fonts","--quiet"
+    ],{cwd:state,env:{...systemEnvironment(),MP_UI_AUTH:`local:${mail.mailpitPassword}`},windowsHide:true,stdio:"inherit"});
+    child.once("error",()=>{console.error("Mailpit failed to start");process.exitCode=1;});
+    child.once("exit",code=>{process.exitCode=code ?? 1;});
+    return;
+  }
   if (name === "iam" || name === "nats") {
     const config = await settings(), native = await nativeEnv();
     let command,args,env = systemEnvironment();

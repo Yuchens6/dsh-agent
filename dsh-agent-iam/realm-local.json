@@ -18,7 +18,7 @@
     "serviceAccountsEnabled": false,
     "redirectUris": ["http://localhost:3000/callback"],
     "webOrigins": ["http://localhost:3000"],
-    "attributes": { "pkce.code.challenge.method": "S256" },
+    "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "http://localhost:3000/" },
     "protocolMappers": [
       {
         "name": "platform-audience",

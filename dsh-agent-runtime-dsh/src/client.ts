@@ -1,5 +1,5 @@
 import { SignJWT } from "jose";
-import { ModelCallReport, WorkerProgress, EXECUTION_INPUT_MAX_BYTES, type RunProgress } from "@dsh-agent/contracts";
+import { ModelCallReport, WorkerProgress, EXECUTION_INPUT_MAX_BYTES, KnowledgeSources, type RunProgress } from "@dsh-agent/contracts";
 import { UsageRecorded } from "@dsh-agent/contracts";
 import { z } from "zod";
 import { ClaimResult, ExecutionInput, Run, WorkspaceCapability, WorkspaceToolResult, KnowledgeToolResult, type ClaimedRun, type FinishRun, type AgentToolCall } from "@dsh-agent/contracts";
@@ -40,6 +40,11 @@ export function runtimeClient(config: { runControlUrl: string; workspaceUrl: str
   return {
     async claim(signal?: AbortSignal) { return (await control("/claim", undefined, ClaimResult, signal)).claim; },
     input: (claim: ClaimedRun, signal: AbortSignal) => control(path(claim) + "/input", claim.lease, ExecutionInput, signal, EXECUTION_INPUT_MAX_BYTES),
+    async knowledgeSources(claim: ClaimedRun, signal: AbortSignal) {
+      if (!knowledgeUrl) throw new RuntimeError("DEPENDENCY_UNAVAILABLE");
+      const cap = await control(path(claim) + "/knowledge-capability", claim.lease, WorkspaceCapability, signal);
+      return request(new URL("/execution/v1/sources", knowledgeUrl), cap.token, {}, KnowledgeSources, signal);
+    },
     heartbeat: (claim: ClaimedRun, signal: AbortSignal) => control(path(claim) + "/heartbeat", claim.lease, z.object({ leaseExpiresAt: z.iso.datetime() }).strict(), signal),
     finish: (claim: ClaimedRun, data: FinishRun) => control(path(claim) + "/result", data, Run),
     progress: (claim: ClaimedRun, sequence: number, report: RunProgress, signal: AbortSignal) =>
@@ -50,7 +55,20 @@ export function runtimeClient(config: { runControlUrl: string; workspaceUrl: str
       if (call.tool === "knowledge.search") {
         if (!knowledgeUrl) throw new RuntimeError("DEPENDENCY_UNAVAILABLE");
         const cap = await control(path(claim) + "/knowledge-capability", claim.lease, WorkspaceCapability, signal);
-        return request(new URL("/execution/v1/tools", knowledgeUrl), cap.token, call, KnowledgeToolResult, signal, 20_000);
+        try {
+          const result = await request(new URL("/execution/v1/tools", knowledgeUrl), cap.token, call, KnowledgeToolResult, signal, 20_000);
+          if (!("error" in result.result) && result.result.sourceId !== call.arguments.sourceId) throw new RuntimeError("INVALID_TOOL_RESPONSE");
+          return result;
+        }
+        catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof RuntimeError)) throw error;
+          const code = error.status === 403 ? "KNOWLEDGE_FORBIDDEN" : error.status === 400 ? "KNOWLEDGE_INVALID_REQUEST" :
+            error.code === "DEPENDENCY_UNAVAILABLE" || [429, 500, 502, 503, 504].includes(error.status) ? "KNOWLEDGE_UNAVAILABLE" : undefined;
+          // Only read-only retrieval failures are recoverable. Lease loss / invalid credentials stay fatal.
+          if (!code) throw error;
+          return KnowledgeToolResult.parse({ tool: call.tool, result: { error: { code } } });
+        }
       }
       // 不缓存能力，不自动重试写入；未知网络结果必须由上层终止运行并核对文件。
       const cap = await control(path(claim) + "/workspace-capability", claim.lease, WorkspaceCapability, signal);

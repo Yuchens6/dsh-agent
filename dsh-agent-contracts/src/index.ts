@@ -82,6 +82,8 @@ export const UpdateSession = z.object({ expectedRevision: z.number().int().posit
 export const SendMessage = z.object({
   content: z.string().trim().min(1).max(32_000),
 }).strict();
+export const StartConversation = CreateSession.extend({ content: SendMessage.shape.content }).strict();
+export type StartConversation = z.infer<typeof StartConversation>;
 export const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{8,128}$/);
 export const Session = z.object({
   id: ResourceId,
@@ -103,6 +105,7 @@ export const Message = z.object({
   createdAt: z.string(),
 }).strict();
 export type Message = z.infer<typeof Message>;
+export const StartedConversation = z.object({ session: Session, message: Message }).strict();
 export const PageQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   after: ResourceId.optional(),
@@ -139,12 +142,14 @@ const eventBase = {
 };
 export const AgentTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "knowledge.search"]);
 // 原生内存技能加载器仅用于进度展示，不授予远程工具调用权限。
-export const RuntimeTool = z.union([AgentTool, z.literal("skill")]);
+export const RuntimeTool = z.union([AgentTool, z.literal("skill"), z.literal("skill.resource")]);
+export const KnowledgeWarning = z.enum(["KNOWLEDGE_SOURCES_FILTERED", "KNOWLEDGE_FORBIDDEN", "KNOWLEDGE_UNAVAILABLE", "KNOWLEDGE_INVALID_REQUEST"]);
 // 公共事件使用白名单字段；上游额外字段（工具参数、内部路径、密钥等）会被剔除。
 export const PublicEvent = z.discriminatedUnion("eventType", [
   z.object({ ...eventBase, eventType: z.literal("run.status.v1"), payload: z.object({
     runId: ResourceId, messageId: ResourceId, attempt: z.number().int().nonnegative(),
-    phase: z.enum(["queued", "preparing", "waiting_model", "retrying_model", "tool", "workflow"]),
+    phase: z.enum(["queued", "preparing", "waiting_model", "retrying_model", "tool", "workflow", "warning"]),
+    code: KnowledgeWarning.optional(),
     stepState: z.enum(["running", "skipped", "succeeded"]).optional(),
     call: z.number().int().positive().optional(), stepId: z.string().optional(),
     tool: RuntimeTool.optional(),
@@ -202,6 +207,33 @@ export const WorkflowStep = z.object({ id: IdentityId, instructions: z.string().
   whenPreviousContains: z.string().min(1).max(200).optional() }).strict();
 export const WorkflowDefinition = z.object({ steps: z.array(WorkflowStep).min(1).max(8) }).strict();
 const SkillName = z.string().min(1).max(128).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+export const SkillReference = z.object({ id: IdentityId, version: z.number().int().positive() }).strict();
+export const SkillLibraryPolicy = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("auto") }).strict(), z.object({ mode: z.literal("off") }).strict(),
+  z.object({ mode: z.literal("selected"), skills: z.array(SkillReference).max(20) }).strict(),
+]);
+export const SkillUpload = z.object({
+  slug: SkillName, expectedVersion: z.number().int().min(0), visibility: z.enum(["private", "tenant"]),
+  archiveBase64: z.string().min(4).max(349528).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
+}).strict();
+export const SkillUpdate = z.object({ active: z.boolean(), expectedRevision: z.number().int().positive() }).strict();
+export const SkillSummary = z.object({
+  id: IdentityId, version: z.number().int().positive(), slug: SkillName, name: SkillName, description: z.string().min(1).max(1000),
+  visibility: z.enum(["private", "tenant"]), active: z.boolean(), revision: z.number().int().positive(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/), fileCount: z.number().int().min(1).max(21),
+  createdAt: z.iso.datetime(), canManage: z.boolean(),
+}).strict();
+export const SkillPage = z.object({ items: z.array(SkillSummary).max(200), enabled: z.boolean() }).strict();
+export const SkillResourcePath = z.string().min(1).max(240).regex(/^(?:references|assets)\/[a-zA-Z0-9_/-]+\.(?:md|txt|json|csv)$/)
+  .refine(path => path.split("/").every(part => part && part !== "." && part !== ".."));
+export const SkillResource = z.object({ path: SkillResourcePath, content: z.string().max(32768) }).strict();
+export const SkillPackage = z.object({ name: SkillName, description: z.string().min(1).max(1000),
+  instructions: z.string().min(1).max(8000), resources: z.array(SkillResource).max(20),
+  invocation: z.object({ modelInvocable: z.boolean(), userInvocable: z.boolean() }).strict(),
+}).strict();
+export const LibrarySkill = SkillPackage.extend({ id: IdentityId, version: z.number().int().positive(), digest: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+export const SkillSnapshot = z.object({ items: z.array(LibrarySkill).max(20) }).strict();
+export const SkillDetail = z.object({ skill: SkillSummary, package: SkillPackage }).strict();
 export const ApprovedSkill = z.object({
   id: IdentityId, version: z.number().int().positive(),
   name: SkillName.optional(), description: z.string().min(1).max(1000).optional(),
@@ -216,6 +248,7 @@ export const AgentDefinition = z.object({
   tools: z.array(AgentTool).max(4),
   knowledgeSources: z.array(IdentityId).min(1).max(16).optional(),
   skills: z.array(ApprovedSkill).max(10),
+  skillLibrary: SkillLibraryPolicy.optional(),
   execution: z.object({
     maxTurns: z.number().int().min(1).max(50), maxOutputTokens: z.number().int().min(1).max(32_768),
     timeoutSeconds: z.number().int().min(1).max(120),
@@ -250,7 +283,7 @@ export const StudioPublish = z.object({
   expectedVersion: z.number().int().min(0), base: DefinitionReference,
   name: z.string().trim().min(1).max(100), description: z.string().max(1000),
   systemPrompt: z.string().min(1).max(16_000), tools: z.array(AgentTool).max(4),
-  skills: z.array(ApprovedSkill).max(10), workflow: WorkflowDefinition.optional(),
+  skills: z.array(ApprovedSkill).max(10), skillLibrary: SkillLibraryPolicy.optional(), workflow: WorkflowDefinition.optional(),
 }).strict();
 export type StudioPublish = z.infer<typeof StudioPublish>;
 export const StudioAgent = z.object({ id: IdentityId, slug: z.string(), version: z.number().int().positive(),
@@ -283,6 +316,7 @@ export type RunLease = z.infer<typeof RunLease>;
 export const WorkerUsageReport = z.object({ lease: RunLease, report: ModelCallReport }).strict();
 export type WorkflowStep = z.infer<typeof WorkflowStep>;
 export const RunProgress = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("warning"), code: KnowledgeWarning }).strict(),
   z.object({ kind: z.literal("workflow"), stepId: IdentityId, state: z.enum(["running", "skipped", "succeeded"]),
     output: z.string().min(1).max(32_000).refine(value => value.isWellFormed() && !value.includes("\0")).optional() }).strict()
     .refine(value => (value.state === "succeeded") === (value.output !== undefined), "Only completed steps supply output"),
@@ -322,6 +356,7 @@ export const ExecutionContext = z.object({
 export type ExecutionContext = z.infer<typeof ExecutionContext>;
 export const ExecutionInput = z.object({
   runId: ResourceId, context: ExecutionContext, definition: AgentDefinition, capturedAt: z.iso.datetime(),
+  skillLibrary: z.array(LibrarySkill).max(20).optional(),
 }).strict();
 export type ExecutionInput = z.infer<typeof ExecutionInput>;
 export const WorkflowProgress = z.object({ runId: ResourceId, state: RunState, enabled: z.boolean(),
@@ -376,7 +411,18 @@ export const KnowledgeResult = z.object({ sourceId: IdentityId, truncated: z.boo
   entities: z.array(z.object({ name: z.string().max(200), type: z.string().max(100), description: z.string().max(1000) }).strict()).max(10),
   relationships: z.array(z.object({ source: z.string().max(200), target: z.string().max(200), description: z.string().max(1000) }).strict()).max(10),
 }).strict();
-export const KnowledgeToolResult = z.object({ tool: z.literal("knowledge.search"), result: KnowledgeResult }).strict();
+// A rejected read is explicit, never disguised as a successful empty retrieval.
+export const KnowledgeToolError = z.object({ error: z.object({ code: z.enum([
+  "KNOWLEDGE_FORBIDDEN", "KNOWLEDGE_UNAVAILABLE", "KNOWLEDGE_INVALID_REQUEST",
+]) }).strict() }).strict();
+export const KnowledgeToolResult = z.object({ tool: z.literal("knowledge.search"), result: z.union([KnowledgeResult, KnowledgeToolError]) }).strict();
+export const KnowledgeSources = z.object({ sourceIds: z.array(IdentityId).max(16)
+  .refine(ids => new Set(ids).size === ids.length) }).strict();
+// Discovery returns metadata only; it does not grant permission to execute a workflow step.
+export const KnowledgeSourceAuthorization = WorkspaceRunReference.extend({
+  sourceIds: KnowledgeSources.shape.sourceIds, actor: Principal, workspaceId: ResourceId, leaseExpiresAt: z.iso.datetime(),
+}).strict();
+export type KnowledgeSourceAuthorization = z.infer<typeof KnowledgeSourceAuthorization>;
 export const KnowledgeAuthorizationRequest = WorkspaceRunReference.extend({ tool: z.literal("knowledge.search"), sourceId: IdentityId }).strict();
 export const KnowledgeAuthorization = KnowledgeAuthorizationRequest.extend({ actor: Principal, workspaceId: ResourceId, leaseExpiresAt: z.iso.datetime() }).strict();
 export type KnowledgeAuthorization = z.infer<typeof KnowledgeAuthorization>;

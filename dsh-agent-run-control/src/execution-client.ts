@@ -1,6 +1,6 @@
 import { SignJWT } from "jose";
 import { z } from "zod";
-import { AgentDefinition, ExecutionContext, AssistantMessage, ExecutionInput, EXECUTION_INPUT_MAX_BYTES, type AssistantResult, type Principal, type Run } from "@dsh-agent/contracts";
+import { AgentDefinition, SkillSnapshot, ExecutionContext, AssistantMessage, ExecutionInput, EXECUTION_INPUT_MAX_BYTES, type AssistantResult, type Principal, type Run } from "@dsh-agent/contracts";
 import { RunError } from "./repository.js";
 
 export function executionClient(config: { chatUrl: string; catalogUrl: string; chatSecret: string; catalogSecret: string }) {
@@ -54,7 +54,9 @@ export function executionClient(config: { chatUrl: string; catalogUrl: string; c
       const context = await request("chat", actor, `/execution/v1/sessions/${run.sessionId}/messages/${run.messageId}/context`, ExecutionContext, undefined, EXECUTION_INPUT_MAX_BYTES);
       const definition = await request("catalog", actor,
         `/internal/v1/definitions/${context.binding.agentDefinitionId}/versions/${context.binding.agentDefinitionVersion}`, AgentDefinition);
-      return ExecutionInput.parse({ runId: run.id, context, definition, capturedAt: new Date().toISOString() });
+      const skillLibrary = definition.skillLibrary?.mode === "off" ? [] : (await request("catalog", actor,
+        `/internal/v1/definitions/${definition.id}/versions/${definition.version}/skills`, SkillSnapshot, undefined, 4 * 1024 * 1024)).items;
+      return ExecutionInput.parse({ runId: run.id, context, definition, ...(skillLibrary.length ? { skillLibrary } : {}), capturedAt: new Date().toISOString() });
     },
     async project(actor: Principal, sessionId: string, result: AssistantResult) {
       const message = await request("chat", actor, `/execution/v1/sessions/${sessionId}/assistant-results`, AssistantMessage, result);

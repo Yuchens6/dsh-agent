@@ -18,12 +18,13 @@ if (Buffer.byteLength(config) > 1024 * 1024) throw new Error("Sources configurat
 const sources = sourceRegistry(JSON.parse(config));
 if (sources.usesPostgres && !env.KNOWLEDGE_DATABASE_URL) throw new Error("Configure KNOWLEDGE_DATABASE_URL for PostgreSQL retrieval");
 const database = sources.usesPostgres ? postgres(env.KNOWLEDGE_DATABASE_URL!, { max: env.KNOWLEDGE_DB_POOL_MAX, maxWaiting: env.KNOWLEDGE_DB_MAX_WAITING }) : undefined;
+const authorizer = knowledgeAuthorizer({ capabilitySecret: env.RUN_CONTROL_KNOWLEDGE_SECRET,
+  serviceSecret: env.KNOWLEDGE_RUN_CONTROL_SECRET, runControlUrl: env.RUN_CONTROL_URL });
 const app = createKnowledgeApp({ sources, database,
   ready: async () => {
     if (database && (await database.query("SELECT id FROM knowledge.corpora WHERE id=ANY($1::text[])",[sources.corpusIds])).rows.length !== sources.corpusIds.length) throw new Error("Corpus unavailable");
   },
-  authorize: knowledgeAuthorizer({ capabilitySecret: env.RUN_CONTROL_KNOWLEDGE_SECRET,
-    serviceSecret: env.KNOWLEDGE_RUN_CONTROL_SECRET, runControlUrl: env.RUN_CONTROL_URL }),
+  authorize: authorizer, discover: authorizer.discover,
   maxInFlight: env.KNOWLEDGE_MAX_IN_FLIGHT, logger: true });
 try { await app.listen({ host: env.HOST, port: env.PORT }); } catch (error) { await database?.close(); throw error; }
 let stopping = false;

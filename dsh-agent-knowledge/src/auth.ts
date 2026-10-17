@@ -1,5 +1,6 @@
 import { jwtVerify, SignJWT } from "jose";
-import { WorkspaceRunReference, KnowledgeAuthorization } from "@dsh-agent/contracts";
+import { WorkspaceRunReference, KnowledgeAuthorization, KnowledgeSourceAuthorization } from "@dsh-agent/contracts";
+import type { z } from "zod";
 import { boundedJson, origin, KnowledgeError } from "./network.js";
 export function knowledgeAuthorizer(config: { capabilitySecret: string; serviceSecret: string; runControlUrl: string }) {
   const capabilityKey = new TextEncoder().encode(config.capabilitySecret), serviceKey = new TextEncoder().encode(config.serviceSecret);
@@ -15,22 +16,25 @@ export function knowledgeAuthorizer(config: { capabilitySecret: string; serviceS
       return WorkspaceRunReference.parse(payload.reference);
     } catch { throw new KnowledgeError(401, "UNAUTHENTICATED"); }
   }
-  return async (header: string | undefined, sourceId: string): Promise<KnowledgeAuthorization> => {
+  async function authorize<T extends KnowledgeAuthorization | KnowledgeSourceAuthorization>(header: string | undefined,
+    path: string, schema: z.ZodType<T>, sourceId?: string): Promise<T> {
     const reference = await verify(header);
     const token = await new SignJWT({ scope: "knowledge:authorize" }).setProtectedHeader({ alg: "HS256", typ: "JWT" })
       .setIssuer("dsh-agent-knowledge").setAudience("dsh-agent-run-control-authorization").setIssuedAt().setExpirationTime("30s").sign(serviceKey);
     try {
-      const response = await fetch(new URL("/authorization/v1/knowledge", base), { method: "POST", redirect: "error", signal: AbortSignal.timeout(2000),
-        headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify({ ...reference, tool: "knowledge.search", sourceId }) });
+      const response = await fetch(new URL(path, base), { method: "POST", redirect: "error", signal: AbortSignal.timeout(2000),
+        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify(sourceId === undefined ? reference : { ...reference, tool: "knowledge.search", sourceId }) });
       if (!response.ok) {
         await response.body?.cancel();
+        if (response.status === 401) throw new KnowledgeError(401, "UNAUTHENTICATED");
         if (response.status === 403) throw new KnowledgeError(403, "FORBIDDEN");
         if (response.status === 409) throw new KnowledgeError(409, "LEASE_LOST");
         throw new Error("Authorization unavailable");
       }
-      const authorized = KnowledgeAuthorization.parse(await boundedJson(response, 16 * 1024));
+      const authorized = schema.parse(await boundedJson(response, 16 * 1024));
       if (authorized.runId !== reference.runId || authorized.workerId !== reference.workerId || authorized.leaseId !== reference.leaseId ||
-        authorized.attempt !== reference.attempt || authorized.sourceId !== sourceId) throw new Error("Mismatched authorization");
+        authorized.attempt !== reference.attempt || sourceId !== undefined && (!("sourceId" in authorized) || authorized.sourceId !== sourceId)) throw new Error("Mismatched authorization");
       await verify(header);
       if (Date.parse(authorized.leaseExpiresAt) <= Date.now()) throw new KnowledgeError(409, "LEASE_LOST");
       return authorized;
@@ -38,5 +42,9 @@ export function knowledgeAuthorizer(config: { capabilitySecret: string; serviceS
       if (error instanceof KnowledgeError) throw error;
       throw new KnowledgeError(503, "DEPENDENCY_UNAVAILABLE");
     }
-  };
+  }
+  return Object.assign((header: string | undefined, sourceId: string) =>
+    authorize(header, "/authorization/v1/knowledge", KnowledgeAuthorization, sourceId), {
+    discover: (header: string | undefined) => authorize(header, "/authorization/v1/knowledge-sources", KnowledgeSourceAuthorization),
+  });
 }

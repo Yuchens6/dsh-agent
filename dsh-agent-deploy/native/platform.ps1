@@ -1,6 +1,7 @@
 param(
     [ValidateSet('Setup','Start','Stop','Status','Test','Restart')][string]$Action = 'Status',
-    [ValidateSet('api','chat','catalog','web','stream','workspace','run-control','runtime-dsh','quota','audit','knowledge')][string[]]$Services = @(),
+    [ValidateSet('api','chat','catalog','web','stream','workspace','run-control','runtime-dsh','quota','audit','knowledge','iam')][string[]]$Services = @(),
+    [switch]$AllowIamRestart,
     [string]$PostgresBin,
     [string]$JavaHome = 'D:\jdk23'
 )
@@ -156,9 +157,20 @@ if ($Action -eq 'Restart') {
         $managed = Get-ManagedProcess $name
         if ($managed) {
             $record = Get-Content -LiteralPath (Join-Path $stateDir "$name-process.json") -Raw | ConvertFrom-Json
-            if (!$record.gracefulStop) { throw "$name does not support a verified graceful restart. Stop it explicitly first." }
+            if ($name -eq 'iam' -and $AllowIamRestart) {
+                # Native Keycloak has no graceful Windows control channel; explicitly opt in.
+                & taskkill.exe /PID $managed.Id /T /F | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Could not stop verified local IAM process tree' }
+                if (!$managed.WaitForExit(10000)) { throw 'IAM process did not exit' }
+                Start-Managed $name
+                Wait-Ready $name
+                continue
+            }
+            if (!$record.gracefulStop) { throw "$name requires explicit -AllowIamRestart for a targeted local restart." }
             @{pid=$managed.Id;requestedAt=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stateDir "$name.stop.json") -Encoding UTF8
-            if (!$managed.WaitForExit(15000)) { throw "$name did not stop gracefully; refusing to force termination during a targeted restart." }
+            # Web drains bounded HTTP requests (up to 30s) and identity cleanup before exiting.
+            $graceMs = if ($name -eq 'web') { 45000 } else { 15000 }
+            if (!$managed.WaitForExit($graceMs)) { throw "$name did not stop gracefully; refusing to force termination during a targeted restart." }
         }
         Start-Managed $name
         Wait-Ready $name

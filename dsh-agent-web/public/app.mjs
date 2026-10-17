@@ -1,9 +1,12 @@
-import { toolNames, phaseNames, latestDefinitions, newDraft, validateDraft, parseFrames } from "./model.mjs";
+import { toolNames, phaseNames, knowledgeWarnings, latestDefinitions, newDraft, validateDraft, parseFrames } from "./model.mjs";
+import { conversationDraft, submitFirstMessage } from "./conversation.mjs";
+import { mountSkillLibrary } from "./skills.mjs";
 
 const root = document.querySelector("#app");
 const state = { tab: "agents", actor: null, definitions: [], studio: { enabled: false, canPublish: false, items: [] },
-  sessions: [], details: new Map(), draft: null, base: null, session: null, messages: [], running: false, runId: null, preview: "", progress: "", steps: [], dirty: false };
-let config, tokens, tokenUntil = 0, refreshing, streamStop, pollTimer, authEpoch = 0;
+  sessions: [], details: new Map(), draft: null, base: null, session: null, newConversation: null, messages: [], running: false, sending: false, runId: null, preview: "", progress: "", warnings: [], steps: [], dirty: false };
+let config, csrfToken, streamStop, pollTimer, authEpoch = 0;
+const authChannel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("dsh-auth");
 const $ = (tag, attrs = {}, ...children) => {
   const element = document.createElement(tag);
   for (const [key, value] of Object.entries(attrs)) {
@@ -35,34 +38,40 @@ const errors = { FORBIDDEN: "没有此操作的权限，请联系租户管理员
   VERSION_CONFLICT: "版本已变化，请刷新后重新编辑；不会覆盖已发布内容。", IDEMPOTENCY_CONFLICT: "请求与原幂等操作不一致。",
   QUOTA_EXCEEDED: "已达到配额或版本数量上限，请联系管理员。", DEPENDENCY_UNAVAILABLE: "后端暂不可用，请检查本地服务状态。",
   UNAUTHENTICATED: "登录已过期，请重新登录。", INVALID_REQUEST: "配置未通过后端校验，请检查名称、步骤预算与技能内容。" };
-async function exchange(body) {
-  const response = await fetch("/auth/token", { method: "POST", body: new URLSearchParams({ client_id: config.clientId, ...body }) });
-  if (!response.ok) throw new Error("身份认证失败，请重新登录。");
-  const value = await response.json(); tokens = value; tokenUntil = Date.now() + Number(value.expires_in) * 1000; return value.access_token;
+function clearLogin() {
+  authEpoch++; csrfToken = undefined; streamStop?.abort(); clearTimeout(pollTimer);
+  Object.assign(state, { actor: null, definitions: [], studio: { enabled: false, canPublish: false, items: [] },
+    sessions: [], details: new Map(), draft: null, base: null, session: null, newConversation: null, messages: [], running: false, sending: false, retryMessage: null, unsent: "",
+    runId: null, preview: "", progress: "", warnings: [], steps: [], dirty: false, pending: null });
+  render();
 }
-async function token() {
-  if (!tokens) throw new Error(errors.UNAUTHENTICATED);
-  if (Date.now() < tokenUntil - 30000) return tokens.access_token;
-  if (!refreshing) refreshing = exchange({ grant_type: "refresh_token", refresh_token: tokens.refresh_token }).finally(() => { refreshing = null; });
-  return refreshing;
+authChannel?.addEventListener("message", event => { if (event.data === "logout") { clearLogin(); notice("已在其他页面退出登录。"); } });
+async function session() {
+  const response = await fetch("/auth/session", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error("登录服务暂不可用，请稍后刷新。");
+  const value = await response.json(); csrfToken = value.csrfToken; return value;
+}
+async function authRequest(path, body) {
+  if (!csrfToken) await session();
+  const response = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json", "x-csrf-token": csrfToken },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error("登录状态已变化或服务不可用，请刷新页面后重试。");
+  return response.json();
 }
 async function api(path, method = "GET", body, key) {
-  const response = await fetch("/api/v1" + path, { method, headers: { authorization: "Bearer " + await token(),
+  const epoch = authEpoch;
+  const response = await fetch("/api/v1" + path, { method, credentials: "same-origin", headers: { ...(method === "GET" ? {} : { "x-csrf-token": csrfToken }),
     ...(body === undefined ? {} : { "content-type": "application/json" }), ...(key ? { "idempotency-key": key } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(20000) });
   const value = await response.json();
+  if (epoch !== authEpoch) throw new Error(errors.UNAUTHENTICATED);
+  if (response.status === 401) clearLogin();
   if (!response.ok) throw Object.assign(new Error((errors[value.error?.code] ?? "请求失败") + `（${response.status}）`), { status: response.status });
   return value;
 }
-async function login() {
-  const random = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-  const verifier = random(), oauthState = random();
-  const challenge = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-  sessionStorage.setItem("dsh-login", JSON.stringify({ verifier, state: oauthState, at: Date.now() }));
-  const url = new URL(config.issuer + "/protocol/openid-connect/auth");
-  url.search = new URLSearchParams({ client_id: config.clientId, redirect_uri: config.redirectUri, response_type: "code", scope: "openid", state: oauthState,
-    code_challenge_method: "S256", code_challenge: challenge, prompt: "login" }).toString();
-  location.assign(url);
+async function login(method = "password") {
+  const value = await authRequest("/auth/login", { method });
+  location.assign(value.authorizationUrl);
 }
 async function refresh() {
   const [actor, definitions, studio, sessions] = await Promise.all([api("/me"), api("/definitions"), api("/studio"), api("/sessions?limit=20")]);
@@ -74,6 +83,7 @@ async function detail(item) {
   return state.details.get(key);
 }
 async function go(tab) {
+  if (state.sending || state.skillBusy) throw new Error("请求正在提交，请稍候。");
   if (state.dirty && !await confirmAction("离开会丢弃未发布的修改，是否继续？")) return;
   state.draft = null; state.dirty = false; state.tab = tab; render();
 }
@@ -81,16 +91,19 @@ function shell() {
   const sidebar = $("aside", { class: "sidebar" }, $("a", { href: "/", class: "brand" }, $("span", { class: "brand-symbol" }, "d"), $("span", {}, "DSH", $("small", {}, "AGENT STUDIO"))),
     $("div", { class: "section-label" }, "构建与运行"));
   for (const [key, icon, label] of [["agents", "◈", "智能体"], ["workflows", "⌘", "工作流"], ["skills", "✦", "技能库"], ["chat", "▤", "对话测试"]])
-    sidebar.append(button($("span", {}, $("span", { class: "nav-icon" }, icon), label), () => go(key), "nav-item " + (state.tab === key ? "selected" : "")));
+    sidebar.append(button($("span", {}, $("span", { class: "nav-icon" }, icon), label), () => go(key), "nav-item " + (state.tab === key ? "selected" : ""), state.sending));
   sidebar.append($("div", { class: "section-label recent-label" }, "最近会话"));
-  for (const session of state.sessions.slice(0, 7)) sidebar.append(button(session.title, () => openSession(session), "recent", state.running));
-  if (!state.sessions.length) sidebar.append($("p", { class: "muted small sidebar-note" }, "运行一个智能体，开始新会话。"));
+  for (const session of state.sessions.slice(0, 7)) sidebar.append(button(session.title, () => openSession(session), "recent", state.running || state.sending));
+  if (!state.sessions.length) sidebar.append($("p", { class: "muted small sidebar-note" }, "发送第一条消息后，会话会出现在这里。"));
   sidebar.append($("div", { class: "sidebar-bottom" }, $("span", { class: "live-dot" }), "DSH 原生执行", $("small", {}, "权限由服务端校验")));
   const identity = state.actor ? $("div", { class: "identity" }, $("span", { class: "avatar" }, state.actor.uid.slice(0, 2).toUpperCase()),
     $("div", {}, $("strong", {}, state.actor.tenantId), $("small", {}, state.studio.canPublish ? "租户管理员" : "租户成员")),
     button("退出", async () => { if (state.running && !await confirmAction("退出只关闭当前页面连接，不会取消后台任务。重新登录后可从最近会话恢复。继续？")) return;
       if (state.dirty && !await confirmAction("退出会丢弃未发布修改。继续？")) return;
-      authEpoch++; tokens = null; streamStop?.abort(); clearTimeout(pollTimer); location.assign("/"); }, "quiet")) : button("登录工作台", login, "button primary");
+      const result = await authRequest("/auth/logout", {});
+      clearLogin(); authChannel?.postMessage("logout");
+      if (result.identityLogout === "pending" && !await confirmAction("平台已退出；身份服务暂不可用，后台将在限定时间内继续注销。是否仍尝试打开身份平台清理其登录状态？")) return;
+      location.assign(result.logoutUrl); }, "quiet")) : button("登录工作台", login, "button primary");
   return { sidebar, topbar: $("header", { class: "topbar" }, $("div", { class: "breadcrumb" }, "工作空间", $("span", {}, "/"), "智能体工作台"), identity) };
 }
 function render() {
@@ -109,7 +122,9 @@ function landing(parent) {
   heading(parent, "YOUR AGENT WORKSPACE", "让专业能力，成为智能体。", "组合技能，定义工作流，让团队在同一个受控工作空间里协作。");
   parent.append($("section", { class: "welcome-panel" }, $("div", {}, $("span", { class: "pill blue" }, "原生 DSH · 租户隔离"),
     $("h2", {}, "从一个想法，到一套可运行的流程。"), $("p", {}, "登录后查看租户已授权的智能体与工作流。管理员可接入文本技能、自定义执行步骤，并发布不可变版本。"),
-    button("登录并进入工作台 ↗", login, "button primary")), $("div", { class: "flow-illustration", "aria-label": "配置、原生执行与结果流程" },
+    $("div", { class: "actions" }, button("密码登录 ↗", login, "button primary"),
+      config.emailClientId ? button("邮箱验证码登录", () => login("email")) : null),
+    config.emailClientId ? $("p", { class: "small muted" }, "验证码仅发送至已有账号绑定且已验证的邮箱，不会自动注册或分配租户。") : null), $("div", { class: "flow-illustration", "aria-label": "配置、原生执行与结果流程" },
       $("div", { class: "mini-node" }, "01", $("strong", {}, "设定目标"), $("small", {}, "提示词 + 技能")), $("span", {}, "↓"),
       $("div", { class: "mini-node active" }, "02", $("strong", {}, "DSH 原生执行"), $("small", {}, "工具与步骤授权")), $("span", {}, "↓"),
       $("div", { class: "mini-node" }, "03", $("strong", {}, "实时获取结果"), $("small", {}, "状态 + 正文推送")))));
@@ -140,7 +155,7 @@ function definitionCard(item) {
     $("span", { class: "pill" }, own ? "租户自定义" : "平台模板")), $("h2", {}, item.name), $("p", { class: "description" }, item.description || "暂无描述"),
     $("div", { class: "tool-tags" }, ...item.tools.map(tool => $("span", {}, toolNames[tool]))),
     $("div", { class: "card-footer" }, $("span", { class: "muted small" }, `v${item.version}${item.isDefault ? " · 默认" : ""}`),
-      $("div", { class: "actions" }, button(own ? "编辑" : "查看 / 自定义", () => editDefinition(item), "quiet"), button("运行 ↗", () => launch(item), "button compact", state.running))));
+      $("div", { class: "actions" }, button(own ? "编辑" : "查看 / 自定义", () => editDefinition(item), "quiet"), button("运行 ↗", () => launch(item), "button compact", state.running || state.sending))));
 }
 async function chooseTemplate(workflow) {
   const templates = latestDefinitions(state.definitions).filter(item => !state.studio.items.some(own => own.id === item.id));
@@ -204,6 +219,25 @@ function editor(parent) {
         check("允许 /技能名 调用", invocation.userInvocable, value => invocation.userInvocable = value, !editable)), input));
   });
   form.append(skillPanel);
+  const policy = draft.skillLibrary ?? { mode: "auto" }, policyPanel = $("section", { class: "panel" }, $("h3", {}, "独立技能库使用策略"));
+  const mode = $("select", { "aria-label": "独立技能库使用策略", disabled: !editable },
+    $("option", { value: "auto" }, "自动发现当前用户获准使用的技能"), $("option", { value: "selected" }, "仅使用指定技能版本"), $("option", { value: "off" }, "不使用独立技能库"));
+  mode.value = policy.mode;
+  mode.addEventListener("change", () => { draft.skillLibrary = mode.value === "selected" ? { mode: "selected", skills: [] } : { mode: mode.value }; state.dirty = true; render(); });
+  policyPanel.append(mode, $("p", { class: "small muted" }, "DSH 自行决定加载哪个技能；服务端决定可用范围。每次运行冻结技能版本，在途运行不会被更新替换。上方内嵌技能保持兼容，不受此开关影响。"));
+  if (policy.mode === "selected") safely(async () => {
+    const available = await api("/skills"); if (!policyPanel.isConnected) return;
+    policyPanel.append($("p", { class: "small muted" }, "共享智能体请选择租户共享技能。个人技能不会随智能体发布而共享，其他成员运行时会被拒绝。"));
+    for (const skill of available.items.filter(item => item.active)) {
+      const selected = policy.skills.find(ref => ref.id === skill.id);
+      policyPanel.append(check(`${skill.name} · v${selected?.version ?? skill.version} · ${skill.visibility === "private" ? "个人" : "租户"}`, !!selected, enabled => {
+        policy.skills = enabled ? [...policy.skills, { id: skill.id, version: skill.version }] : policy.skills.filter(ref => ref.id !== skill.id);
+      }, !editable));
+    }
+    for (const ref of policy.skills.filter(ref => !available.items.some(item => item.active && item.id === ref.id)))
+      policyPanel.append(check(`不可用版本 ${ref.id} · v${ref.version}（取消勾选可移除）`, true, () => { policy.skills = policy.skills.filter(item => item !== ref); }, !editable));
+  });
+  form.append(policyPanel);
   const workflow = $("section", { class: "panel" }, $("div", { class: "panel-heading" }, $("h2", {}, "03 / 原生工作流"),
     check("启用多步骤流程", !!draft.workflow, enabled => { draft.workflow = enabled ? { steps: [{ id: "step-1", instructions: "根据用户任务输出结果。", maxTurns: 1, tools: [] }] } : undefined; render(); }, !editable)),
     $("p", { class: "muted small" }, "各步顺序执行；条件匹配上一成功步骤的输出。总调用预算不超过模板上限。"));
@@ -233,8 +267,12 @@ async function publish() {
   state.dirty = false; state.draft = null; state.tab = published.workflow ? "workflows" : "agents"; await refresh(); notice(`已发布 ${published.name} · v${published.version}`);
 }
 async function skillLibrary(parent) {
-  heading(parent, "SKILL LIBRARY", "把经验，变成可复用技能。", "从租户已授权定义中发现技能。自定义技能在智能体编辑页接入，并随版本一起发布。",
-    button("+ 创建并接入技能", () => chooseTemplate(false), "button primary", !state.studio.canPublish));
+  heading(parent, "SKILL LIBRARY", "独立上传，按需使用。", "个人技能与租户技能独立管理，不必先绑定智能体。");
+  const independent = $("section", {}); parent.append(independent);
+  await mountSkillLibrary(independent, { api, el: $, button, confirm: confirmAction, notice, canShare: state.studio.canPublish,
+    busy: value => { state.skillBusy = value; } });
+  if (!parent.isConnected) return;
+  parent.append($("h2", {}, "已有智能体内嵌技能（兼容）"));
   const grid = $("div", { class: "card-grid" }); parent.append(grid);
   const documents = await Promise.all(latestDefinitions(state.definitions).map(detail));
   if (!parent.isConnected) return;
@@ -249,14 +287,20 @@ async function skillLibrary(parent) {
   if (!skills.size) grid.append($("div", { class: "empty" }, "当前授权定义暂无技能。管理员可在智能体编辑页添加。"));
 }
 async function launch(item) {
-  if (state.running) throw new Error("请先等待当前运行结束。");
-  const session = await api("/sessions", "POST", { title: item.name + " · " + new Date().toLocaleString("zh-CN", { hour: "2-digit", minute: "2-digit" }), definition: { id: item.id, version: item.version } }, crypto.randomUUID());
-  state.sessions.unshift(session); await openSession(session);
+  if (state.running || state.sending || state.skillBusy) throw new Error("请先等待当前提交或运行结束。");
+  if (state.dirty && !await confirmAction("离开会丢弃未发布修改。继续？")) return;
+  if (state.newConversation?.attempt && !await confirmAction("上次发送可能已被接受。建议先重试原消息确认结果，或到最近会话核对。仍要另开对话？")) return;
+  streamStop?.abort(); clearTimeout(pollTimer);
+  Object.assign(state, { draft: null, dirty: false, session: null, newConversation: conversationDraft(item), tab: "chat",
+    messages: [], preview: "", progress: "", warnings: [], steps: [], runId: null, pending: null, unsent: "", retryMessage: null });
+  render();
 }
 async function openSession(session) {
-  if (state.running) throw new Error("当前有运行中的会话，请先完成或取消。");
+  if (state.running || state.sending || state.skillBusy) throw new Error("当前有正在提交或运行的会话，请先完成或取消。");
   if (state.dirty && !await confirmAction("离开会丢弃未发布修改。继续？")) return;
-  state.draft = null; state.dirty = false; state.session = session; state.tab = "chat"; state.preview = ""; state.progress = ""; state.steps = []; state.runId = null; state.pending = null; state.unsent = "";
+  if (state.newConversation?.attempt && !await confirmAction("上次发送结果尚未确认，切换后可在最近会话核对。继续？")) return;
+  streamStop?.abort(); clearTimeout(pollTimer);
+  state.draft = null; state.dirty = false; state.session = session; state.newConversation = null; state.retryMessage = null; state.tab = "chat"; state.preview = ""; state.progress = ""; state.warnings = []; state.steps = []; state.runId = null; state.pending = null; state.unsent = "";
   await loadHistory(); render();
   const runs = await api(`/runs?sessionId=${session.id}&limit=100`);
   const active = runs.items.find(run => ["queued", "running"].includes(run.state));
@@ -270,18 +314,19 @@ async function loadHistory() {
   state.messages = messages;
 }
 function chat(parent) {
-  heading(parent, "PLAYGROUND", state.session?.title ?? "与智能体对话", state.session ? `固定定义：${state.session.agentDefinitionId} · v${state.session.agentDefinitionVersion}` : "从智能体或工作流卡片点击“运行”，即可开始。",
+  heading(parent, "PLAYGROUND", state.session?.title ?? state.newConversation?.name ?? "与智能体对话", state.session ? `固定定义：${state.session.agentDefinitionId} · v${state.session.agentDefinitionVersion}` : state.newConversation ?
+    `新对话 · ${state.newConversation.definition.id} · v${state.newConversation.definition.version} · 发送第一条消息后才保存为会话` : "从智能体或工作流卡片点击“运行”，即可开始。",
     state.running && state.runId ? button("取消运行", async () => { await api(`/runs/${state.runId}/cancel`, "POST"); state.progress = "已请求取消，等待服务端终态"; updateChat(); }, "button danger") : null);
-  if (!state.session) { parent.append($("div", { class: "empty" }, "选一个智能体，开启第一轮对话。", button("浏览智能体", () => go("agents"), "button primary"))); return; }
+  if (!state.session && !state.newConversation) { parent.append($("div", { class: "empty" }, "选一个智能体，开启第一轮对话。", button("浏览智能体", () => go("agents"), "button primary"))); return; }
   const transcript = $("div", { class: "transcript", id: "transcript", role: "log", "aria-label": "会话消息" });
   const composer = $("form", { class: "composer" });
-  const input = $("textarea", { id: "message-input", rows: 3, placeholder: "描述你的任务，或输入 /技能名…", maxlength: 32000, "aria-label": "消息内容", disabled: state.running });
+  const input = $("textarea", { id: "message-input", rows: 3, placeholder: "描述你的任务，或输入 /技能名…", maxlength: 32000, "aria-label": "消息内容", disabled: state.running || state.sending });
   input.value = state.unsent ?? "";
   input.addEventListener("input", () => state.unsent = input.value);
-  const submit = $("button", { class: "button primary", type: "submit", disabled: state.running }, state.running ? "正在执行…" : "发送 ↑");
+  const submit = $("button", { class: "button primary", type: "submit", disabled: state.running || state.sending }, state.sending ? "正在提交…" : state.running ? "正在执行…" : "发送 ↑");
   composer.append(input, $("div", { class: "composer-footer" }, $("span", { class: "small muted" }, "技能和工作流由 DSH 执行 · 工具权限由平台校验"), submit));
   composer.addEventListener("submit", event => { event.preventDefault(); safely(() => send(input.value)); });
-  parent.append($("div", { class: "chat-layout" }, $("div", {}, transcript, composer), $("aside", { class: "panel run-panel" }, $("h3", {}, "执行状态"), $("div", { id: "run-status", role: "status" }), $("div", { id: "workflow-steps" }))));
+  parent.append($("div", { class: "chat-layout" }, $("div", {}, transcript, composer), $("aside", { class: "panel run-panel" }, $("h3", {}, "执行状态"), $("div", { id: "run-status", role: "status" }), $("div", { id: "run-warnings", role: "status" }), $("div", { id: "workflow-steps" }))));
   updateChat();
 }
 function updateChat() {
@@ -291,22 +336,30 @@ function updateChat() {
     $("div", { class: "message-content" }, state.preview || state.progress || "任务已接收，等待执行…"), $("small", { class: "muted" }, "预览可能变化，以最终回答为准。")));
   if (!state.messages.length && !state.running) transcript.append($("div", { class: "chat-empty" }, $("span", { class: "card-icon" }, "◈"), $("h2", {}, "准备就绪"), $("p", { class: "muted" }, "发送任务后，这里会实时显示状态与回答。")));
   document.querySelector("#run-status").textContent = state.progress || "等待输入";
+  document.querySelector("#run-warnings").replaceChildren(...state.warnings.map(code => $("p", { class: "small" }, knowledgeWarnings[code])));
   const labels = { pending: "等待", running: "进行中", succeeded: "完成", skipped: "已跳过", interrupted: "已中断" };
   document.querySelector("#workflow-steps").replaceChildren(...state.steps.map(step => $("div", { class: "step-status" }, $("strong", {}, step.id), $("span", { class: "pill" }, labels[step.state] ?? step.state))));
   transcript.scrollTop = transcript.scrollHeight;
 }
 async function send(content) {
   if (!content.trim() || state.running || state.sending) return;
+  if (!state.session && !state.newConversation) return;
   // Reuse the request key after an ambiguous network failure; never silently duplicate a submitted message.
-  if (!state.retryMessage || state.retryMessage.content !== content || state.retryMessage.session !== state.session.id)
+  if (state.session && (!state.retryMessage || state.retryMessage.content !== content || state.retryMessage.session !== state.session.id))
     state.retryMessage = { content, session: state.session.id, key: crypto.randomUUID() };
-  state.sending = true;
-  const sendButton = document.querySelector('.composer button[type="submit"]');
-  if (sendButton) { sendButton.disabled = true; sendButton.textContent = "正在提交…"; }
+  state.sending = true; render();
   let pending;
-  try { pending = await api(`/sessions/${state.session.id}/messages`, "POST", { content }, state.retryMessage.key); }
-  finally { state.sending = false; if (sendButton) { sendButton.disabled = false; sendButton.textContent = "发送 ↑"; } }
-  state.pending = pending; state.retryMessage = null; state.unsent = ""; state.running = true; state.runId = null; state.preview = ""; state.steps = []; state.progress = "任务已接收，正在排队";
+  try {
+    if (state.newConversation) {
+      const started = await submitFirstMessage(state.newConversation, content, api);
+      state.session = started.session; state.newConversation = null; pending = started.message;
+      state.sessions = [started.session, ...state.sessions.filter(item => item.id !== started.session.id)];
+    } else pending = await api(`/sessions/${state.session.id}/messages`, "POST", { content }, state.retryMessage.key);
+  } catch (error) {
+    state.progress = state.newConversation?.attempt ? "发送结果尚未确认，请重试原消息；不会自动重发。" : "消息未提交，请检查后重试。";
+    throw error;
+  } finally { state.sending = false; render(); }
+  state.pending = pending; state.retryMessage = null; state.unsent = ""; state.running = true; state.runId = null; state.preview = ""; state.warnings = []; state.steps = []; state.progress = "任务已接收，正在排队";
   if (!state.messages.some(message => message.id === pending.id)) state.messages.push(pending);
   render(); watch();
 }
@@ -340,7 +393,7 @@ function watch() {
     while (isCurrent()) {
       try {
         const capability = await api(`/sessions/${sessionId}/subscription`, "POST");
-        const response = await fetch(`/events/v1/sessions/${sessionId}`, { headers: { authorization: "Bearer " + await token(), "x-session-capability": capability.token,
+        const response = await fetch(`/events/v1/sessions/${sessionId}`, { credentials: "same-origin", headers: { "x-session-capability": capability.token,
           ...(cursor ? { "last-event-id": cursor } : {}) }, signal });
         if (response.status === 409) { cursor = undefined; await response.body?.cancel(); throw new Error("事件游标已过期"); }
         if (!response.ok) { await response.body?.cancel(); throw new Error("事件连接失败"); }
@@ -354,7 +407,11 @@ function watch() {
               cursor = frame.id ?? cursor; const event = frame.event, payload = event.payload;
               if (payload?.messageId !== messageId) continue;
               if (payload.runId) state.runId = payload.runId;
-              if (event.eventType === "run.status.v1") state.progress = payload.phase === "workflow" ? `步骤 ${payload.stepId} · ${payload.stepState}` : (phaseNames[payload.phase] ?? payload.phase) + (payload.tool ? ` · ${toolNames[payload.tool] ?? payload.tool}` : "");
+              if (event.eventType === "run.status.v1") {
+                if (payload.phase === "warning") {
+                  if (Object.hasOwn(knowledgeWarnings, payload.code) && !state.warnings.includes(payload.code)) state.warnings.push(payload.code);
+                } else state.progress = payload.phase === "workflow" ? `步骤 ${payload.stepId} · ${payload.stepState}` : (phaseNames[payload.phase] ?? payload.phase) + (payload.tool ? ` · ${toolNames[payload.tool] ?? payload.tool}` : "");
+              }
               if (event.eventType === "run.output.preview.v1" || event.eventType === "run.output.snapshot.v1") state.preview = payload.text ?? "";
               updateChat();
             }
@@ -372,12 +429,10 @@ function watch() {
 window.addEventListener("beforeunload", event => { if (state.dirty) { event.preventDefault(); event.returnValue = ""; } });
 await safely(async () => {
   config = await (await fetch("/config")).json();
-  if (location.pathname === "/callback") {
-    const params = new URLSearchParams(location.search), saved = JSON.parse(sessionStorage.getItem("dsh-login") ?? "null");
-    sessionStorage.removeItem("dsh-login"); history.replaceState(null, "", "/");
-    if (!saved || Date.now() - saved.at > 600000 || params.get("state") !== saved.state || !params.get("code")) throw new Error("登录状态校验失败，请重新登录。");
-    const epoch = authEpoch; await exchange({ grant_type: "authorization_code", code: params.get("code"), code_verifier: saved.verifier, redirect_uri: config.redirectUri });
-    if (epoch === authEpoch) await refresh();
-  }
+  sessionStorage.removeItem("dsh-login"); // Remove obsolete PKCE state left by an older build.
+  const failed = new URLSearchParams(location.search).has("auth_error");
+  if (location.search) history.replaceState(null, "", "/");
+  if ((await session()).authenticated) await refresh();
+  if (failed) notice("登录未完成或已过期，请重新登录。", true);
 });
 render();

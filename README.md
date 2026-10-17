@@ -6,6 +6,10 @@
 
 项目交接入口：[项目 Wiki（知识库）](docs/WIKI.zh-CN.md)，汇总当前架构、服务职责、权限边界、接口、积分、实时反馈、部署状态与待完成事项。
 
+2026-10-16 已接入[独立技能库](docs/skill-library.zh-CN.md)：上传技能 ZIP（压缩包）后，DSH（DeepSeek 智能体执行框架）可在执行用户授权范围内自动选择，无需先编辑智能体。支持个人／租户共享、不可变版本、指定版本策略和只读文本资源；186 项回归及真实模型加载通过，详见[验收报告](docs/testing/skill-library-report-2026-10-16.zh-CN.md)。
+
+2026-10-15 新增[邮箱验证码登录与发信提供方接口](docs/email-login.zh-CN.md)：复用 Keycloak（身份平台），支持本地 Mailpit、Resend、阿里云的统一配置与显式切换；151 项自动化回归通过。Resend 为新模板默认值，但未自动切换本机配置、未验证真实云邮件投递。
+
 新增 [Agent Studio（智能体工作台）](docs/agent-studio.zh-CN.md)：`dsh-agent-web` 支持技能、工作流配置和受限发布，租户成员可选择已有流程创建会话。137 项回归通过；经批准已完成本机持久启用，并在真实浏览器验证管理员发布、成员运行与 DeepSeek 两步工作流，访问 `http://localhost:3000`。不代表生产或高并发验收完成。
 
 2026-10-11 已完成[本地测试报告](docs/testing/local-test-report-2026-10-11.zh-CN.md)：130 项回归、38 项本机验收及两轮真实模型对话通过；[测试用例与复现方法](docs/testing/local-test-cases.zh-CN.md)包含执行脚本、预期结果与测试边界。此结论不代表生产或高并发验收通过。

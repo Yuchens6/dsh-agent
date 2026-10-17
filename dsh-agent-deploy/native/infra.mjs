@@ -14,9 +14,9 @@ const state = resolve(root, ".local/native");
 const roles = {
   chat: "CHAT", iam: "IAM", workspace: "WORKSPACE", catalog: "CATALOG",
   catalog_reader: "CATALOG_READ", run_control: "RUN_CONTROL", quota: "QUOTA",
-  audit: "AUDIT", audit_writer: "AUDIT_WRITER", knowledge: "KNOWLEDGE", knowledge_reader: "KNOWLEDGE_READ",
+  audit: "AUDIT", audit_writer: "AUDIT_WRITER", knowledge: "KNOWLEDGE", knowledge_reader: "KNOWLEDGE_READ", web: "WEB",
 };
-const owners = ["chat", "iam", "workspace", "catalog", "run_control", "quota", "audit", "knowledge"];
+const owners = ["chat", "iam", "workspace", "catalog", "run_control", "quota", "audit", "knowledge", "web"];
 const secret = () => randomBytes(32).toString("hex");
 const exists = async path => { try { await access(path); return true; } catch (e) { if (e.code === "ENOENT") return false; throw e; } };
 const saveNew = (name, data) => writeFile(resolve(state, name), data, { flag: "wx", mode: 0o600 });

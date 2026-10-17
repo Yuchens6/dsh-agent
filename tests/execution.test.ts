@@ -187,7 +187,8 @@ test("执行 HTTP：独立凭据、精确版本授权、有效租约快照与助
   await catalog.publish(definition, alice.tenantId, true);
   const chatApp = createChatApp({ repository: chat, authenticate: chatVerifier(secret), authenticateExecution: executionVerifier(chatKey),
     ready: async () => {}, signCapability: async () => ({}) });
-  const catalogApp = createCatalogApp({ repository: catalog, authenticate: catalogVerifier({ api: serviceSecrets.apiCatalog, chat: serviceSecrets.chatCatalog, runControl: catalogKey }), ready: async () => {} });
+  const catalogApp = createCatalogApp({ repository: catalog, authenticate: catalogVerifier({ api: serviceSecrets.apiCatalog, chat: serviceSecrets.chatCatalog, runControl: catalogKey }),
+    authenticateSkillExecution: catalogVerifier({ api: serviceSecrets.apiCatalog, chat: serviceSecrets.chatCatalog, runControl: catalogKey }, ["dsh-agent-run-control"]), ready: async () => {} });
   const chatUrl = await chatApp.listen({ host: "127.0.0.1", port: 0 });
   const catalogUrl = await catalogApp.listen({ host: "127.0.0.1", port: 0 });
   const client = executionClient({ chatUrl, catalogUrl, chatSecret: chatKey, catalogSecret: catalogKey });

@@ -8,6 +8,7 @@ export async function serviceDatabase(...schemas: Array<"chat" | "workspace" | "
     await pg.exec("CREATE SCHEMA " + schema);
     await pg.exec(await readFile(new URL("../dsh-agent-" + schema.replaceAll("_", "-") + "/migrations/001_initial.sql", import.meta.url), "utf8"));
     if (schema === "catalog") await pg.exec(await readFile(new URL("../dsh-agent-catalog/migrations/002_studio.sql", import.meta.url), "utf8"));
+    if (schema === "catalog") await pg.exec(await readFile(new URL("../dsh-agent-catalog/migrations/003_skills.sql", import.meta.url), "utf8"));
     if (schema === "chat" || schema === "run_control") {
       await pg.exec(await readFile(new URL("../dsh-agent-" + schema.replaceAll("_", "-") + "/migrations/002_execution.sql", import.meta.url), "utf8"));
     }

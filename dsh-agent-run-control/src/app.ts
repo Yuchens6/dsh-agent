@@ -100,5 +100,12 @@ export function createRunControlApp(options: {
     z.object({}).strict().parse(req.query);
     return options.repository.authorizeKnowledge(KnowledgeAuthorizationRequest.parse(req.body));
   });
+  app.post("/authorization/v1/knowledge-sources", { onRequest: async req => {
+    if (!options.authenticateKnowledge) throw new RunError(401, "UNAUTHENTICATED");
+    await options.authenticateKnowledge(req.headers.authorization);
+  } }, async req => {
+    z.object({}).strict().parse(req.query);
+    return options.repository.authorizeKnowledgeSources(req.body);
+  });
   return app;
 }

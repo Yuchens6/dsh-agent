@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { login, converse } from "./client.mjs";
+import { webLogin } from "./web-client.mjs";
 import { settings, state } from "./platform.mjs";
 import { parseFrames } from "../../dsh-agent-web/public/model.mjs";
 
@@ -14,7 +15,7 @@ const report = { startedAt: new Date().toISOString(), liveModel: live, checks: [
 const pass = name => { report.checks.push(name); console.log("PASS " + name); };
 async function request(token, method, path, body, expected = 200, key) {
   const response = await fetch(origin + "/api/v1" + path, { method, redirect: "error", signal: AbortSignal.timeout(15000),
-    headers: { origin, ...(token ? { authorization: "Bearer " + token } : {}),
+    headers: { origin, ...(token ? { cookie: token.cookie, "x-csrf-token": token.csrf } : {}),
       ...(body === undefined ? {} : { "content-type": "application/json" }), ...(key ? { "idempotency-key": key } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   assert.equal(response.status, expected, `${method} ${path.split("?")[0]} returned an unexpected HTTP status`);
@@ -27,7 +28,7 @@ async function replay(token, sessionId, runId, after) {
   try {
     const response = await fetch(origin + `/events/v1/sessions/${sessionId}`, { redirect: "error",
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]), headers: {
-        authorization: "Bearer " + token, "x-session-capability": capability.token, ...(after ? { "last-event-id": after } : {}) } });
+        cookie: token.cookie, "x-session-capability": capability.token, ...(after ? { "last-event-id": after } : {}) } });
     assert.equal(response.status, 200, "Same-origin SSE proxy failed");
     const decoder = new TextDecoder(); let buffer = "";
     for await (const chunk of response.body) {
@@ -45,7 +46,7 @@ try {
   const config = await settings();
   const adminIndex = config.users.findIndex(user => user.username === "studio-admin");
   assert.ok(adminIndex >= 0, "Enable Studio with studio.mjs setup first");
-  const [member, other, admin] = await Promise.all([login(0), login(1), login(adminIndex)]);
+  const [member, other, admin] = await Promise.all([webLogin(0), webLogin(1), webLogin(adminIndex)]);
   await request(null, "GET", "/studio", undefined, 401);
   const identities = await Promise.all([member, other, admin].map(token => request(token, "GET", "/me")));
   assert.ok(identities.slice(0, 2).every(actor => !actor.roles.includes("tenant-admin")));
@@ -87,7 +88,7 @@ try {
   pass("Same-origin session selection, idempotency binding and cross-user history/subscription denial");
   report.definition = selection; report.sessionId = session.id;
   if (live) {
-    const result = await converse(member, session, "/brief-answer\n请用中文简述共享工作流配置为何不会自动授予其他成员的私有文件访问权。这是本地部署验收，不要调用文件或知识库工具。");
+    const result = await converse(await login(0), session, "/brief-answer\n请用中文简述共享工作流配置为何不会自动授予其他成员的私有文件访问权。这是本地部署验收，不要调用文件或知识库工具。");
     assert.match(result.answer, /STUDIO-SKILL-OK/);
     assert.ok(!result.events.some(event => event.payload?.tool));
     const run = await request(member, "GET", `/runs/${result.runId}`);

@@ -184,6 +184,7 @@ function fakeClient(data: ExecutionInput) {
     actor: alice, lease: { leaseId: randomUUID(), attempt: 1 }, leaseExpiresAt: new Date(Date.now() + 30_000).toISOString(), deadlineAt: new Date(Date.now() + 120_000).toISOString() };
   const results: unknown[] = [];
   const client: RuntimeClient = { claim: async () => claim, input: async () => data,
+    knowledgeSources: async () => ({ sourceIds: data.definition.knowledgeSources ?? [] }),
     usage: async () => ({ recorded: true }),
     progress: async () => ({ recorded: true }),
     heartbeat: async () => ({ leaseExpiresAt: claim.leaseExpiresAt }), release: async () => { throw new Error("Must not acknowledge remote quiescence"); },
@@ -221,20 +222,47 @@ test("运行工作进程：续租丢失终止、定义超时、终态重传不�
   assert.equal((denied.results[0] as { failureCode: string }).failureCode, "QUOTA_EXCEEDED");
 });
 
+test("知识错误恢复边界：服务不可用可降级，认证/租约/进度记录错误不可吞掉", async t => {
+  for (const code of [401, 409, 503]) {
+    const data = input(); data.definition.tools.push("knowledge.search"); data.definition.knowledgeSources = ["handbook"];
+    const fake = fakeClient(data), progress: RunProgress[] = []; let executions = 0;
+    fake.client.knowledgeSources = async () => { throw new RuntimeError("REQUEST_FAILED", code); };
+    fake.client.progress = async (_claim, _sequence, report) => { progress.push(report); return { recorded: true }; };
+    await executeClaim(fake.client, fake.claim, async snapshot => {
+      executions++; assert.equal(snapshot.definition.tools.includes("knowledge.search"), false); return "Explain unavailable retrieval.";
+    }, AbortSignal.timeout(5000));
+    assert.equal(executions, code === 503 ? 1 : 0);
+    assert.equal((fake.results[0] as { state: string }).state, code === 503 ? "succeeded" : "failed");
+    assert.deepEqual(progress, code === 503 ? [{ kind: "warning", code: "KNOWLEDGE_UNAVAILABLE" }] : []);
+  }
+  const data = input(); data.definition.tools.push("knowledge.search"); data.definition.knowledgeSources = ["handbook"];
+  const fake = fakeClient(data);
+  fake.client.tool = async () => ({ tool: "knowledge.search", result: { error: { code: "KNOWLEDGE_FORBIDDEN" } } });
+  fake.client.progress = async (_claim, _sequence, report) => {
+    if (report.kind === "warning") throw new RuntimeError("ACK_UNAVAILABLE", 503);
+    return { recorded: true };
+  };
+  const model = await modelServer([{ tool: "knowledge_search", args: { sourceId: "handbook", query: "question", keywords: ["question"] } }, { text: "must not run" }]); t.after(model.close);
+  await executeClaim(fake.client, fake.claim, processExecutor({ apiKey: "test-key", baseUrl: model.url, maxToolCalls: 2 }), AbortSignal.timeout(10000));
+  assert.equal(model.requests.length, 1);
+  assert.equal((fake.results[0] as { state: string }).state, "failed");
+});
+
 test("运行器跨服务闭环：真实 DSH 子进程经能力授权写读文件，终态投影到会话", async t => {
   // 分开数据库实例，避免测试夹具把跨服务事务错误地串行化成同一连接。
   const chatDb = await serviceDatabase("chat", "catalog"), runDb = await serviceDatabase("run_control"), workspaceDb = await serviceDatabase("workspace");
   t.after(async () => { await chatDb.pg.close(); await runDb.pg.close(); await workspaceDb.pg.close(); });
   const workspace = new WorkspaceRepository(workspaceDb.db, new MemoryBlobs());
   const owned = await workspace.ensure(alice), foreign = await workspace.ensure(bob);
-  await workspace.write(bob, foreign.id, { path: "notes.txt", content: "private", expectedVersion: null });
+  await workspace.write(bob, foreign.id, { path: "notes.txt", content: "OTHER_USER_PRIVATE_CONTENT_SENTINEL", expectedVersion: null });
   const catalog = new CatalogRepository(chatDb.db); await catalog.publish(definition, alice.tenantId, true);
   const chat = new ChatRepository(chatDb.db, async () => ({ workspaceId: owned.id, agentDefinitionId: definition.id, agentDefinitionVersion: 1 }));
   const chatKey = "test-only-runtime-e2e-run-chat-secret-32", catalogKey = "test-only-runtime-e2e-run-catalog-secret-32";
   const workerKey = "test-only-runtime-e2e-worker-secret-32", capKey = "test-only-runtime-e2e-capability-secret-32", authKey = "test-only-runtime-e2e-authorization-secret-32";
   const chatApp = createChatApp({ repository: chat, authenticate: chatVerifier(secret), authenticateExecution: executionVerifier(chatKey),
     signCapability: async () => { throw new Error("Not used"); }, ready: async () => {} });
-  const catalogApp = createCatalogApp({ repository: catalog, authenticate: catalogVerifier({ api: serviceSecrets.apiCatalog, chat: serviceSecrets.chatCatalog, runControl: catalogKey }), ready: async () => {} });
+  const catalogApp = createCatalogApp({ repository: catalog, authenticate: catalogVerifier({ api: serviceSecrets.apiCatalog, chat: serviceSecrets.chatCatalog, runControl: catalogKey }),
+    authenticateSkillExecution: catalogVerifier({ api: serviceSecrets.apiCatalog, chat: serviceSecrets.chatCatalog, runControl: catalogKey }, ["dsh-agent-run-control"]), ready: async () => {} });
   t.after(async () => { await chatApp.close(); await catalogApp.close(); });
   const resolver = executionClient({ chatUrl: await chatApp.listen({ host: "127.0.0.1", port: 0 }),
     catalogUrl: await catalogApp.listen({ host: "127.0.0.1", port: 0 }), chatSecret: chatKey, catalogSecret: catalogKey });
@@ -257,7 +285,7 @@ test("运行器跨服务闭环：真实 DSH 子进程经能力授权写读文件
   await executeClaim(client, claim, processExecutor({ apiKey: "test-key", baseUrl: model.url, maxToolCalls: 5 }), AbortSignal.timeout(15_000));
   assert.equal((await runs.get(alice, run.id)).state, "succeeded");
   assert.equal((await workspace.read(alice, owned.id, "notes.txt")).content, "my notes");
-  assert.equal((await workspace.read(bob, foreign.id, "notes.txt")).content, "private");
+  assert.equal((await workspace.read(bob, foreign.id, "notes.txt")).content, "OTHER_USER_PRIVATE_CONTENT_SENTINEL");
   assert.equal(await runs.projectBatch(resolver.project), "projected");
   const history = (await chat.history(alice, session.id, 10)).items;
   assert.equal(history.length, 2); assert.equal(history[1]!.role, "assistant");
@@ -267,7 +295,7 @@ test("运行器跨服务闭环：真实 DSH 子进程经能力授权写读文件
   assert.equal(measured.length, 3);
   assert.deepEqual(measured.map(row => (row.final_report as { tokens: unknown }).tokens), Array(3).fill({ inputTokens: 10, outputTokens: 5 }));
   const wire = JSON.stringify(model.requests);
-  assert.doesNotMatch(wire, /private|runtime-e2e|Bearer/);
+  assert.doesNotMatch(wire, /OTHER_USER_PRIVATE_CONTENT_SENTINEL|runtime-e2e|Bearer/);
   await assert.rejects(client.tool(claim, { tool: "workspace.list", arguments: { limit: 20 } }, new AbortController().signal), /LEASE_LOST/);
 });
 
@@ -334,6 +362,40 @@ function nativeWorkflowInput() {
   ] };
   return data;
 }
+
+test("独立技能原生提供方：目录按需加载、资料只读且须先加载、无宿主或其他技能资源", async t => {
+  const data = input(); data.definition.tools = [];
+  data.skillLibrary = [{ id: "library-a", version: 1, name: "review-kit", digest: "a".repeat(64), description: "Review using a checklist",
+    instructions: "Read references/checklist.md before answering.", invocation: { modelInvocable: true, userInvocable: true },
+    resources: [{ path: "references/checklist.md", content: "PRIVATE-RESOURCE-CONTENT" }] }];
+  const model = await modelServer([{ tool: "skill_resource", args: { name: "review-kit", path: "references/checklist.md" } },
+    { tool: "skill", args: { name: "review-kit" } }, { tool: "skill_resource", args: { name: "review-kit", path: "references/checklist.md" } },
+    { tool: "skill_resource", args: { name: "other-user-kit", path: "references/checklist.md" } }, { text: "Read authorized reference." }]); t.after(model.close);
+  const progress: RunProgress[] = [];
+  const result = await runEngine(data, deepseekProvider("test-key", model.url), async () => { throw new Error("No remote tools expected"); }, new AbortController().signal, 8,
+    undefined, async report => { progress.push(report); });
+  assert.equal(result, "Read authorized reference.");
+  assert.doesNotMatch(JSON.stringify(model.requests[0]), /PRIVATE-RESOURCE-CONTENT|Read references\/checklist/);
+  assert.match(JSON.stringify(model.requests[1]), /resource access denied/);
+  assert.doesNotMatch(JSON.stringify(model.requests[2]), /PRIVATE-RESOURCE-CONTENT/);
+  assert.match(JSON.stringify(model.requests[3]), /PRIVATE-RESOURCE-CONTENT/);
+  assert.equal(progress.filter(p => p.kind === "tool" && p.tool === "skill.resource").length, 3);
+  const clean = input(); clean.definition.tools = [];
+  const emptyModel = await modelServer([{ text: "No skills." }]); t.after(emptyModel.close);
+  await runEngine(clean, deepseekProvider("test-key", emptyModel.url), async () => { throw new Error("unused"); }, new AbortController().signal, 8);
+  assert.doesNotMatch(JSON.stringify(emptyModel.requests), /review-kit|PRIVATE-RESOURCE-CONTENT|skill_resource/);
+});
+
+test("独立技能：用户显式加载和资源预算，禁用库不能执行冻结包", async t => {
+  const data = input(); data.definition.tools = []; data.context.messages[0]!.content = "Please /review-kit respond.";
+  data.skillLibrary = [{ id: "library-a", version: 1, name: "review-kit", digest: "a".repeat(64), description: "manual skill",
+    instructions: "MANUAL-LIBRARY-INSTRUCTIONS", invocation: { modelInvocable: false, userInvocable: true }, resources: [{ path: "assets/template.txt", content: "TEMPLATE" }] }];
+  const model = await modelServer([{ tool: "skill_resource", args: { name: "review-kit", path: "assets/template.txt" } }, { text: "Template read." }]); t.after(model.close);
+  assert.equal(await runEngine(data, deepseekProvider("test-key", model.url), async () => { throw new Error("unused"); }, new AbortController().signal, 1), "Template read.");
+  assert.match(JSON.stringify(model.requests[0]), /MANUAL-LIBRARY-INSTRUCTIONS/); assert.match(JSON.stringify(model.requests[1]), /TEMPLATE/);
+  data.definition.skillLibrary = { mode: "off" };
+  await assert.rejects(runEngine(data, deepseekProvider("test-key", model.url), async () => { throw new Error("unused"); }, new AbortController().signal, 1), /disabled/);
+});
 
 test("原生技能：显式调用去重、别名和调用策略，历史及路径不伪造本轮调用", async t => {
   const model = await modelServer([{ text: "done" }]); t.after(model.close);

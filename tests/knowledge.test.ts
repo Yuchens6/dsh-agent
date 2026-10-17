@@ -141,6 +141,9 @@ test("知识授权：运行/步骤/来源/节点/取消检查，以及独立令�
   await repository.input("worker-a", run.id, claim.lease, async () => input);
   const reference = { runId: run.id, workerId: "worker-a", ...claim.lease };
   const request = { ...reference, tool: "knowledge.search", sourceId: "handbook" };
+  assert.deepEqual((await repository.authorizeKnowledgeSources(reference)).sourceIds, ["handbook"]);
+  for (const overrides of [{ workerId: "foreign" }, { leaseId: randomUUID() }, { actor: alice }])
+    await assert.rejects(repository.authorizeKnowledgeSources({ ...reference, ...overrides }));
   await assert.rejects(repository.authorizeKnowledge(request), /FORBIDDEN/);
   await repository.reportProgress("worker-a", run.id, { lease: claim.lease, sequence: 1, report: { kind: "workflow", stepId: "read", state: "running" } });
   assert.equal((await repository.authorizeKnowledge(request)).actor.uid, alice.uid);
@@ -149,9 +152,11 @@ test("知识授权：运行/步骤/来源/节点/取消检查，以及独立令�
   const verify = knowledgeAuthorizer({ capabilitySecret: capKey, serviceSecret: serviceKey, runControlUrl: "http://127.0.0.1:1" });
   const wrong = await workspaceCapabilitySigner(capKey)(reference, Math.floor(Date.now() / 1000) + 30);
   await assert.rejects(verify("Bearer " + wrong.token, "handbook"), /UNAUTHENTICATED/);
+  await assert.rejects(verify.discover("Bearer " + wrong.token), /UNAUTHENTICATED/);
   const expired = await new SignJWT({ scope: "knowledge:execute", reference }).setProtectedHeader({ alg: "HS256" }).setIssuer("dsh-agent-run-control")
     .setAudience("dsh-agent-knowledge-execution").setIssuedAt(Math.floor(Date.now() / 1000) - 60).setExpirationTime(Math.floor(Date.now() / 1000) - 30).sign(new TextEncoder().encode(capKey));
   await assert.rejects(verify("Bearer " + expired, "handbook"), /UNAUTHENTICATED/);
+  await assert.rejects(verify.discover("Bearer " + expired), /UNAUTHENTICATED/);
   const cap = await repository.knowledgeCapability("worker-a", run.id, claim.lease, knowledgeCapabilitySigner(capKey));
   await assert.rejects(verify("Bearer " + cap.token, "handbook"), /DEPENDENCY_UNAVAILABLE/);
   await repository.reportUsage("worker-a", run.id, claim.lease, { call: 1, phase: "started" });
@@ -161,6 +166,7 @@ test("知识授权：运行/步骤/来源/节点/取消检查，以及独立令�
   await assert.rejects(repository.authorizeKnowledge(request), /FORBIDDEN/);
   await repository.cancel(alice, run.id);
   await assert.rejects(repository.authorizeKnowledge(request), /LEASE_LOST/);
+  await assert.rejects(repository.authorizeKnowledgeSources(reference), /LEASE_LOST/);
 });
 
 for (const backend of ["lightrag","postgres"] as const) test(`知识端到端：真实 DSH 子进程 → 租约能力 → 知识服务 → ${backend} → 最终回答`, async t => {
@@ -185,7 +191,8 @@ for (const backend of ["lightrag","postgres"] as const) test(`知识端到端：
     await publishCorpus(local.db,{ id: "handbook",version: 1,documents: [{ id: "db",title: "项目数据库",content: "平台使用 PostgreSQL 数据库。" }] });
   }
   const sources = local ? sourceRegistry({ sources: [{ id: "handbook",backend: "postgres",corpusId: "handbook",ragMode: "fulltext",readers: [{ tenantId: alice.tenantId,uid: alice.uid }] }] },{}) : registry(upstreamUrl);
-  const knowledge = createKnowledgeApp({ sources,database: local?.db, authorize: knowledgeAuthorizer({ capabilitySecret: capKey, serviceSecret: serviceKey, runControlUrl: controlUrl }) });
+  const authorize = knowledgeAuthorizer({ capabilitySecret: capKey, serviceSecret: serviceKey, runControlUrl: controlUrl });
+  const knowledge = createKnowledgeApp({ sources,database: local?.db, authorize, discover: authorize.discover });
   const knowledgeUrl = await knowledge.listen({ host: "127.0.0.1", port: 0 }); t.after(() => knowledge.close());
   const unauth = await knowledge.inject({ method: "POST", url: "/execution/v1/tools", payload: call }); assert.equal(unauth.statusCode, 401); assert.equal(upstreamCalls, 0);
   const model = Fastify(); let modelCalls = 0, cited = "";

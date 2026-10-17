@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import { StartConversation } from "@dsh-agent/contracts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CreateSession, SendMessage, PageQuery, ResourceId, IdempotencyKey, AssistantResult, type Principal } from "@dsh-agent/contracts";
@@ -45,6 +46,11 @@ export function createChatApp(options: {
       const body = CreateSession.parse(req.body);
       const key = IdempotencyKey.parse(req.headers["idempotency-key"]);
       return reply.code(201).send(await options.repository.create(actor(req), body.title, key, req.id, body.definition));
+    });
+    routes.post("/sessions/start", async (req, reply) => {
+      z.object({}).strict().parse(req.query);
+      const body = StartConversation.parse(req.body), key = IdempotencyKey.parse(req.headers["idempotency-key"]);
+      return reply.code(202).send(await options.repository.start(actor(req), body, key, req.id));
     });
     routes.get("/sessions", async req => {
       const page = PageQuery.parse(req.query);

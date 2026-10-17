@@ -1,13 +1,14 @@
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { CreateSession, IdempotencyKey, SendMessage, ResourceId, Session, SessionPage,
+import { CreateSession, StartConversation, StartedConversation, IdempotencyKey, SendMessage, ResourceId, Session, SessionPage,
   Message, MessagePage, PageQuery, Subscription, Workspace, FileMetadata, TextFile, WriteTextFile,
   FileQuery, DeleteFileQuery, DeleteFileResult, FileListQuery, FilePage, DefinitionPage, AgentDefinition, IdentityId,
   Run, RunPage, RunListQuery, type Principal } from "@dsh-agent/contracts";
 import { ApiError, type ChatClient, type CallContext } from "./chat-client.js";
 import { Admission } from "./admission.js";
 import { QuotaUsage, AuditPage, UpdateSession, ModelUsageQuery, ModelUsageSummary, WorkflowProgress, PointsBalance, PointsLedgerPage, StudioState, StudioPublish } from "@dsh-agent/contracts";
+import { SkillUpload, SkillUpdate, SkillPage, SkillDetail, SkillSummary } from "@dsh-agent/contracts";
 
 export function createApiApp(options: {
   authenticate: (header?: string) => Promise<Principal>; chat: ChatClient; logger?: boolean;
@@ -131,6 +132,23 @@ export function createApiApp(options: {
         DeleteFileResult));
     routes.get("/definitions", async req => catalog(ctx(req), "GET", "/definitions", DefinitionPage));
     routes.get("/studio", async req => catalog(ctx(req), "GET", "/studio", StudioState));
+    routes.get("/skills", async req => {
+      z.object({}).strict().parse(req.query); return catalog(ctx(req), "GET", "/skills", SkillPage);
+    });
+    routes.post("/skills", async req => {
+      z.object({}).strict().parse(req.query); const data = SkillUpload.parse(req.body);
+      if (data.visibility === "tenant" && !ctx(req).actor.roles.includes("tenant-admin")) throw new ApiError(403, "FORBIDDEN");
+      return catalog(ctx(req), "POST", "/skills", SkillSummary, data);
+    });
+    routes.patch("/skills/:id", async req => {
+      z.object({}).strict().parse(req.query);
+      return catalog(ctx(req), "PATCH", "/skills/" + IdentityId.parse((req.params as { id: string }).id), SkillSummary, SkillUpdate.parse(req.body));
+    });
+    routes.get("/skills/:id/versions/:version", async req => {
+      z.object({}).strict().parse(req.query);
+      const params = z.object({ id: IdentityId, version: z.coerce.number().int().positive() }).parse(req.params);
+      return catalog(ctx(req), "GET", `/skills/${params.id}/versions/${params.version}`, SkillDetail);
+    });
     routes.post("/studio/agents", async req => {
       if (!ctx(req).actor.roles.includes("tenant-admin")) throw new ApiError(403, "FORBIDDEN");
       return catalog(ctx(req), "POST", "/studio/agents", AgentDefinition, StudioPublish.parse(req.body));
@@ -143,6 +161,11 @@ export function createApiApp(options: {
       const body = CreateSession.parse(req.body);
       const key = IdempotencyKey.parse(req.headers["idempotency-key"]);
       return reply.code(201).send(await options.chat(ctx(req), "POST", "/sessions", Session, body, key));
+    });
+    routes.post("/sessions/start", async (req, reply) => {
+      z.object({}).strict().parse(req.query);
+      const body = StartConversation.parse(req.body), key = IdempotencyKey.parse(req.headers["idempotency-key"]);
+      return reply.code(202).send(await options.chat(ctx(req), "POST", "/sessions/start", StartedConversation, body, key));
     });
     routes.get("/sessions", async req =>
       options.chat(ctx(req), "GET", "/sessions" + pageQuery(req.query), SessionPage));

@@ -1,9 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { z } from "zod";
 import * as c from "../dist/index.js";
-const names = ["Principal", "CreateSession", "Session", "SessionPage", "SendMessage", "Message",
+const names = ["Principal", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SendMessage", "Message",
   "MessagePage", "Subscription", "ErrorEnvelope", "PublicEvent", "Workspace", "FileMetadata", "PointsBalance", "PointsLedgerPage",
-  "TextFile", "WriteTextFile", "FilePage", "DeleteFileResult", "AgentDefinition", "DefinitionPage", "StudioPublish", "StudioState", "Run", "RunPage", "UpdateSession", "QuotaUsage", "AuditPage", "ModelUsageSummary", "WorkflowProgress"];
+  "TextFile", "WriteTextFile", "FilePage", "DeleteFileResult", "AgentDefinition", "DefinitionPage", "StudioPublish", "StudioState", "Run", "RunPage", "UpdateSession", "QuotaUsage", "AuditPage", "ModelUsageSummary", "WorkflowProgress", "SkillUpload", "SkillUpdate", "SkillSummary", "SkillDetail", "SkillPage"];
 const schemas = Object.fromEntries(names.map(name => {
   const schema = z.toJSONSchema(c[name], { target: "draft-2020-12" });
   delete schema.$schema;
@@ -35,6 +35,11 @@ const document = {
   security: [{ bearerAuth: [] }],
   paths: {
     "/api/v1/me": { get: operation("Principal") },
+    "/api/v1/skills": { get: operation("SkillPage"), post: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillUpload") }, description: "发布独立技能ZIP（压缩包），最大256KiB；expectedVersion（预期版本）用于竞争和原请求重放，个人技能仅本人可读，共享发布须租户管理员。" }) },
+    "/api/v1/skills/{id}": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }], patch: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillUpdate") } }) },
+    "/api/v1/skills/{id}/versions/{version}": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }, { in: "path", name: "version", required: true, schema: { type: "integer", minimum: 1 } }], get: operation("SkillDetail") },
+    "/api/v1/sessions/start": { post: operation("StartedConversation", 202, { parameters: [key], requestBody: { required: true, ...json("StartConversation") },
+      description: "首次发送：同一数据库事务创建会话、保存首条消息、写入审计与运行请求；失败不留下空会话。按当前主体与幂等键去重，重复请求返回同一会话及消息，内容或定义不一致返回409。202表示消息已接受，不代表模型已成功回答。" }) },
     "/api/v1/points": { get: operation("PointsBalance",200,{description:"本人积分余额、冻结、可用及待结算运行数；十进制定点字符串，默认不开启积分计费。"}) },
     "/api/v1/points/ledger": { get: operation("PointsLedgerPage",200,{parameters:page,description:"本人积分入账及扣费流水；已结算项含人民币金额及冻结的计价版本。没有公开发放、分配或扣费接口。"}) },
     "/api/v1/quota": { get: operation("QuotaUsage", 200, { description: "当前用户的并发和保守输出词元预留，不是模型账单。" }) },
@@ -112,7 +117,7 @@ await writeFile(new URL("../openapi.json", import.meta.url), JSON.stringify(docu
 // 内部执行协议独立成文档，不能据此在公网网关创建路由。
 const internalNames = ["RunLease", "ClaimResult", "FinishRun", "ExecutionContext", "ExecutionInput", "AssistantResult", "AssistantMessage",
   "WorkspaceCapability", "WorkspaceAuthorizationRequest", "WorkspaceAuthorization", "WorkspaceToolCall", "WorkspaceToolResult", "WorkerUsageReport", "WorkerProgress", "UsageRecorded",
-  "KnowledgeAuthorizationRequest", "KnowledgeAuthorization", "KnowledgeToolCall", "KnowledgeToolResult"];
+  "KnowledgeAuthorizationRequest", "KnowledgeAuthorization", "KnowledgeToolCall", "KnowledgeToolResult", "WorkspaceRunReference", "KnowledgeSources", "KnowledgeSourceAuthorization"];
 const internalSchemas = { ...schemas, ...Object.fromEntries(internalNames.map(name => {
   const schema = z.toJSONSchema(c[name], { target: "draft-2020-12" }); delete schema.$schema;
   return [name, schema];
@@ -127,6 +132,7 @@ const internal = {
     "/worker/v1/claim": { post: operation("ClaimResult") },
     "/worker/v1/runs/{runId}/knowledge-capability": { parameters: [workerId], post: operation("WorkspaceCapability", 200, { requestBody: body("RunLease"), description: "知识专用能力令牌，独立受众和密钥，不可替代工作区能力。需有效租约和允许知识检索的冻结定义。" }) },
     "/authorization/v1/knowledge": { post: operation("KnowledgeAuthorization", 200, { security: [{ knowledgeServiceAuth: [] }], requestBody: body("KnowledgeAuthorizationRequest"), description: "核验知识工具、源标识、当前工作流步骤和在线租约。知识服务还须检查用户对源的显式授权。" }) },
+    "/authorization/v1/knowledge-sources": { post: operation("KnowledgeSourceAuthorization", 200, { security: [{ knowledgeServiceAuth: [] }], requestBody: body("WorkspaceRunReference"), description: "仅向知识服务返回有效租约对应主体和冻结定义的候选源，用于启动前过滤。此元数据接口不授予任何步骤执行或检索权限。" }) },
     "/worker/v1/runs/{runId}/progress": { parameters: [workerId], post: operation("UsageRecorded", 200, { requestBody: body("WorkerProgress"), description: "有效租约下持久化受控状态/正文预览；同序号同正文幂等，冲突或跳号拒绝。每运行最多4096条、1MiB正文；不含内部推理或工具参数。" }) },
     "/worker/v1/runs/{runId}/usage": { parameters: [workerId], post: operation("UsageRecorded", 200, { requestBody: body("WorkerUsageReport"), description: "开始调用必须持有有效租约；最终计量允许同一执行身份在租约失效后补报已经开始的调用，不恢复执行权限。同一调用最终数据不可改写。" }) },
     "/worker/v1/runs/{runId}/input": { parameters: [workerId], post: operation("ExecutionInput", 200, { requestBody: body("RunLease") }) },
@@ -160,6 +166,7 @@ await writeFile(new URL("../execution-openapi.json", import.meta.url), JSON.stri
 // Identical path on a different internal service; do not merge it with Workspace's endpoint.
 const knowledge = { openapi: "3.1.0", info: { title: "知识访问内部协议（Knowledge API）", version: "0.1.0" },
   security: [{ knowledgeCapability: [] }], paths: {
+    "/execution/v1/sources": { post: operation("KnowledgeSources", 200, { requestBody: { required: true, content: { "application/json": { schema: { type: "object", additionalProperties: false } } } }, description: "返回冻结定义候选源与当前用户读取权限的交集，最多16项。只接受空请求体，不接受用户身份、来源选择或凭据；不返回内容、读者或上游地址。与检索接口共享并发门禁；实际检索仍须在线校验租约、步骤及来源权限。" }) },
     "/execution/v1/tools": { post: operation("KnowledgeToolResult", 200, { requestBody: body("KnowledgeToolCall"), description: "只读知识检索：管理员选择 PostgreSQL 全文/结构化/图谱/无向量混合，或 LightRAG。filters 仅接受允许的结构化字段等值过滤；mode 仅控制 LightRAG 检索。检索前后在线授权，来源需定义与用户双重授权；不接收任意 URL、SQL、Cypher 或凭据。返回有界证据，不包含上游路径元数据。" }) },
   }, components: { schemas: internalSchemas, securitySchemes: {
     knowledgeCapability: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "运行控制签发，知识专用受众与 scope，最长30秒；执行节点凭据不可替代。" },

@@ -1,0 +1,3 @@
+select{font:inherit;color:#34475e;border:1px solid #dce3ed;border-radius:6px;padding:10px;background:#fff;max-width:100%}
+.panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.7;background:#f6f8fa;border-radius:6px;padding:16px;max-height:360px;overflow:auto}
+.panel details{margin:12px 0}.panel summary{cursor:pointer;color:#526987}.panel .check{margin:12px 0}

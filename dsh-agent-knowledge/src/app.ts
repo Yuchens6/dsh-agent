@@ -1,13 +1,14 @@
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { KnowledgeToolCall, KnowledgeToolResult, type KnowledgeAuthorization } from "@dsh-agent/contracts";
+import { KnowledgeToolCall, KnowledgeToolResult, KnowledgeSources, type KnowledgeAuthorization, type KnowledgeSourceAuthorization } from "@dsh-agent/contracts";
 import type { SourceRegistry } from "./sources.js";
 import { retrievalRouter, type Retrieve } from "./retrieval.js";
 import type { Database } from "./database.js";
 import { KnowledgeError } from "./network.js";
 export function createKnowledgeApp(options: {
   authorize: (header: string | undefined, sourceId: string) => Promise<KnowledgeAuthorization>;
+  discover?: (header: string | undefined) => Promise<KnowledgeSourceAuthorization>;
   sources: SourceRegistry; database?: Database; retrieve?: Retrieve; ready?: () => Promise<void>; maxInFlight?: number; logger?: boolean;
 }) {
   const app = Fastify({ bodyLimit: 16 * 1024, genReqId: () => randomUUID(),
@@ -16,7 +17,7 @@ export function createKnowledgeApp(options: {
   const max = options.maxInFlight ?? 16, retrieve = options.retrieve ?? retrievalRouter(options.database);
   const admitted = new WeakSet<object>();
   app.addHook("onRequest", async (req, reply) => {
-    if (req.url.split("?", 1)[0] !== "/execution/v1/tools") return;
+    if (!["/execution/v1/tools", "/execution/v1/sources"].includes(req.url.split("?", 1)[0]!)) return;
     if (inFlight >= max) return reply.header("retry-after", "1").code(503).send({ error: { code: "DEPENDENCY_UNAVAILABLE", message: "DEPENDENCY_UNAVAILABLE", requestId: req.id } });
     ++inFlight; admitted.add(req);
   });
@@ -51,6 +52,18 @@ export function createKnowledgeApp(options: {
       options.sources.resolve(call.arguments.sourceId, after.actor);
       return KnowledgeToolResult.parse({ tool: call.tool, result });
     } finally { reply.raw.removeListener("close", stop); }
+  });
+  app.post("/execution/v1/sources", async req => {
+    z.object({}).strict().parse(req.query);
+    z.object({}).strict().parse(req.body);
+    if (!options.discover) throw new KnowledgeError(503, "DEPENDENCY_UNAVAILABLE");
+    const scope = await options.discover(req.headers.authorization);
+    const sourceIds = scope.sourceIds.filter(id => {
+      try { options.sources.resolve(id, scope.actor); return true; }
+      catch (error) { if (error instanceof KnowledgeError && error.status === 403) return false; throw error; }
+    });
+    // No corpus text, reader identities, endpoints or configuration leaves this boundary.
+    return KnowledgeSources.parse({ sourceIds });
   });
   return app;
 }

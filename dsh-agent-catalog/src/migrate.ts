@@ -10,5 +10,7 @@ try {
     if (!result.rows.length) await tx.query(await readFile(new URL("../migrations/001_initial.sql", import.meta.url), "utf8"));
     const studio = await tx.query("SELECT version FROM catalog.schema_migrations WHERE version=2");
     if (!studio.rows.length) await tx.query(await readFile(new URL("../migrations/002_studio.sql", import.meta.url), "utf8"));
+    if (!(await tx.query("SELECT version FROM catalog.schema_migrations WHERE version=3")).rows.length)
+      await tx.query(await readFile(new URL("../migrations/003_skills.sql", import.meta.url), "utf8"));
   });
 } finally { await close(); }

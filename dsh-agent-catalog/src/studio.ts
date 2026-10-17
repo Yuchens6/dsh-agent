@@ -30,6 +30,7 @@ export class StudioRepository {
       const candidate = AgentDefinition.parse({ id, version: data.expectedVersion + 1,
         name: data.name, description: data.description, systemPrompt: data.systemPrompt,
         model: base.model, execution: base.execution, tools: data.tools, skills: data.skills,
+        ...(data.skillLibrary ? { skillLibrary: data.skillLibrary } : {}),
         ...(data.tools.includes("knowledge.search") ? { knowledgeSources: base.knowledgeSources } : {}),
         ...(data.workflow ? { workflow: data.workflow } : {}),
       });

@@ -3,6 +3,7 @@ import type { ClaimedRun, ExecutionInput, AgentToolCall, AgentToolResult, Finish
 import { RuntimeError, type RuntimeClient } from "./client.js";
 import type { UsageReporter } from "./usage.js";
 import type { ProgressReporter } from "./progress.js";
+import { restrictKnowledge } from "./knowledge.js";
 export type Executor = (input: ExecutionInput, tool: (call: AgentToolCall) => Promise<AgentToolResult>, signal: AbortSignal, reportUsage?: UsageReporter, reportProgress?: ProgressReporter) => Promise<string>;
 
 export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, execute: Executor, stopping: AbortSignal,
@@ -26,7 +27,7 @@ export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, exe
   })();
   let result: FinishRun;
   try {
-    const input = await client.input(claim, signal);
+    let input = await client.input(claim, signal);
     if (input.runId !== claim.run.id || input.context.messageId !== claim.run.messageId || input.context.sessionId !== claim.run.sessionId) throw new Error("Input mismatch");
     deadline = Math.min(deadline, Date.now() + input.definition.execution.timeoutSeconds * 1000);
     checkLimits();
@@ -37,7 +38,12 @@ export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, exe
       signal.throwIfAborted();
       if (toolActive || ++toolCalls > config.maxToolCalls || !input.definition.tools.includes(call.tool)) { canceled.abort(); throw new RuntimeError("TOOL_DENIED"); }
       toolActive = true;
-      try { return await client.tool(claim, call, signal); }
+      try {
+        const result = await client.tool(claim, call, signal);
+        if (result.tool === "knowledge.search" && "error" in result.result)
+          await reportProgress({ kind: "warning", code: result.result.error.code });
+        return result;
+      }
       catch (error) { canceled.abort(); throw error; }
       finally { toolActive = false; }
     };
@@ -64,6 +70,20 @@ export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, exe
         }
       }
     };
+    if (input.definition.tools.includes("knowledge.search")) {
+      let sources: string[], unavailable = false;
+      try { sources = (await client.knowledgeSources(claim, signal)).sourceIds; }
+      catch (error) {
+        signal.throwIfAborted();
+        // A temporarily unavailable read service disables retrieval, not the user's entire conversation.
+        if (!(error instanceof RuntimeError) || !(error.code === "DEPENDENCY_UNAVAILABLE" || [429, 500, 502, 503, 504].includes(error.status))) throw error;
+        sources = []; unavailable = true;
+        await reportProgress({ kind: "warning", code: "KNOWLEDGE_UNAVAILABLE" });
+      }
+      if (!unavailable && sources.length < input.definition.knowledgeSources!.length)
+        await reportProgress({ kind: "warning", code: "KNOWLEDGE_SOURCES_FILTERED" });
+      input = restrictKnowledge(input, sources);
+    }
     const output = await execute(input, tool, signal, reportUsage, reportProgress);
     checkLimits();
     signal.throwIfAborted();

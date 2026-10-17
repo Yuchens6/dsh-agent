@@ -1,5 +1,11 @@
-export const toolNames = { "workspace.list": "列举文件", "workspace.read": "读取文件", "workspace.write": "写入文件", "knowledge.search": "知识检索" };
+export const toolNames = { "workspace.list": "列举文件", "workspace.read": "读取文件", "workspace.write": "写入文件", "knowledge.search": "知识检索", "skill": "加载技能", "skill.resource": "读取技能资料" };
 export const phaseNames = { queued: "任务已接收，正在排队", preparing: "正在准备上下文", waiting_model: "模型思考中", tool: "正在使用工具", retrying_model: "模型重试中" };
+export const knowledgeWarnings = {
+  KNOWLEDGE_SOURCES_FILTERED: "部分或全部知识库未授权或不可用，已从本次可用工具中过滤；对话可以继续。",
+  KNOWLEDGE_FORBIDDEN: "无权访问该知识库，检索已拒绝；智能体将说明限制或继续回答。",
+  KNOWLEDGE_UNAVAILABLE: "知识库服务暂不可用，本次无法获取相关证据；对话可以继续。",
+  KNOWLEDGE_INVALID_REQUEST: "知识检索参数无效，智能体可以调整参数或说明限制。",
+};
 export function latestDefinitions(items) {
   const result = new Map();
   for (const item of items) if (!result.has(item.id) || result.get(item.id).version < item.version) result.set(item.id, item);
@@ -9,6 +15,7 @@ export function newDraft(base, metadata) {
   return { slug: metadata?.slug ?? "", expectedVersion: metadata?.version ?? 0,
     base: metadata?.base ?? { id: base.id, version: base.version }, name: metadata ? base.name : base.name + " · 自定义",
     description: base.description, systemPrompt: base.systemPrompt, tools: [...base.tools], skills: structuredClone(base.skills),
+    ...(base.skillLibrary ? { skillLibrary: structuredClone(base.skillLibrary) } : {}),
     ...(base.workflow ? { workflow: structuredClone(base.workflow) } : {}) };
 }
 export function validateDraft(draft, base) {

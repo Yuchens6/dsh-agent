@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { v7 as uuid } from "uuid";
-import { RunRequest, FinishRun, ExecutionInput, WorkspaceAuthorizationRequest, type WorkspaceAuthorization, type WorkspaceRunReference, type WorkspaceCapability, type AssistantResult, type Run, type Principal, type RunLease, type ClaimedRun, type ErrorCode, type PublicEvent } from "@dsh-agent/contracts";
+import { RunRequest, FinishRun, ExecutionInput, WorkspaceAuthorizationRequest, type WorkspaceAuthorization, type WorkspaceCapability, type AssistantResult, type Run, type Principal, type RunLease, type ClaimedRun, type ErrorCode, type PublicEvent } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 import { RunAuditRecord as AuditRecord, QuotaClose, ModelCallReport, ModelUsageEvent } from "@dsh-agent/contracts";
 import { activeStep, observeStep, progress } from "./workflow.js";
-import { KnowledgeAuthorizationRequest, type KnowledgeAuthorization } from "@dsh-agent/contracts";
+import { KnowledgeAuthorizationRequest, WorkspaceRunReference, type KnowledgeAuthorization, type KnowledgeSourceAuthorization } from "@dsh-agent/contracts";
 import { WorkerProgress } from "@dsh-agent/contracts";
 
 export class RunError extends Error {
@@ -164,11 +164,16 @@ export class RunRepository {
       if (!row.execution_input || data.sequence !== Number(row.progress_sequence) + 1) throw new RunError(409, "INVALID_STATE");
       const input = ExecutionInput.parse(row.execution_input), report = data.report;
       const step = input.definition.workflow ? await activeStep(tx, row) : undefined;
-      if (input.definition.workflow && !step && report.kind !== "workflow") throw new RunError(409, "INVALID_STATE");
+      if (input.definition.workflow && !step && report.kind !== "workflow" &&
+        !(report.kind === "warning" && ["KNOWLEDGE_SOURCES_FILTERED", "KNOWLEDGE_UNAVAILABLE"].includes(report.code))) throw new RunError(409, "INVALID_STATE");
       const meta = step ? { stepId: String(step.step_id) } : {};
       const bytes = report.kind === "text" ? Buffer.byteLength(report.text) : 0;
       if (Number(row.progress_bytes) + bytes > 1024 * 1024) throw new RunError(429, "QUOTA_EXCEEDED");
-      if (report.kind === "workflow") {
+      if (report.kind === "warning") {
+        const allowed = step ? input.definition.workflow!.steps.find(s => s.id === step.step_id)!.tools : input.definition.tools;
+        if (!allowed.includes("knowledge.search")) throw new RunError(403, "FORBIDDEN");
+        await this.event(tx, row, "run.status.v1", undefined, { ...meta, phase: "warning", code: report.code });
+      } else if (report.kind === "workflow") {
         await observeStep(tx, row, report);
         await this.event(tx, row, "run.status.v1", undefined, { phase: "workflow", stepId: report.stepId, stepState: report.state });
       } else if (report.kind === "text") {
@@ -192,7 +197,8 @@ export class RunRepository {
           retry: report.retry, maxRetries: report.maxRetries, delayMs: report.delayMs });
       } else {
         const allowed = step ? input.definition.workflow!.steps.find(s => s.id === step.step_id)!.tools : input.definition.tools;
-          if (report.tool === "skill" ? !input.definition.skills.length : !allowed.includes(report.tool)) {
+          if (report.tool === "skill" ? !input.definition.skills.length && !input.skillLibrary?.length :
+            report.tool === "skill.resource" ? !input.skillLibrary?.some(skill => skill.resources.length) : !allowed.includes(report.tool)) {
             throw new RunError(403, "FORBIDDEN");
           }
         await this.event(tx, row, "run.status.v1", undefined, { ...meta, phase: "tool", tool: report.tool });
@@ -259,6 +265,20 @@ export class RunRepository {
       if (!snapshot.definition.tools.includes("knowledge.search")) throw new RunError(403, "FORBIDDEN");
       const expiresAt = Math.floor(Math.min(new Date(row.lease_expires_at as string).getTime(), new Date(row.deadline_at as string).getTime()) / 1000);
       return sign({ runId: id, workerId, ...lease }, expiresAt);
+    });
+  }
+  async authorizeKnowledgeSources(input: unknown): Promise<KnowledgeSourceAuthorization> {
+    const reference = WorkspaceRunReference.parse(input);
+    return this.db.transaction(async tx => {
+      const row = await this.leased(tx, reference.workerId, reference.runId, reference);
+      if (row.state !== "running" || row.lease_valid !== true) throw new RunError(409, "LEASE_LOST");
+      if (!row.execution_input) throw new RunError(409, "INVALID_STATE");
+      const snapshot = ExecutionInput.parse(row.execution_input);
+      if (!snapshot.definition.tools.includes("knowledge.search")) throw new RunError(403, "FORBIDDEN");
+      return { ...reference, sourceIds: snapshot.definition.knowledgeSources!,
+        actor: { tenantId: String(row.tenant_id), uid: String(row.owner_uid), roles: [] },
+        workspaceId: snapshot.context.binding.workspaceId,
+        leaseExpiresAt: iso(Math.min(new Date(row.lease_expires_at as string).getTime(), new Date(row.deadline_at as string).getTime())) };
     });
   }
   async authorizeKnowledge(input: unknown): Promise<KnowledgeAuthorization> {

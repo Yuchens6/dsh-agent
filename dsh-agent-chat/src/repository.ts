@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { v7 as uuid } from "uuid";
 import { SessionBinding, AssistantResult, ExecutionContext, EXECUTION_HISTORY_MAX_BYTES, type Principal, type Session, type Message, type PublicEvent } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
-import { UpdateSession, DefinitionReference } from "@dsh-agent/contracts";
+import { UpdateSession, DefinitionReference, StartConversation } from "@dsh-agent/contracts";
 import { enqueueAudit, publishAuditBatch } from "./audit.js";
 import type { ChatAuditRecord } from "@dsh-agent/contracts";
 import { admitMessage, defaultAdmission, validateAdmission, type AdmissionPolicy } from "./admission.js";
@@ -170,8 +170,43 @@ export class ChatRepository {
       return session(row);
     });
   }
-  async send(actor: Principal, id: string, content: string, key: string, traceId: string) {
+  async start(actor: Principal, input: unknown, key: string, traceId: string) {
+    const data = StartConversation.parse(input);
+    // Distinct operation hash prevents collision with the legacy explicit empty-session API.
+    const requestHash = hash({ operation: "start", ...data });
+    const replay = async (tx: Sql, row: Record<string, unknown>) => {
+      if (row.request_hash !== requestHash) throw new ChatError(409, "IDEMPOTENCY_CONFLICT");
+      const first = (await tx.query("SELECT * FROM chat.conversation_messages WHERE session_id=$1 AND tenant_id=$2 AND owner_uid=$3 AND idempotency_key=$4",
+        [row.id, actor.tenantId, actor.uid, key])).rows[0];
+      if (!first || first.role !== "user" || first.request_hash !== hash({ content: data.content })) throw new ChatError(409, "INVALID_STATE");
+      return { session: session(row), message: message(first) };
+    };
+    const prior = (await this.db.query("SELECT * FROM chat.conversations WHERE tenant_id=$1 AND owner_uid=$2 AND idempotency_key=$3",
+      [actor.tenantId, actor.uid, key])).rows[0];
+    if (prior) return replay(this.db, prior);
+    // Provisioning is idempotent per user and stays outside the chat transaction / row locks.
+    const binding = SessionBinding.parse(await this.provision(actor, data.definition));
     return this.db.transaction(async tx => {
+      const row = (await tx.query(
+        "INSERT INTO chat.conversations(id,tenant_id,owner_uid,title,agent_definition_id,agent_definition_version," +
+        "idempotency_key,request_hash,workspace_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) " +
+        "ON CONFLICT(tenant_id,owner_uid,idempotency_key) DO NOTHING RETURNING *",
+        [uuid(), actor.tenantId, actor.uid, data.title, binding.agentDefinitionId, binding.agentDefinitionVersion, key, requestHash, binding.workspaceId])).rows[0];
+      if (!row) {
+        const existing = (await tx.query("SELECT * FROM chat.conversations WHERE tenant_id=$1 AND owner_uid=$2 AND idempotency_key=$3",
+          [actor.tenantId, actor.uid, key])).rows[0]!;
+        return replay(tx, existing);
+      }
+      const id = String(row.id);
+      await this.event(tx, actor, id, id, "conversation.created.v1", traceId);
+      const first = await this.sendInTransaction(tx, actor, id, data.content, key, traceId);
+      return { session: session(row), message: first };
+    });
+  }
+  async send(actor: Principal, id: string, content: string, key: string, traceId: string) {
+    return this.db.transaction(tx => this.sendInTransaction(tx, actor, id, content, key, traceId));
+  }
+  private async sendInTransaction(tx: Sql, actor: Principal, id: string, content: string, key: string, traceId: string) {
       const conversation = await this.own(tx, actor, id, true);
       const requestHash = hash({ content });
       const old = await tx.query(
@@ -190,7 +225,6 @@ export class ChatRepository {
         [uuid(), id, actor.tenantId, actor.uid, content, key, requestHash]);
       await this.event(tx, actor, id, String(rows[0]!.id), "conversation.message.accepted.v1", traceId);
       return message(rows[0]!);
-    });
   }
   async publishBatch(publish: (subject: string, event: PublicEvent) => Promise<void>) {
     // 与消息写入共用会话行锁；多发布器不会倒序发布同一会话的事件。
