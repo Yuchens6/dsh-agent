@@ -34,7 +34,7 @@ const app = createCatalogApp({
     const result = await db.query("SELECT version FROM catalog.schema_migrations WHERE version=1");
     if (!result.rows.length) throw new Error("Missing migration");
     if (writer && !(await writer.db.query("SELECT version FROM catalog.schema_migrations WHERE version=2")).rows.length) throw new Error("Missing studio migration");
-    if (blobs && !(await db.query("SELECT version FROM catalog.schema_migrations WHERE version=3")).rows.length) throw new Error("Missing skill migration");
+    if (blobs && !(await db.query("SELECT version FROM catalog.schema_migrations WHERE version=4")).rows.length) throw new Error("Missing skill lifecycle migration");
   },
 });
 await app.listen({ host: env.HOST, port: env.PORT });

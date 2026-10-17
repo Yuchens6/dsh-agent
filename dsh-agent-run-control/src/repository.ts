@@ -168,7 +168,7 @@ export class RunRepository {
         !(report.kind === "warning" && ["KNOWLEDGE_SOURCES_FILTERED", "KNOWLEDGE_UNAVAILABLE"].includes(report.code))) throw new RunError(409, "INVALID_STATE");
       const meta = step ? { stepId: String(step.step_id) } : {};
       const bytes = report.kind === "text" ? Buffer.byteLength(report.text) : 0;
-      if (Number(row.progress_bytes) + bytes > 1024 * 1024) throw new RunError(429, "QUOTA_EXCEEDED");
+      if (Number(row.progress_bytes) + bytes > 32 * 1024 * 1024) throw new RunError(429, "QUOTA_EXCEEDED");
       if (report.kind === "warning") {
         const allowed = step ? input.definition.workflow!.steps.find(s => s.id === step.step_id)!.tools : input.definition.tools;
         if (!allowed.includes("knowledge.search")) throw new RunError(403, "FORBIDDEN");
@@ -319,7 +319,7 @@ export class RunRepository {
         await tx.query("INSERT INTO run_control.result_projections(run_id) VALUES($1)", [id]);
         // JSON 转义可能把 32000 个控制字符放大到 192 KiB；超大快照通过既有授权查询获取。
         await this.event(tx, row, "run.output.snapshot.v1", undefined,
-          { text: Buffer.byteLength(JSON.stringify(data.output)) <= 100_000 ? data.output : null });
+          { text: data.output.length <= 32_000 && Buffer.byteLength(JSON.stringify(data.output)) <= 100_000 ? data.output : null });
         // 当前协议回传完整结果；拆成小事件是为满足代理大小约束，不冒充模型实时流。
         const points = Array.from(data.output);
         for (let offset = 0; offset < points.length; offset += 4000) {

@@ -2118,7 +2118,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 32000
+            "maxLength": 4194304
           }
         },
         "required": [
@@ -2385,7 +2385,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 32000
+            "maxLength": 4194304
           }
         },
         "required": [
@@ -2553,7 +2553,8 @@
                   "QUOTA_EXCEEDED",
                   "FORBIDDEN",
                   "LEASE_LOST",
-                  "INVALID_STATE"
+                  "INVALID_STATE",
+                  "SKILL_NAME_CONFLICT"
                 ]
               },
               "message": {
@@ -3767,12 +3768,12 @@
               "maxOutputTokens": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 32768
+                "maximum": 393216
               },
               "timeoutSeconds": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 120
+                "maximum": 3600
               }
             },
             "required": [
@@ -4287,7 +4288,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 32000
+                "maxLength": 4194304
               },
               {
                 "type": "null"
@@ -4300,6 +4301,7 @@
                 "type": "string",
                 "enum": [
                   "EXECUTION_FAILED",
+                  "MODEL_OUTPUT_LIMIT",
                   "TIMEOUT",
                   "LEASE_EXPIRED",
                   "QUOTA_EXCEEDED"
@@ -4372,7 +4374,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "maxLength": 32000
+                      "maxLength": 4194304
                     },
                     {
                       "type": "null"
@@ -4385,6 +4387,7 @@
                       "type": "string",
                       "enum": [
                         "EXECUTION_FAILED",
+                        "MODEL_OUTPUT_LIMIT",
                         "TIMEOUT",
                         "LEASE_EXPIRED",
                         "QUOTA_EXCEEDED"
@@ -4480,6 +4483,10 @@
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           },
+          "tokenLimitsEnabled": {
+            "default": true,
+            "type": "boolean"
+          },
           "accounting": {
             "type": "string",
             "const": "conservative-reservation"
@@ -4490,6 +4497,7 @@
           "reservedOutputTokensToday",
           "activeLimit",
           "dailyOutputTokenLimit",
+          "tokenLimitsEnabled",
           "accounting"
         ],
         "additionalProperties": false
@@ -4929,6 +4937,20 @@
         ],
         "additionalProperties": false
       },
+      "SkillRevision": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "additionalProperties": false
+      },
       "SkillSummary": {
         "type": "object",
         "properties": {
@@ -4968,6 +4990,10 @@
           "active": {
             "type": "boolean"
           },
+          "deleted": {
+            "default": false,
+            "type": "boolean"
+          },
           "revision": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -4999,6 +5025,7 @@
           "description",
           "visibility",
           "active",
+          "deleted",
           "revision",
           "digest",
           "fileCount",
@@ -5049,6 +5076,10 @@
               "active": {
                 "type": "boolean"
               },
+              "deleted": {
+                "default": false,
+                "type": "boolean"
+              },
               "revision": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
@@ -5080,6 +5111,7 @@
               "description",
               "visibility",
               "active",
+              "deleted",
               "revision",
               "digest",
               "fileCount",
@@ -5209,6 +5241,10 @@
                 "active": {
                   "type": "boolean"
                 },
+                "deleted": {
+                  "default": false,
+                  "type": "boolean"
+                },
                 "revision": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
@@ -5240,6 +5276,7 @@
                 "description",
                 "visibility",
                 "active",
+                "deleted",
                 "revision",
                 "digest",
                 "fileCount",
@@ -5324,7 +5361,7 @@
                         "anyOf": [
                           {
                             "type": "string",
-                            "maxLength": 32000
+                            "maxLength": 4194304
                           },
                           {
                             "type": "null"
@@ -5337,6 +5374,7 @@
                             "type": "string",
                             "enum": [
                               "EXECUTION_FAILED",
+                              "MODEL_OUTPUT_LIMIT",
                               "TIMEOUT",
                               "LEASE_EXPIRED",
                               "QUOTA_EXCEEDED"
@@ -5463,7 +5501,7 @@
               "output": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 32000
+                "maxLength": 4194304
               }
             },
             "required": [
@@ -5495,6 +5533,7 @@
                 "type": "string",
                 "enum": [
                   "EXECUTION_FAILED",
+                  "MODEL_OUTPUT_LIMIT",
                   "TIMEOUT",
                   "QUOTA_EXCEEDED"
                 ]
@@ -5584,7 +5623,7 @@
                 "content": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 32000
+                  "maxLength": 4194304
                 },
                 "createdAt": {
                   "type": "string"
@@ -5695,7 +5734,7 @@
                     "content": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 32000
+                      "maxLength": 4194304
                     },
                     "createdAt": {
                       "type": "string"
@@ -5924,12 +5963,12 @@
                   "maxOutputTokens": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 32768
+                    "maximum": 393216
                   },
                   "timeoutSeconds": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 120
+                    "maximum": 3600
                   }
                 },
                 "required": [
@@ -6130,7 +6169,7 @@
           "output": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 32000
+            "maxLength": 4194304
           }
         },
         "required": [
@@ -6798,7 +6837,7 @@
                   "output": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 32000
+                    "maxLength": 4194304
                   }
                 },
                 "required": [

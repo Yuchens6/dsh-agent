@@ -36,6 +36,7 @@ function confirmAction(message) {
 }
 const errors = { FORBIDDEN: "没有此操作的权限，请联系租户管理员。", NOT_FOUND: "该资源不存在或未授权给当前租户。",
   VERSION_CONFLICT: "版本已变化，请刷新后重新编辑；不会覆盖已发布内容。", IDEMPOTENCY_CONFLICT: "请求与原幂等操作不一致。",
+  SKILL_NAME_CONFLICT: "本租户已存在同名技能，请使用其他名称；更新已有技能请使用上传新版本。", INVALID_STATE: "技能已删除，请先在回收站恢复后再操作。",
   QUOTA_EXCEEDED: "已达到配额或版本数量上限，请联系管理员。", DEPENDENCY_UNAVAILABLE: "后端暂不可用，请检查本地服务状态。",
   UNAUTHENTICATED: "登录已过期，请重新登录。", INVALID_REQUEST: "配置未通过后端校验，请检查名称、步骤预算与技能内容。" };
 function clearLogin() {
@@ -121,14 +122,14 @@ function heading(parent, eyebrow, title, description, action) {
 function landing(parent) {
   heading(parent, "YOUR AGENT WORKSPACE", "让专业能力，成为智能体。", "组合技能，定义工作流，让团队在同一个受控工作空间里协作。");
   parent.append($("section", { class: "welcome-panel" }, $("div", {}, $("span", { class: "pill blue" }, "原生 DSH · 租户隔离"),
-    $("h2", {}, "从一个想法，到一套可运行的流程。"), $("p", {}, "登录后查看租户已授权的智能体与工作流。管理员可接入文本技能、自定义执行步骤，并发布不可变版本。"),
+    $("h2", {}, "从一个想法，到一套可运行的流程。"), $("p", {}, "登录后查看租户已授权的智能体与工作流。管理员可从技能库选择技能、自定义执行步骤，并发布不可变版本。"),
     $("div", { class: "actions" }, button("密码登录 ↗", login, "button primary"),
       config.emailClientId ? button("邮箱验证码登录", () => login("email")) : null),
     config.emailClientId ? $("p", { class: "small muted" }, "验证码仅发送至已有账号绑定且已验证的邮箱，不会自动注册或分配租户。") : null), $("div", { class: "flow-illustration", "aria-label": "配置、原生执行与结果流程" },
       $("div", { class: "mini-node" }, "01", $("strong", {}, "设定目标"), $("small", {}, "提示词 + 技能")), $("span", {}, "↓"),
       $("div", { class: "mini-node active" }, "02", $("strong", {}, "DSH 原生执行"), $("small", {}, "工具与步骤授权")), $("span", {}, "↓"),
       $("div", { class: "mini-node" }, "03", $("strong", {}, "实时获取结果"), $("small", {}, "状态 + 正文推送")))));
-  parent.append($("div", { class: "feature-grid" }, ...[["◈", "专属智能体", "复用已授权模板，保持模型、工具和预算的权限边界。"], ["✦", "可组合技能", "编辑或导入 Markdown 文本，支持 /技能名 显式调用。"], ["⌘", "团队工作流", "选择租户已有流程运行，也可由管理员发布新流程。"]].map(([icon, title, text]) => $("article", { class: "feature" }, $("span", {}, icon), $("h3", {}, title), $("p", {}, text)))));
+  parent.append($("div", { class: "feature-grid" }, ...[["◈", "专属智能体", "复用已授权模板，保持模型、工具和预算的权限边界。"], ["✦", "可组合技能", "技能库统一上传，在智能体中选择复用，支持 /技能名 调用。"], ["⌘", "团队工作流", "选择租户已有流程运行，也可由管理员发布新流程。"]].map(([icon, title, text]) => $("article", { class: "feature" }, $("span", {}, icon), $("h3", {}, title), $("p", {}, text)))));
 }
 function collection(parent) {
   const workflows = state.tab === "workflows";
@@ -199,44 +200,45 @@ function editor(parent) {
       if (!enabled) for (const step of draft.workflow?.steps ?? []) step.tools = step.tools.filter(value => value !== tool);
       render();
     }, !editable)))));
-  const skillPanel = $("section", { class: "panel" }, $("div", { class: "panel-heading" }, $("h2", {}, `02 / 技能 · ${draft.skills.length}/10`), button("+ 添加技能", () => {
-    draft.skills.push({ id: `skill-${draft.skills.length + 1}`, version: 1, description: "", instructions: "", invocation: { modelInvocable: true, userInvocable: true } }); state.dirty = true; render();
-  }, "button compact", !editable || draft.skills.length >= 10)), $("p", { class: "muted small" }, "技能由 DSH 原生加载。支持文本指令和 Markdown 导入，不下载远程脚本或挂载本机目录。"));
-  draft.skills.forEach((skill, index) => {
-    const input = $("input", { type: "file", accept: ".md,.txt,text/markdown,text/plain", "aria-label": "导入技能文本", disabled: !editable });
-    input.addEventListener("change", () => safely(async () => {
-      const file = input.files[0]; if (!file) return;
-      if (file.size > 32000) throw new Error("技能文件过大，最多 32000 字节且正文不超过 8000 字符。");
-      const text = await file.text(); if (!text.trim() || text.length > 8000) throw new Error("技能正文需为 1–8000 字符。");
-      skill.instructions = text; state.dirty = true; render(); notice("已作为纯文本导入。请确认技能名和调用策略。");
-    }));
-    const invocation = skill.invocation ??= { modelInvocable: true, userInvocable: true };
-    skillPanel.append($("div", { class: "sub-panel" }, $("div", { class: "panel-heading" }, $("strong", {}, `技能 ${index + 1}`), button("移除", () => { draft.skills.splice(index, 1); state.dirty = true; render(); }, "quiet danger", !editable)),
-      $("div", { class: "two-columns" }, field("调用名称（如 brief-answer）", skill.name ?? skill.id, value => { skill.id = value; skill.name = value; }, { maxlength: 128 }),
-        field("技能描述", skill.description, value => skill.description = value, { maxlength: 1000 })),
-      field("技能正文", skill.instructions, value => skill.instructions = value, { multiline: true, rows: 5, maxlength: 8000 }),
-      $("div", { class: "checks" }, check("允许模型按需加载", invocation.modelInvocable, value => invocation.modelInvocable = value, !editable),
-        check("允许 /技能名 调用", invocation.userInvocable, value => invocation.userInvocable = value, !editable)), input));
-  });
-  form.append(skillPanel);
-  const policy = draft.skillLibrary ?? { mode: "auto" }, policyPanel = $("section", { class: "panel" }, $("h3", {}, "独立技能库使用策略"));
+  const policy = draft.skillLibrary ?? { mode: "auto" }, policyPanel = $("section", { class: "panel" },
+    $("div", { class: "panel-heading" }, $("h2", {}, "02 / 从技能库添加"), button("管理技能库", () => go("skills"), "button compact")),
+    $("p", { class: "small muted" }, "选择已上传的技能，多个智能体可以复用同一版本，无需重复创建。新技能请先在技能库上传。"));
   const mode = $("select", { "aria-label": "独立技能库使用策略", disabled: !editable },
-    $("option", { value: "auto" }, "自动发现当前用户获准使用的技能"), $("option", { value: "selected" }, "仅使用指定技能版本"), $("option", { value: "off" }, "不使用独立技能库"));
+    $("option", { value: "selected" }, "从技能库选择技能"), $("option", { value: "auto" }, "自动发现当前用户获准使用的技能"), $("option", { value: "off" }, "不使用独立技能库"));
   mode.value = policy.mode;
   mode.addEventListener("change", () => { draft.skillLibrary = mode.value === "selected" ? { mode: "selected", skills: [] } : { mode: mode.value }; state.dirty = true; render(); });
-  policyPanel.append(mode, $("p", { class: "small muted" }, "DSH 自行决定加载哪个技能；服务端决定可用范围。每次运行冻结技能版本，在途运行不会被更新替换。上方内嵌技能保持兼容，不受此开关影响。"));
+  policyPanel.append(mode, $("p", { class: "small muted" }, "所选技能按版本引用，DSH 在可用技能中按需加载；每次运行仍会检查使用者权限。自动发现模式在运行时选择最新授权版本。"));
   if (policy.mode === "selected") safely(async () => {
-    const available = await api("/skills"); if (!policyPanel.isConnected) return;
-    policyPanel.append($("p", { class: "small muted" }, "共享智能体请选择租户共享技能。个人技能不会随智能体发布而共享，其他成员运行时会被拒绝。"));
-    for (const skill of available.items.filter(item => item.active)) {
+    const loading = $("p", { class: "small muted", role: "status" }, "正在加载技能库…"); policyPanel.append(loading);
+    let available;
+    try { available = await api("/skills"); }
+    catch (error) { if (policyPanel.isConnected) loading.textContent = `技能库加载失败：${error.message}。请重新打开编辑页后选择。`; return; }
+    if (!policyPanel.isConnected) return;
+    loading.remove();
+    if (!available.enabled) policyPanel.append($("p", { class: "empty" }, "技能库尚未启用，请联系管理员配置存储。"));
+    const active = available.items.filter(item => item.active);
+    if (available.enabled && !active.length) policyPanel.append($("p", { class: "empty" }, "暂无可选技能，请先到技能库上传，或请管理员发布租户共享技能。"));
+    const count = $("p", { class: "small muted", role: "status" }, `已选择 ${policy.skills.length}/20 个技能`);
+    const warning = $("p", { class: "small muted" }, "共享智能体请选择租户共享技能。个人技能不会随智能体发布而共享，其他成员运行时会被拒绝。");
+    policyPanel.append(count, warning);
+    for (const skill of active) {
       const selected = policy.skills.find(ref => ref.id === skill.id);
-      policyPanel.append(check(`${skill.name} · v${selected?.version ?? skill.version} · ${skill.visibility === "private" ? "个人" : "租户"}`, !!selected, enabled => {
-        policy.skills = enabled ? [...policy.skills, { id: skill.id, version: skill.version }] : policy.skills.filter(ref => ref.id !== skill.id);
-      }, !editable));
+      policyPanel.append($("div", { class: "sub-panel" }, check(`${skill.name} · v${selected?.version ?? skill.version} · ${skill.visibility === "private" ? "个人" : "租户共享"}`, !!selected, enabled => {
+        policy.skills = enabled ? [...policy.skills, { id: skill.id, version: selected?.version ?? skill.version }] : policy.skills.filter(ref => ref.id !== skill.id);
+        count.textContent = `已选择 ${policy.skills.length}/20 个技能`;
+      }, !editable), $("p", { class: "small muted" }, skill.description)));
     }
     for (const ref of policy.skills.filter(ref => !available.items.some(item => item.active && item.id === ref.id)))
-      policyPanel.append(check(`不可用版本 ${ref.id} · v${ref.version}（取消勾选可移除）`, true, () => { policy.skills = policy.skills.filter(item => item !== ref); }, !editable));
+      policyPanel.append(check(`不可用版本 ${ref.id} · v${ref.version}（取消勾选可移除）`, true, () => { policy.skills = policy.skills.filter(item => item !== ref); state.dirty = true; render(); }, !editable));
   });
+  if (draft.skills.length) {
+    const legacy = $("details", {}, $("summary", {}, `旧版内嵌技能 · ${draft.skills.length} 个（兼容）`),
+      $("p", { class: "small muted" }, "这些技能随旧版本保留，只读且不自动迁入技能库。需要复用时请在技能库上传，再从上方选择；移除会在发布新版本后生效。"));
+    draft.skills.forEach((skill, index) => legacy.append($("div", { class: "sub-panel" }, $("div", { class: "panel-heading" },
+      $("strong", {}, `${skill.name ?? skill.id} · v${skill.version}`), button("移除旧技能", () => { draft.skills.splice(index, 1); state.dirty = true; render(); }, "quiet danger", !editable)),
+      $("p", { class: "small muted" }, skill.description || "旧版技能"), $("details", {}, $("summary", {}, "查看旧技能正文"), $("pre", {}, skill.instructions)))));
+    policyPanel.append(legacy);
+  }
   form.append(policyPanel);
   const workflow = $("section", { class: "panel" }, $("div", { class: "panel-heading" }, $("h2", {}, "03 / 原生工作流"),
     check("启用多步骤流程", !!draft.workflow, enabled => { draft.workflow = enabled ? { steps: [{ id: "step-1", instructions: "根据用户任务输出结果。", maxTurns: 1, tools: [] }] } : undefined; render(); }, !editable)),
@@ -256,7 +258,7 @@ function editor(parent) {
   const aside = $("aside", { class: "editor-aside panel" }, $("span", { class: "pill blue" }, "权限与预算"), $("h3", {}, base.name), $("p", { class: "muted small" }, `来源版本 v${base.version}`),
     $("dl", {}, $("dt", {}, "模型"), $("dd", {}, base.model.name), $("dt", {}, "总调用上限"), $("dd", {}, `${base.execution.maxTurns} 次`),
       $("dt", {}, "输出上限"), $("dd", {}, `${base.execution.maxOutputTokens} 词元`), $("dt", {}, "最长执行"), $("dd", {}, `${base.execution.timeoutSeconds} 秒`)),
-    $("hr"), $("p", { class: "small muted" }, "发布仅对当前租户授权，不改变租户默认智能体。模板、技能、步骤均按发布版本冻结。"),
+    $("hr"), $("p", { class: "small muted" }, "发布仅对当前租户授权，不改变租户默认智能体。所选技能固定版本；自动发现的技能在每次运行时冻结。"),
     $("p", { class: "small muted" }, "不要在提示词或技能中放入密钥。草稿仅存在当前页面内存，离开或刷新会丢失。"));
   parent.append($("div", { class: "editor-layout" }, form, aside));
 }
@@ -284,7 +286,7 @@ async function skillLibrary(parent) {
     $("h2", {}, skill.name ?? skill.id), $("p", { class: "description" }, skill.description || "按需加载的技能指令"),
     $("div", { class: "tool-tags" }, $("span", {}, skill.invocation?.userInvocable === false ? "不可显式调用" : "/" + (skill.name ?? skill.id)), $("span", {}, skill.invocation?.modelInvocable === false ? "手动加载" : "模型可加载")),
     $("div", { class: "card-footer" }, $("span", { class: "small muted" }, document.name), button("查看所在智能体", () => editDefinition(document), "quiet"))));
-  if (!skills.size) grid.append($("div", { class: "empty" }, "当前授权定义暂无技能。管理员可在智能体编辑页添加。"));
+  if (!skills.size) grid.append($("div", { class: "empty" }, "当前授权定义没有旧版内嵌技能。新技能请使用上方上传入口。"));
 }
 async function launch(item) {
   if (state.running || state.sending || state.skillBusy) throw new Error("请先等待当前提交或运行结束。");
@@ -320,7 +322,7 @@ function chat(parent) {
   if (!state.session && !state.newConversation) { parent.append($("div", { class: "empty" }, "选一个智能体，开启第一轮对话。", button("浏览智能体", () => go("agents"), "button primary"))); return; }
   const transcript = $("div", { class: "transcript", id: "transcript", role: "log", "aria-label": "会话消息" });
   const composer = $("form", { class: "composer" });
-  const input = $("textarea", { id: "message-input", rows: 3, placeholder: "描述你的任务，或输入 /技能名…", maxlength: 32000, "aria-label": "消息内容", disabled: state.running || state.sending });
+  const input = $("textarea", { id: "message-input", rows: 3, placeholder: "描述你的任务，或输入 /技能名…", maxlength: config?.maxMessageCharacters ?? 32000, "aria-label": "消息内容", disabled: state.running || state.sending });
   input.value = state.unsent ?? "";
   input.addEventListener("input", () => state.unsent = input.value);
   const submit = $("button", { class: "button primary", type: "submit", disabled: state.running || state.sending }, state.sending ? "正在提交…" : state.running ? "正在执行…" : "发送 ↑");
@@ -351,7 +353,7 @@ async function send(content) {
   let pending;
   try {
     if (state.newConversation) {
-      const started = await submitFirstMessage(state.newConversation, content, api);
+      const started = await submitFirstMessage(state.newConversation, content, api, config?.maxMessageCharacters ?? 32000);
       state.session = started.session; state.newConversation = null; pending = started.message;
       state.sessions = [started.session, ...state.sessions.filter(item => item.id !== started.session.id)];
     } else pending = await api(`/sessions/${state.session.id}/messages`, "POST", { content }, state.retryMessage.key);
@@ -370,7 +372,7 @@ function watch() {
   const isCurrent = () => !signal.aborted && state.session?.id === sessionId && state.pending?.id === messageId;
   async function finish(run) {
     if (!isCurrent()) return;
-    state.running = false; state.progress = run.state === "succeeded" ? "执行完成" : run.state === "canceled" ? "已取消" : `执行失败：${run.failureCode ?? "未知原因"}`;
+    state.running = false; state.progress = run.state === "succeeded" ? "执行完成" : run.state === "canceled" ? "已取消" : run.failureCode === "MODEL_OUTPUT_LIMIT" ? "模型输出达到本次请求的词元上限，任务未完整完成。请检查智能体输出配置或缩小单次任务。" : `执行失败：${run.failureCode ?? "未知原因"}`;
     streamStop.abort(); clearTimeout(pollTimer);
     if (run.output && !state.messages.some(message => message.replyToMessageId === messageId)) state.messages.push({ role: "assistant", content: run.output, replyToMessageId: messageId });
     try { const wf = await api(`/runs/${run.id}/workflow`); state.steps = wf.steps; } catch { /* status is already authoritative */ }

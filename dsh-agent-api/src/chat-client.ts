@@ -1,6 +1,6 @@
 import { SignJWT } from "jose";
 import type { z } from "zod";
-import { ErrorEnvelope, type Principal, type ErrorCode } from "@dsh-agent/contracts";
+import { ErrorEnvelope, MODEL_OUTPUT_MAX_JSON_BYTES, type Principal, type ErrorCode } from "@dsh-agent/contracts";
 
 export class ApiError extends Error {
   constructor(public status: number, public code: ErrorCode, public retryAfter = 1) { super(code); }
@@ -37,7 +37,7 @@ export function serviceClient(baseUrl: string, secret: string,
         const chunks: Uint8Array[] = []; let size = 0;
         try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength;
           // 一页会话历史最多一百条、每条三万二千字符，需容纳最坏的 UTF-8 编码。
-          if (size > (response.ok ? 16 * 1024 * 1024 : 16 * 1024)) throw new Error("Response too large"); chunks.push(part.value);
+          if (size > (response.ok ? MODEL_OUTPUT_MAX_JSON_BYTES * 2 : 16 * 1024)) throw new Error("Response too large"); chunks.push(part.value);
         } } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
         return JSON.parse(Buffer.concat(chunks).toString("utf8"));
       };
@@ -45,7 +45,7 @@ export function serviceClient(baseUrl: string, secret: string,
         // 只放行明确的公开业务错误，内部消息与未知错误不向客户端透传。
         if (response.status === 409 || response.status === 429) {
           const parsed = ErrorEnvelope.safeParse(await readJson());
-          const allowed = response.status === 409 ? ["IDEMPOTENCY_CONFLICT", "VERSION_CONFLICT", "INVALID_STATE"] : ["QUOTA_EXCEEDED"];
+          const allowed = response.status === 409 ? ["IDEMPOTENCY_CONFLICT", "VERSION_CONFLICT", "INVALID_STATE", "SKILL_NAME_CONFLICT"] : ["QUOTA_EXCEEDED"];
           if (parsed.success && allowed.includes(parsed.data.error.code)) {
             const value = Number(response.headers.get("retry-after"));
             throw new ApiError(response.status, parsed.data.error.code, Number.isInteger(value) && value >= 1 && value <= 3600 ? value : 1);

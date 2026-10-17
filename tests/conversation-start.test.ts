@@ -78,7 +78,7 @@ test("首次对话：限流、队列背压、无效正文和定义未授权不�
   assert.deepEqual(await counts(db), before);
   const denied = new ChatRepository(db, async () => { throw new Error("NOT_FOUND"); });
   await assert.rejects(denied.start(alice, payload, "denied-start-001", "test"), /NOT_FOUND/);
-  for (const content of [" ", "a".repeat(32001)]) await assert.rejects(limited.start(alice, { ...payload, content }, "invalid-start-001", "test"));
+  for (const content of [" ", "a".repeat(4194305)]) await assert.rejects(limited.start(alice, { ...payload, content }, "invalid-start-001", "test"));
   assert.deepEqual(await counts(db), before);
 });
 

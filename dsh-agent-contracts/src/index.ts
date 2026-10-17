@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+// Protocol transport protections, not model context/output token limits.
+export const MODEL_OUTPUT_MAX_CHARS = 4 * 1024 * 1024;
+export const MODEL_OUTPUT_MAX_JSON_BYTES = MODEL_OUTPUT_MAX_CHARS * 6 + 65536;
+export const MODEL_MAX_OUTPUT_TOKENS = 393_216;
+
 // 协议包只定义线上的数据格式，不包含认证、数据库或服务调用实现。
 export const IdentityId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 export const ResourceId = z.uuid();
@@ -11,7 +16,7 @@ export const Principal = z.object({
 export type Principal = z.infer<typeof Principal>;
 const QuotaReference = z.object({ runId: ResourceId, actor: Principal }).strict();
 export const QuotaClose = QuotaReference.extend({ expectedCalls: z.number().int().min(0).max(50).optional() });
-export const QuotaReserve = QuotaReference.extend({ outputTokenBudget: z.number().int().positive().max(1_638_400), deadlineAt: z.iso.datetime(),
+export const QuotaReserve = QuotaReference.extend({ outputTokenBudget: z.number().int().positive().max(50 * MODEL_MAX_OUTPUT_TOKENS), deadlineAt: z.iso.datetime(),
   billingModel: z.object({ provider: z.literal("deepseek-official"), name: IdentityId }).strict().optional() });
 // 金额及积分最多六位小数；线上使用字符串，计算使用整数微单位。
 export const FixedDecimal = z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/);
@@ -28,7 +33,7 @@ export const PointsLedgerPage = z.object({ items: z.array(z.object({ id: Resourc
   attempt: z.number().int().positive().nullable(), call: z.number().int().min(1).max(50).nullable(),
   amountCny: FixedBalance.nullable(), pricingId: ResourceId.nullable() }).strict()), nextCursor: ResourceId.nullable() }).strict();
 export const QuotaUsage = z.object({ active: z.number().int().nonnegative(), reservedOutputTokensToday: z.number().int().nonnegative(),
-  activeLimit: z.number().int().positive(), dailyOutputTokenLimit: z.number().int().positive(), accounting: z.literal("conservative-reservation") }).strict();
+  activeLimit: z.number().int().positive(), dailyOutputTokenLimit: z.number().int().positive(), tokenLimitsEnabled: z.boolean().default(true), accounting: z.literal("conservative-reservation") }).strict();
 export type QuotaUsage = z.infer<typeof QuotaUsage>;
 // DSH 输入词元与缓存命中互斥；推理词元属于输出，不重复相加。
 const TokenCount = z.number().int().min(0).max(1_000_000_000);
@@ -80,7 +85,7 @@ export const CreateSession = z.object({
 export const UpdateSession = z.object({ expectedRevision: z.number().int().positive(), title: z.string().trim().min(1).max(200).optional(), archived: z.boolean().optional() }).strict()
   .refine(value => value.title !== undefined || value.archived !== undefined, "At least one change required");
 export const SendMessage = z.object({
-  content: z.string().trim().min(1).max(32_000),
+  content: z.string().trim().min(1).max(MODEL_OUTPUT_MAX_CHARS),
 }).strict();
 export const StartConversation = CreateSession.extend({ content: SendMessage.shape.content }).strict();
 export type StartConversation = z.infer<typeof StartConversation>;
@@ -124,7 +129,7 @@ export const Subscription = z.object({
 export const ErrorCode = z.enum([
   "UNAUTHENTICATED", "NOT_FOUND", "INVALID_REQUEST", "IDEMPOTENCY_CONFLICT",
   "DEPENDENCY_UNAVAILABLE", "INTERNAL_ERROR", "TOO_MANY_CONNECTIONS", "CURSOR_EXPIRED",
-  "VERSION_CONFLICT", "QUOTA_EXCEEDED", "FORBIDDEN", "LEASE_LOST", "INVALID_STATE",
+  "VERSION_CONFLICT", "QUOTA_EXCEEDED", "FORBIDDEN", "LEASE_LOST", "INVALID_STATE", "SKILL_NAME_CONFLICT",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
 export const ErrorEnvelope = z.object({
@@ -217,9 +222,10 @@ export const SkillUpload = z.object({
   archiveBase64: z.string().min(4).max(349528).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
 }).strict();
 export const SkillUpdate = z.object({ active: z.boolean(), expectedRevision: z.number().int().positive() }).strict();
+export const SkillRevision = z.object({ expectedRevision: z.number().int().positive() }).strict();
 export const SkillSummary = z.object({
   id: IdentityId, version: z.number().int().positive(), slug: SkillName, name: SkillName, description: z.string().min(1).max(1000),
-  visibility: z.enum(["private", "tenant"]), active: z.boolean(), revision: z.number().int().positive(),
+  visibility: z.enum(["private", "tenant"]), active: z.boolean(), deleted: z.boolean().default(false), revision: z.number().int().positive(),
   digest: z.string().regex(/^[a-f0-9]{64}$/), fileCount: z.number().int().min(1).max(21),
   createdAt: z.iso.datetime(), canManage: z.boolean(),
 }).strict();
@@ -250,8 +256,8 @@ export const AgentDefinition = z.object({
   skills: z.array(ApprovedSkill).max(10),
   skillLibrary: SkillLibraryPolicy.optional(),
   execution: z.object({
-    maxTurns: z.number().int().min(1).max(50), maxOutputTokens: z.number().int().min(1).max(32_768),
-    timeoutSeconds: z.number().int().min(1).max(120),
+    maxTurns: z.number().int().min(1).max(50), maxOutputTokens: z.number().int().min(1).max(MODEL_MAX_OUTPUT_TOKENS),
+    timeoutSeconds: z.number().int().min(1).max(3600),
   }).strict(),
   workflow: WorkflowDefinition.optional(),
 }).strict().superRefine((value, ctx) => {
@@ -295,10 +301,10 @@ export const SessionBinding = z.object({
 export type SessionBinding = z.infer<typeof SessionBinding>;
 
 export const RunState = z.enum(["queued", "running", "succeeded", "failed", "canceled"]);
-export const RunFailure = z.enum(["EXECUTION_FAILED", "TIMEOUT", "LEASE_EXPIRED", "QUOTA_EXCEEDED"]);
+export const RunFailure = z.enum(["EXECUTION_FAILED", "MODEL_OUTPUT_LIMIT", "TIMEOUT", "LEASE_EXPIRED", "QUOTA_EXCEEDED"]);
 export const Run = z.object({
   id: ResourceId, sessionId: ResourceId, messageId: ResourceId, state: RunState,
-  attempt: z.number().int().nonnegative(), output: z.string().max(32_000).nullable(),
+  attempt: z.number().int().nonnegative(), output: z.string().max(MODEL_OUTPUT_MAX_CHARS).nullable(),
   failureCode: RunFailure.nullable(), createdAt: z.string(), updatedAt: z.string(),
 }).strict();
 export type Run = z.infer<typeof Run>;
@@ -318,7 +324,7 @@ export type WorkflowStep = z.infer<typeof WorkflowStep>;
 export const RunProgress = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("warning"), code: KnowledgeWarning }).strict(),
   z.object({ kind: z.literal("workflow"), stepId: IdentityId, state: z.enum(["running", "skipped", "succeeded"]),
-    output: z.string().min(1).max(32_000).refine(value => value.isWellFormed() && !value.includes("\0")).optional() }).strict()
+    output: z.string().min(1).max(MODEL_OUTPUT_MAX_CHARS).refine(value => value.isWellFormed() && !value.includes("\0")).optional() }).strict()
     .refine(value => (value.state === "succeeded") === (value.output !== undefined), "Only completed steps supply output"),
   z.object({ kind: z.literal("text"), call: z.number().int().min(1).max(50), text: z.string().min(1).max(4096)
     .refine(value => value.isWellFormed() && !value.includes("\0"), "Invalid preview text") }).strict(),
@@ -337,18 +343,18 @@ export const ClaimedRun = z.object({
 export type ClaimedRun = z.infer<typeof ClaimedRun>;
 export const ClaimResult = z.object({ claim: ClaimedRun.nullable() }).strict();
 export const FinishRun = z.discriminatedUnion("state", [
-  RunLease.extend({ state: z.literal("succeeded"), output: z.string().min(1).max(32_000) }).strict(),
-  RunLease.extend({ state: z.literal("failed"), failureCode: z.enum(["EXECUTION_FAILED", "TIMEOUT", "QUOTA_EXCEEDED"]) }).strict(),
+  RunLease.extend({ state: z.literal("succeeded"), output: z.string().min(1).max(MODEL_OUTPUT_MAX_CHARS) }).strict(),
+  RunLease.extend({ state: z.literal("failed"), failureCode: z.enum(["EXECUTION_FAILED", "MODEL_OUTPUT_LIMIT", "TIMEOUT", "QUOTA_EXCEEDED"]) }).strict(),
 ]);
 export type FinishRun = z.infer<typeof FinishRun>;
 
 // 执行输入仅通过持有有效租约的工作进程接口下发，不属于前端查询协议。
 // 传输/内存保护，不是模型窗口；超限失败而不是丢弃历史。
-export const EXECUTION_HISTORY_MAX_BYTES = 8 * 1024 * 1024;
-export const EXECUTION_INPUT_MAX_BYTES = 16 * 1024 * 1024;
+export const EXECUTION_HISTORY_MAX_BYTES = 32 * 1024 * 1024;
+export const EXECUTION_INPUT_MAX_BYTES = 64 * 1024 * 1024;
 export const ExecutionContext = z.object({
   sessionId: ResourceId, messageId: ResourceId, binding: SessionBinding,
-  messages: z.array(Message.extend({ content: z.string().min(1).max(32_000) })).min(1)
+  messages: z.array(Message.extend({ content: z.string().min(1).max(MODEL_OUTPUT_MAX_CHARS) })).min(1)
     .refine(messages => new TextEncoder().encode(JSON.stringify(messages)).byteLength <= EXECUTION_HISTORY_MAX_BYTES, "Execution history transport limit exceeded"),
   // 兼容已保存的旧快照；新 Chat 始终返回 false，运行器拒绝执行旧裁剪快照。
   truncated: z.boolean(),
@@ -363,7 +369,7 @@ export const WorkflowProgress = z.object({ runId: ResourceId, state: RunState, e
   steps: z.array(z.object({ id: IdentityId, state: z.enum(["pending", "running", "succeeded", "skipped", "interrupted"]),
     startedAt: z.iso.datetime().nullable(), completedAt: z.iso.datetime().nullable() }).strict()).max(8) }).strict();
 export const AssistantResult = z.object({
-  runId: ResourceId, messageId: ResourceId, output: z.string().min(1).max(32_000),
+  runId: ResourceId, messageId: ResourceId, output: z.string().min(1).max(MODEL_OUTPUT_MAX_CHARS),
 }).strict();
 export type AssistantResult = z.infer<typeof AssistantResult>;
 export const AssistantMessage = Message.extend({

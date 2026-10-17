@@ -1,6 +1,6 @@
 import { SignJWT } from "jose";
 import { z } from "zod";
-import { AgentDefinition, SkillSnapshot, ExecutionContext, AssistantMessage, ExecutionInput, EXECUTION_INPUT_MAX_BYTES, type AssistantResult, type Principal, type Run } from "@dsh-agent/contracts";
+import { AgentDefinition, SkillSnapshot, ExecutionContext, AssistantMessage, ExecutionInput, EXECUTION_INPUT_MAX_BYTES, MODEL_OUTPUT_MAX_JSON_BYTES, type AssistantResult, type Principal, type Run } from "@dsh-agent/contracts";
 import { RunError } from "./repository.js";
 
 export function executionClient(config: { chatUrl: string; catalogUrl: string; chatSecret: string; catalogSecret: string }) {
@@ -59,7 +59,7 @@ export function executionClient(config: { chatUrl: string; catalogUrl: string; c
       return ExecutionInput.parse({ runId: run.id, context, definition, ...(skillLibrary.length ? { skillLibrary } : {}), capturedAt: new Date().toISOString() });
     },
     async project(actor: Principal, sessionId: string, result: AssistantResult) {
-      const message = await request("chat", actor, `/execution/v1/sessions/${sessionId}/assistant-results`, AssistantMessage, result);
+      const message = await request("chat", actor, `/execution/v1/sessions/${sessionId}/assistant-results`, AssistantMessage, result, MODEL_OUTPUT_MAX_JSON_BYTES);
       if (message.sessionId !== sessionId || message.runId !== result.runId || message.replyToMessageId !== result.messageId || message.content !== result.output) {
         throw new RunError(503, "DEPENDENCY_UNAVAILABLE");
       }

@@ -109,7 +109,7 @@ test("实时进度：取消后拒绝重放，累计容量与事务失败不消�
   } })) });
   await assert.rejects(broken.reportProgress("worker", f.run.id, data), /outbox unavailable/);
   assert.equal((await f.db.query("SELECT progress_sequence FROM run_control.runs")).rows[0]!.progress_sequence, 0);
-  await f.db.query("UPDATE run_control.runs SET progress_bytes=1048576");
+  await f.db.query("UPDATE run_control.runs SET progress_bytes=33554432");
   await assert.rejects(f.repo.reportProgress("worker", f.run.id, data), /QUOTA_EXCEEDED/);
   await f.db.query("UPDATE run_control.runs SET progress_bytes=0");
   await f.repo.reportProgress("worker", f.run.id, data);

@@ -22,3 +22,24 @@ test("Web SSE：跨块帧、多行数据、心跳和游标解析", () => {
   const second = parseFrames(first.buffer + '"test",\ndata: "payload":{}}\n\n');
   assert.equal(second.frames[0].id, "42"); assert.equal(second.frames[0].event.eventType, "test"); assert.equal(second.buffer, "");
 });
+test("Web 技能选择：新建只引用技能库，编辑保留旧技能与固定版本且不修改原定义", () => {
+  const template = { ...base, skills: [{ id: "legacy", version: 1, instructions: "old" }],
+    skillLibrary: { mode: "selected", skills: [{ id: "skill-library", version: 2 }] } };
+  const fresh = newDraft(template); fresh.slug = "new-agent";
+  assert.deepEqual(fresh.skills, []);
+  assert.deepEqual(fresh.skillLibrary, { mode: "selected", skills: [] });
+  fresh.skillLibrary.skills.push({ id: "skill-library", version: 2 });
+  assert.equal(validateDraft(fresh, template), null);
+  assert.deepEqual(template.skillLibrary.skills, [{ id: "skill-library", version: 2 }]);
+  const edit = newDraft(template, { slug: "existing", version: 1, base: { id: "base", version: 1 } });
+  assert.deepEqual(edit.skills, template.skills);
+  assert.deepEqual(edit.skillLibrary, template.skillLibrary);
+  edit.skills[0].instructions = "changed"; edit.skillLibrary.skills[0].version = 3;
+  assert.equal(template.skills[0].instructions, "old"); assert.equal(template.skillLibrary.skills[0].version, 2);
+  const legacy = newDraft({ ...template, skillLibrary: undefined }, { slug: "old", version: 1 });
+  assert.deepEqual(legacy.skillLibrary, { mode: "auto" });
+  fresh.skillLibrary.skills.push({ id: "skill-library", version: 3 }); assert.match(validateDraft(fresh, template), /不重复/);
+  fresh.skillLibrary.skills = [{ id: "skill-library", version: 0 }]; assert.match(validateDraft(fresh, template), /有效技能版本/);
+  fresh.skillLibrary.skills = Array.from({ length: 21 }, (_, i) => ({ id: `skill-${i}`, version: 1 }));
+  assert.match(validateDraft(fresh, template), /20/);
+});

@@ -7,6 +7,7 @@ import { registerMetrics, type MetricsOptions } from "./metrics.js";
 import { WorkerUsageReport } from "@dsh-agent/contracts";
 import { DatabaseCapacityError } from "./capacity.js";
 import { KnowledgeAuthorizationRequest } from "@dsh-agent/contracts";
+import { MODEL_OUTPUT_MAX_JSON_BYTES } from "@dsh-agent/contracts";
 export function createRunControlApp(options: {
   repository: RunRepository;
   metrics?: MetricsOptions;
@@ -75,13 +76,13 @@ export function createRunControlApp(options: {
       if (!options.signKnowledgeCapability) throw new RunError(503, "DEPENDENCY_UNAVAILABLE");
       return options.repository.knowledgeCapability(workers.get(req)!, id(req.params), RunLease.parse(req.body), options.signKnowledgeCapability);
     });
-    routes.post("/runs/:runId/result", async req =>
+    routes.post("/runs/:runId/result", { bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES }, async req =>
       options.repository.finish(workers.get(req)!, id(req.params), FinishRun.parse(req.body)));
     routes.post("/runs/:runId/usage", async req => {
       const body = WorkerUsageReport.parse(req.body);
       return options.repository.reportUsage(workers.get(req)!, id(req.params), body.lease, body.report);
     });
-    routes.post("/runs/:runId/progress", async req => options.repository.reportProgress(workers.get(req)!, id(req.params), req.body));
+    routes.post("/runs/:runId/progress", { bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES }, async req => options.repository.reportProgress(workers.get(req)!, id(req.params), req.body));
     routes.post("/runs/:runId/release", async req =>
       options.repository.release(workers.get(req)!, id(req.params), RunLease.parse(req.body)));
   }, { prefix: "/worker/v1" });

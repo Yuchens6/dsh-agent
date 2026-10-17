@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { registerAuth, type AuthConfig } from "./auth.js";
+import { MODEL_OUTPUT_MAX_JSON_BYTES, MODEL_OUTPUT_MAX_CHARS } from "@dsh-agent/contracts";
 
 export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: string }) {
   const publicUrl = new URL(config.publicOrigin);
@@ -38,7 +39,7 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
     ? reply.code(err.status).send({ error: { code: err.code } })
     : reply.code(503).send({ error: { code: "DEPENDENCY_UNAVAILABLE" } }));
   app.get("/health/ready", async () => { await config.sessions.ready(); return { status: "ok" }; });
-  app.get("/config", async () => ({ issuer: config.issuer, clientId: config.clientId, emailClientId: config.emailClientId, redirectUri: publicUrl.origin + "/callback" }));
+  app.get("/config", async () => ({ issuer: config.issuer, clientId: config.clientId, emailClientId: config.emailClientId, redirectUri: publicUrl.origin + "/callback", maxMessageCharacters: MODEL_OUTPUT_MAX_CHARS }));
   const assets = { "/": ["index.html", "text/html"],
     "/conversation.mjs": ["conversation.mjs", "text/javascript"],
     "/skills.mjs": ["skills.mjs", "text/javascript"],
@@ -47,7 +48,7 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
   for (const [path, [file, type]] of Object.entries(assets)) app.get(path, async (_req, reply) =>
     reply.type(type! + "; charset=utf-8").send(await readFile(new URL("../public/" + file, import.meta.url))));
 
-  app.route({ method: ["GET", "POST", "PUT", "PATCH", "DELETE"], url: "/api/v1/*", handler: proxy(config.apiUrl, false) });
+  app.route({ method: ["GET", "POST", "PUT", "PATCH", "DELETE"], url: "/api/v1/*", bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES, handler: proxy(config.apiUrl, false) });
   app.get("/events/v1/sessions/:id", proxy(config.streamUrl, true));
   function proxy(origin: string, events: boolean) {
     return async (req: import("fastify").FastifyRequest, reply: import("fastify").FastifyReply) => {

@@ -3,9 +3,9 @@ export function conversationDraft(item) {
   return { name: item.name, definition: { id: item.id, version: item.version }, attempt: null, inFlight: null };
 }
 
-export function submitFirstMessage(draft, content, api) {
+export function submitFirstMessage(draft, content, api, maxCharacters = 32000) {
   const text = content.trim();
-  if (!text || text.length > 32000) return Promise.reject(new Error("请输入 1–32000 字符的消息。"));
+  if (!text || text.length > maxCharacters) return Promise.reject(new Error("消息为空或超过单条文本传输容量。"));
   if (draft.attempt && draft.attempt.body.content !== text)
     return Promise.reject(new Error("上次发送结果尚未确认，请先用原消息重试，避免重复创建会话。"));
   if (draft.inFlight) return draft.inFlight;

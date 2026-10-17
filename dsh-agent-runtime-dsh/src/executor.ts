@@ -4,8 +4,10 @@ import { ChildMessage } from "./protocol.js";
 import type { Executor } from "./worker.js";
 import { RuntimeError } from "./client.js";
 import type { ModelRetry } from "./retry.js";
+import type { ModelCatalog } from "./model-catalog.js";
+import { MODEL_OUTPUT_MAX_CHARS } from "@dsh-agent/contracts";
 
-export function processExecutor(config: { apiKey: string; baseUrl: string; maxToolCalls: number; modelRetry?: ModelRetry }): Executor {
+export function processExecutor(config: { apiKey: string; baseUrl: string; maxToolCalls: number; modelRetry?: ModelRetry; modelCatalog?: ModelCatalog }): Executor {
   return async (input, tool, signal, reportUsage = async () => {}, reportProgress = async () => {}) => {
     signal.throwIfAborted();
     const env: Record<string, string> = {};
@@ -13,11 +15,12 @@ export function processExecutor(config: { apiKey: string; baseUrl: string; maxTo
       if (process.env[name]) env[name] = process.env[name]!;
     }
     const child = fork(fileURLToPath(new URL("../dist/child.js", import.meta.url)), [], {
-      cwd: fileURLToPath(new URL("..", import.meta.url)), env, execArgv: ["--max-old-space-size=256"],
+      cwd: fileURLToPath(new URL("..", import.meta.url)), env, execArgv: ["--max-old-space-size=1024"],
       windowsHide: true, stdio: ["ignore", "ignore", "ignore", "ipc"], serialization: "json",
     });
     return new Promise<string>((resolve, reject) => {
       let finished = false, output: string | undefined, failed = false, active = false, lastId = 0;
+      let failureCode = "EXECUTION_FAILED";
       let usageActive = false, lastUsageId = 0;
       let progressActive = false, lastProgressId = 0, progressBytes = 0;
       let killTimer: ReturnType<typeof setTimeout> | undefined;
@@ -33,7 +36,7 @@ export function processExecutor(config: { apiKey: string; baseUrl: string; maxTo
         const parsed = ChildMessage.safeParse(raw);
         if (failed || output !== undefined || !parsed.success) { fail(); return; }
         const message = parsed.data;
-        if (message.kind === "failed") { fail(); return; }
+        if (message.kind === "failed") { failureCode = message.code ?? "EXECUTION_FAILED"; fail(); return; }
         if (message.kind === "result") {
           if (active || usageActive || progressActive || output !== undefined) { fail(); return; }
           output = message.output; stop(); return;
@@ -41,7 +44,7 @@ export function processExecutor(config: { apiKey: string; baseUrl: string; maxTo
         if (message.kind === "progress") {
           if (progressActive || active || usageActive || message.id !== lastProgressId + 1) { fail(); return; }
           progressBytes += message.report.kind === "text" ? Buffer.byteLength(message.report.text) : 0;
-          if (progressBytes > 1024 * 1024) { fail(); return; }
+          if (progressBytes > MODEL_OUTPUT_MAX_CHARS * 8) { fail(); return; }
           lastProgressId = message.id; progressActive = true;
           void reportProgress(message.report).then(() => {
             progressActive = false;
@@ -69,7 +72,7 @@ export function processExecutor(config: { apiKey: string; baseUrl: string; maxTo
       child.once("close", () => {
         finished = true; clearTimeout(killTimer); signal.removeEventListener("abort", fail);
         if (!failed && !signal.aborted && output !== undefined) resolve(output);
-        else reject(new RuntimeError("EXECUTION_FAILED"));
+        else reject(new RuntimeError(failureCode));
       });
       if (signal.aborted) fail();
       else child.send({ kind: "start", input, ...config }, error => { if (error) fail(); });

@@ -58,6 +58,14 @@ export function createCatalogApp(options: {
       const params = z.object({ id: IdentityId, version: z.coerce.number().int().positive() }).parse(req.params);
       return skillWork(repo => repo.get(actor, params.id, params.version));
     });
+    routes.delete("/skills/:id", async req => {
+      z.object({}).strict().parse(req.query); const actor = await skillActor(req.headers.authorization);
+      return skillWork(repo => repo.lifecycle(actor, IdentityId.parse((req.params as { id: string }).id), req.body, true));
+    });
+    routes.post("/skills/:id/restore", async req => {
+      z.object({}).strict().parse(req.query); const actor = await skillActor(req.headers.authorization);
+      return skillWork(repo => repo.lifecycle(actor, IdentityId.parse((req.params as { id: string }).id), req.body, false));
+    });
     routes.get("/definitions/:id/versions/:version/skills", async req => {
       z.object({}).strict().parse(req.query);
       if (!options.authenticateSkillExecution) throw new CatalogError(403, "FORBIDDEN");

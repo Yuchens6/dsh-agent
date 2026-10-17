@@ -65,11 +65,11 @@ export async function serviceEnvironment(name) {
   if (["stream","chat","run-control"].includes(name)) env.NATS_URL = "nats://127.0.0.1:4222";
   if (name === "workspace") for(const key of ["S3_ENDPOINT","S3_REGION","S3_BUCKET","S3_ACCESS_KEY","S3_SECRET_KEY"]) env[key] = native[key];
   if (name === "chat") Object.assign(env,{DB_POOL_MAX:"4",DB_MAX_WAITING:"16",CHAT_PUBLISH_WORKERS:"1"});
-  if (name === "run-control") Object.assign(env,{RUN_MAX_ACTIVE:"4",RUN_USER_ACTIVE:"1",RUN_TENANT_ACTIVE:"4",RUN_DELIVERY_WORKERS:"1",DB_POOL_MAX:"4",DB_MAX_WAITING:"16"});
-  if (name === "quota") env.POINTS_BILLING_ENABLED = "false";
+  if (name === "run-control") Object.assign(env,{RUN_MAX_ACTIVE:"4",RUN_USER_ACTIVE:"1",RUN_TENANT_ACTIVE:"4",RUN_DELIVERY_WORKERS:"1",DB_POOL_MAX:"4",DB_MAX_WAITING:"16",RUN_TIMEOUT_SECONDS:"3600"});
+  if (name === "quota") Object.assign(env,{POINTS_BILLING_ENABLED:"false",QUOTA_ENFORCE_DAILY_TOKEN_LIMITS:"false"});
   if (name === "runtime-dsh") {
     const provider = await model();
-    Object.assign(env,{DEEPSEEK_API_KEY:provider.key,DEEPSEEK_BASE_URL:provider.base,RUNTIME_ENABLED:"true",WORKER_ID:"native-local",RUNTIME_CONCURRENCY:"1",RUNTIME_MAX_TOOL_CALLS:"20",RUNTIME_MODEL_MAX_RETRIES:"1"});
+    Object.assign(env,{DEEPSEEK_API_KEY:provider.key,DEEPSEEK_BASE_URL:provider.base,RUNTIME_ENABLED:"true",WORKER_ID:"native-local",RUNTIME_CONCURRENCY:"1",RUNTIME_MAX_TOOL_CALLS:"1000",RUNTIME_MODEL_MAX_RETRIES:"1"});
   }
   if (name === "knowledge") Object.assign(env,{KNOWLEDGE_SOURCES_FILE:resolve(state,"knowledge-sources.json"),KNOWLEDGE_DATABASE_URL:native.KNOWLEDGE_READ_DATABASE_URL,KNOWLEDGE_DB_POOL_MAX:"2",KNOWLEDGE_DB_MAX_WAITING:"8",KNOWLEDGE_MAX_IN_FLIGHT:"8"});
   return env;
@@ -119,9 +119,10 @@ async function seed() {
   const agent = await json(resolve(root,"dsh-agent-catalog/definitions/native-skills-agent.v1.json"));
   Object.assign(agent,{id:"local-agent",name:"本地智能体",description:"本地部署的文档、知识检索与原生技能助手",tools:["workspace.list","workspace.read","workspace.write","knowledge.search"],knowledgeSources:["local-handbook"]});
   agent.model.name = provider.name;
-  agent.execution = {maxTurns:6,maxOutputTokens:1024,timeoutSeconds:120};
+  agent.execution = {maxTurns:50,maxOutputTokens:393216,timeoutSeconds:3600};
   const workflow = await json(resolve(root,"dsh-agent-catalog/definitions/document-review-workflow.v1.json"));
   workflow.id = "local-workflow"; workflow.name = "本地原生文档工作流"; workflow.model.name = provider.name;
+  workflow.execution = {maxTurns:50,maxOutputTokens:393216,timeoutSeconds:3600};
   for(const [name,definition] of [["local-agent",agent],["local-workflow",workflow]]) {
     const path = resolve(state,name+".json");
     // Published versions are immutable. Do not silently rewrite a deployed definition after .env changes.

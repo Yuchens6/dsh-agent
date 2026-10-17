@@ -14,8 +14,8 @@ export function latestDefinitions(items) {
 export function newDraft(base, metadata) {
   return { slug: metadata?.slug ?? "", expectedVersion: metadata?.version ?? 0,
     base: metadata?.base ?? { id: base.id, version: base.version }, name: metadata ? base.name : base.name + " · 自定义",
-    description: base.description, systemPrompt: base.systemPrompt, tools: [...base.tools], skills: structuredClone(base.skills),
-    ...(base.skillLibrary ? { skillLibrary: structuredClone(base.skillLibrary) } : {}),
+    description: base.description, systemPrompt: base.systemPrompt, tools: [...base.tools], skills: metadata ? structuredClone(base.skills) : [],
+    skillLibrary: metadata ? structuredClone(base.skillLibrary ?? { mode: "auto" }) : { mode: "selected", skills: [] },
     ...(base.workflow ? { workflow: structuredClone(base.workflow) } : {}) };
 }
 export function validateDraft(draft, base) {
@@ -24,6 +24,16 @@ export function validateDraft(draft, base) {
   if (!draft.systemPrompt.trim() || draft.systemPrompt.length > 16000) return "系统提示词需为 1–16000 字符。";
   if (draft.description.length > 1000) return "描述不能超过 1000 字符。";
   if (draft.tools.some(tool => !base.tools.includes(tool))) return "工具不能超出来源模板的授权。";
+  if (draft.skillLibrary && !["auto", "selected", "off"].includes(draft.skillLibrary.mode)) return "请选择有效的技能库使用方式。";
+  if (draft.skillLibrary?.mode === "selected") {
+    const refs = draft.skillLibrary.skills;
+    if (!Array.isArray(refs) || refs.length > 20) return "一个智能体最多选择 20 个技能库技能。";
+    const ids = new Set();
+    for (const ref of refs) {
+      if (typeof ref.id !== "string" || !ref.id || !Number.isInteger(ref.version) || ref.version < 1 || ids.has(ref.id)) return "请选择不重复的有效技能版本。";
+      ids.add(ref.id);
+    }
+  }
   if (draft.skills.length > 10) return "一个智能体最多接入 10 个技能。";
   const names = new Set();
   for (const skill of draft.skills) {

@@ -7,6 +7,7 @@ import { processExecutor } from "./executor.js";
 import { executeClaim } from "./worker.js";
 import { runSlots } from "./slots.js";
 import { ModelRetry } from "./retry.js";
+import { discoverModelCatalog } from "./model-catalog.js";
 const env = z.object({
   RUNTIME_ENABLED: z.enum(["true", "false"]).default("false"),
   RUN_CONTROL_URL: z.url(), WORKSPACE_URL: z.url(), RUNTIME_RUN_CONTROL_SECRET: z.string().min(32),
@@ -29,6 +30,7 @@ if (env.RUNTIME_ENABLED === "true" && !env.DEEPSEEK_API_KEY) throw new Error("Ex
 const client = runtimeClient({ runControlUrl: env.RUN_CONTROL_URL, workspaceUrl: env.WORKSPACE_URL,
   knowledgeUrl: env.KNOWLEDGE_URL,
   workerId: env.WORKER_ID, secret: env.RUNTIME_RUN_CONTROL_SECRET });
+const modelCatalog = env.RUNTIME_ENABLED === "true" ? await discoverModelCatalog(env.DEEPSEEK_API_KEY!, base.href) : undefined;
 const stop = new AbortController();
 const app = Fastify({ logger: true });
 const healthy = Array.from({length:env.RUNTIME_CONCURRENCY},()=>true);
@@ -37,7 +39,7 @@ app.get("/health/ready", async (_req, reply) => reply.code(healthy.every(Boolean
 await app.listen({ host: env.HOST, port: env.PORT });
 const loop = (async () => {
   if (env.RUNTIME_ENABLED !== "true") { app.log.info("Runtime disabled; no tasks will be claimed"); return; }
-  const execute = processExecutor({ apiKey: env.DEEPSEEK_API_KEY!, baseUrl: base.href, maxToolCalls: env.RUNTIME_MAX_TOOL_CALLS, modelRetry });
+  const execute = processExecutor({ apiKey: env.DEEPSEEK_API_KEY!, baseUrl: base.href, maxToolCalls: env.RUNTIME_MAX_TOOL_CALLS, modelRetry, modelCatalog });
   await runSlots({concurrency:env.RUNTIME_CONCURRENCY,signal:stop.signal,claim:signal=>client.claim(signal),
     execute:(claim,signal)=>executeClaim(client,claim,execute,signal,{heartbeatMs:5000,maxToolCalls:env.RUNTIME_MAX_TOOL_CALLS}),
     health:(slot,value)=>{healthy[slot]=value;if(!value)app.log.warn("Run acquisition failed; no execution retry performed");}});

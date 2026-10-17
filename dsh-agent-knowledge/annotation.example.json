@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "annotated-handbook",
+  "version": 1,
+  "documents": [
+    { "id": "architecture", "title": "示例架构", "content": "DSH平台使用PostgreSQL保存数据。PostgreSQL也支撑DSH平台运行。" }
+  ],
+  "records": [
+    { "id": "quota", "title": "员工积分示例", "attributes": { "department": "engineering", "points": 20 } }
+  ],
+  "entities": [
+    { "id": "platform", "name": "DSH平台", "type": "系统", "description": "示例智能体平台", "aliases": ["平台"], "evidence": ["architecture"] },
+    { "id": "database", "name": "PostgreSQL", "type": "数据库", "description": "关系型数据库", "aliases": ["数据库"], "evidence": ["architecture"] }
+  ],
+  "relationships": [
+    { "id": "uses", "source": "platform", "target": "database", "relation": "使用", "description": "平台使用数据库存储数据", "evidence": ["architecture"] },
+    { "id": "supports", "source": "database", "target": "platform", "relation": "支撑", "description": "数据库支撑平台运行", "evidence": ["architecture"] }
+  ]
+}

@@ -11,9 +11,10 @@ import { BasicCompactionEngine } from "@deepseek-ai/dsh-compaction-basic";
 import { historySeed } from "./context.js";
 import { installSkills } from "./skills.js";
 import { z } from "zod";
-import { FileListQuery, FileQuery, WriteTextFile, KnowledgeSearch, AgentToolCall, type ExecutionInput, type AgentToolResult } from "@dsh-agent/contracts";
+import { FileListQuery, FileQuery, WriteTextFile, KnowledgeSearch, AgentToolCall, MODEL_OUTPUT_MAX_CHARS, type ExecutionInput, type AgentToolResult } from "@dsh-agent/contracts";
 import { meterStream, type UsageReporter } from "./usage.js";
 import { previewStream, type ProgressReporter } from "./progress.js";
+import { RuntimeError } from "./client.js";
 
 export async function runEngine(input: ExecutionInput, adapter: LlmAdapter,
   executeTool: (call: AgentToolCall) => Promise<AgentToolResult>, signal: AbortSignal, maxToolCalls: number,
@@ -66,10 +67,15 @@ export async function runEngine(input: ExecutionInput, adapter: LlmAdapter,
     });
     await ctx.plugin(LlmRetry);
     await ctx.plugin(TokenMeter);
+    ctx.effect(() => ctx.llm.registerAdapter(["deepseek-official"], adapter));
+    const modelInfo = await ctx.llm.resolveModelInfo("deepseek-official", input.definition.model.name, signal);
+    const contextWindow = modelInfo.context?.contextWindow;
+    if (contextWindow && input.definition.execution.maxOutputTokens >= contextWindow) throw new Error("Output budget leaves no input context");
     // DSH owns pressure, retention, summarization and canonical overflow recovery.
     // Summary calls share the same model, accounting, deadline and call budget.
-    await ctx.plugin(BasicCompactionEngine, { maxTokens: Math.min(8192, input.definition.execution.maxOutputTokens) });
-    ctx.effect(() => ctx.llm.registerAdapter(["deepseek-official"], adapter));
+    // The official context window counts input AND output; reserve the requested output within it.
+    await ctx.plugin(BasicCompactionEngine, { maxTokens: Math.min(8192, input.definition.execution.maxOutputTokens),
+      ...(contextWindow ? { thresholdRatio: Math.min(0.8, (contextWindow - input.definition.execution.maxOutputTokens) / contextWindow) } : {}) });
     ctx.on("llm/stream", async function* (options, next) {
       await retryProgress;
       signal.throwIfAborted();
@@ -107,7 +113,7 @@ export async function runEngine(input: ExecutionInput, adapter: LlmAdapter,
     ctx.on("agent/error", () => { failed = true; });
     ctx.on("session/event", (_session, event) => {
       eventBytes += Buffer.byteLength(JSON.stringify(event));
-      if (eventBytes > 16 * 1024 * 1024) { failed = true; abort?.(); }
+      if (eventBytes > 128 * 1024 * 1024) { failed = true; abort?.(); }
       if (event.type === "llm/retry" && event.data.mode === "normal") {
         // Session notifications are synchronous. Track the async durable ACK; the next request awaits it.
         retryProgress = progress({ kind: "retry", call: modelCalls, retry: event.data.retry,
@@ -124,10 +130,11 @@ export async function runEngine(input: ExecutionInput, adapter: LlmAdapter,
     await agent.whenIdle(); await retryProgress; signal.throwIfAborted();
     const events = agent.session.events;
     const end = events.findLast(e => e.type === "turn/end");
+    if (end?.type === "turn/end" && end.data.reason.kind === "max-tokens") throw new RuntimeError("MODEL_OUTPUT_LIMIT");
     if (failed || end?.type !== "turn/end" || end.data.reason.kind !== "completed") throw new Error("DSH turn did not complete");
     const answer = events.findLast(e => e.type === "assistant/message");
     const output = answer?.type === "assistant/message" ? answer.data.message.content.filter(b => b.type === "text").map(b => b.text).join("") : "";
-    if (!output || output.length > 32_000 || !output.isWellFormed() || output.includes("\0")) throw new Error("Invalid final answer");
+    if (!output || output.length > MODEL_OUTPUT_MAX_CHARS || !output.isWellFormed() || output.includes("\0")) throw new Error("Invalid final answer");
     await handle.dispose(); return output;
   } finally { if (abort) signal.removeEventListener("abort", abort); await ctx.fiber.dispose(); }
 }

@@ -10,6 +10,7 @@ import SubagentRuntime, { type SubagentResult } from "@deepseek-ai/dsh-subagent"
 import WorkflowWorkerThread from "@deepseek-ai/dsh-workflow-worker-thread";
 import { ExecutionInput, type WorkflowStep } from "@dsh-agent/contracts";
 import { runEngine } from "./engine.js";
+import { RuntimeError } from "./client.js";
 
 // Trusted deployment code. Prompts and model outputs are data, never script source.
 // Sequencing and conditions execute in the official DSH workflow engine.
@@ -45,6 +46,7 @@ export const runNativeWorkflow: typeof runEngine = async (input, adapter, tool, 
   const ctx = new Context(), stop = new AbortController();
   const runSignal = AbortSignal.any([signal, stop.signal]);
   let pending = Promise.resolve(), callOffset = 0, tools = 0;
+  let modelLimit: RuntimeError | undefined;
   const seen = new Set<string>();
   const observe = (report: Parameters<typeof reportProgress>[0]) => {
     pending = pending.then(() => { runSignal.throwIfAborted(); return reportProgress(report); });
@@ -87,7 +89,8 @@ export const runNativeWorkflow: typeof runEngine = async (input, adapter, tool, 
           await observe({ kind: "workflow", stepId: step.id, state: "succeeded", output });
           callOffset += calls;
           return { output: [{ type: "text", text: output }], stopReason: "completed" };
-        })().catch(() => ({ output: [], stopReason: childSignal.aborted ? "aborted" : "error" }));
+        })().catch(error => { if (error instanceof RuntimeError && error.code === "MODEL_OUTPUT_LIMIT") modelLimit = error;
+          return { output: [], stopReason: childSignal.aborted ? "aborted" : "error" }; });
         return { id: SessionId(randomUUID()), localAgent: undefined, result,
           async dispose() { childStop.abort(); await result; } };
       },
@@ -109,6 +112,7 @@ export const runNativeWorkflow: typeof runEngine = async (input, adapter, tool, 
       try {
         const result = await run.result;
         await pending; runSignal.throwIfAborted();
+        if (modelLimit) throw modelLimit;
         if (result.stopReason !== "completed" || typeof result.value !== "string" || !result.value) throw new Error("Native workflow failed");
         return result.value;
       } finally { await run.dispose(); }

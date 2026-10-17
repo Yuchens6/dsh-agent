@@ -13,7 +13,7 @@ const pg = new PGlite(); await pg.exec("CREATE SCHEMA web");
 await pg.exec(await readFile(new URL("../dsh-agent-web/migrations/001_sessions.sql", import.meta.url), "utf8"));
 const sessionsStore = sessionStore({ query: (sql, values) => pg.query(sql, values), transaction: fn => pg.transaction(tx => fn(tx)) }, "ab".repeat(32));
 await pg.exec("CREATE SCHEMA catalog");
-for (const file of ["001_initial.sql", "002_studio.sql", "003_skills.sql"]) await pg.exec(await readFile(new URL("../dsh-agent-catalog/migrations/" + file, import.meta.url), "utf8"));
+for (const file of ["001_initial.sql", "002_studio.sql", "003_skills.sql", "004_skill_lifecycle.sql"]) await pg.exec(await readFile(new URL("../dsh-agent-catalog/migrations/" + file, import.meta.url), "utf8"));
 const packageBlobs = new Map(), skillActor = { uid: "ui-admin", tenantId: "ui-fixture", roles: ["tenant-admin"] };
 const skillRepo = new SkillRepository({ query: (sql, values) => pg.query(sql, values), transaction: fn => pg.transaction(tx => fn(tx)) },
   { put: async (key, bytes) => { packageBlobs.set(key, bytes); }, get: async key => packageBlobs.get(key) });
@@ -24,6 +24,8 @@ mock.get("/api/v1/skills", async () => skillRepo.list(skillActor));
 mock.post("/api/v1/skills", async req => skillRepo.publish(skillActor, req.body));
 mock.get("/api/v1/skills/:id/versions/:version", async req => skillRepo.get(skillActor, req.params.id, Number(req.params.version)));
 mock.patch("/api/v1/skills/:id", async req => skillRepo.update(skillActor, req.params.id, req.body));
+mock.delete("/api/v1/skills/:id", async req => skillRepo.lifecycle(skillActor, req.params.id, req.body, true));
+mock.post("/api/v1/skills/:id/restore", async req => skillRepo.lifecycle(skillActor, req.params.id, req.body, false));
 mock.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => done(null, body));
 const base = { id: "document-agent", version: 1, name: "文档研究助手", description: "阅读工作区文档、提炼关键内容，将零散资料整理为有据可查的结论。", systemPrompt: "根据用户需求分析文档并简明作答。",
   model: { provider: "deepseek-official", name: "fixture-model" }, tools: ["workspace.list", "workspace.read"],

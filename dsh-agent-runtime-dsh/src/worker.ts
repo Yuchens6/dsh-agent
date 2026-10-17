@@ -4,6 +4,7 @@ import { RuntimeError, type RuntimeClient } from "./client.js";
 import type { UsageReporter } from "./usage.js";
 import type { ProgressReporter } from "./progress.js";
 import { restrictKnowledge } from "./knowledge.js";
+import { MODEL_OUTPUT_MAX_CHARS } from "@dsh-agent/contracts";
 export type Executor = (input: ExecutionInput, tool: (call: AgentToolCall) => Promise<AgentToolResult>, signal: AbortSignal, reportUsage?: UsageReporter, reportProgress?: ProgressReporter) => Promise<string>;
 
 export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, execute: Executor, stopping: AbortSignal,
@@ -87,9 +88,9 @@ export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, exe
     const output = await execute(input, tool, signal, reportUsage, reportProgress);
     checkLimits();
     signal.throwIfAborted();
-    if (!output || output.length > 32_000 || !output.isWellFormed() || output.includes("\0")) throw new Error("Invalid output");
+    if (!output || output.length > MODEL_OUTPUT_MAX_CHARS || !output.isWellFormed() || output.includes("\0")) throw new Error("Invalid output");
     result = { ...claim.lease, state: "succeeded", output };
-  } catch (error) { result = { ...claim.lease, state: "failed", failureCode: timedOut ? "TIMEOUT" : error instanceof RuntimeError && error.status === 429 ? "QUOTA_EXCEEDED" : "EXECUTION_FAILED" }; }
+  } catch (error) { result = { ...claim.lease, state: "failed", failureCode: timedOut ? "TIMEOUT" : error instanceof RuntimeError && error.code === "MODEL_OUTPUT_LIMIT" ? "MODEL_OUTPUT_LIMIT" : error instanceof RuntimeError && error.status === 429 ? "QUOTA_EXCEEDED" : "EXECUTION_FAILED" }; }
   finally { clearInterval(timer); canceled.abort(); await heartbeat; }
   if (lost || stopping.aborted) return; // 不宣称进程之外的远程写操作已清空，不发送 release 确认。
   for (let attempt = 0; attempt < 3 && Date.now() < leaseEnd && Date.now() < Date.parse(claim.deadlineAt); attempt++) {

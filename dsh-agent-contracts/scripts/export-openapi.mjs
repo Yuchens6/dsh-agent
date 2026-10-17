@@ -3,7 +3,7 @@ import { z } from "zod";
 import * as c from "../dist/index.js";
 const names = ["Principal", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SendMessage", "Message",
   "MessagePage", "Subscription", "ErrorEnvelope", "PublicEvent", "Workspace", "FileMetadata", "PointsBalance", "PointsLedgerPage",
-  "TextFile", "WriteTextFile", "FilePage", "DeleteFileResult", "AgentDefinition", "DefinitionPage", "StudioPublish", "StudioState", "Run", "RunPage", "UpdateSession", "QuotaUsage", "AuditPage", "ModelUsageSummary", "WorkflowProgress", "SkillUpload", "SkillUpdate", "SkillSummary", "SkillDetail", "SkillPage"];
+  "TextFile", "WriteTextFile", "FilePage", "DeleteFileResult", "AgentDefinition", "DefinitionPage", "StudioPublish", "StudioState", "Run", "RunPage", "UpdateSession", "QuotaUsage", "AuditPage", "ModelUsageSummary", "WorkflowProgress", "SkillUpload", "SkillUpdate", "SkillRevision", "SkillSummary", "SkillDetail", "SkillPage"];
 const schemas = Object.fromEntries(names.map(name => {
   const schema = z.toJSONSchema(c[name], { target: "draft-2020-12" });
   delete schema.$schema;
@@ -36,7 +36,8 @@ const document = {
   paths: {
     "/api/v1/me": { get: operation("Principal") },
     "/api/v1/skills": { get: operation("SkillPage"), post: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillUpload") }, description: "发布独立技能ZIP（压缩包），最大256KiB；expectedVersion（预期版本）用于竞争和原请求重放，个人技能仅本人可读，共享发布须租户管理员。" }) },
-    "/api/v1/skills/{id}": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }], patch: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillUpdate") } }) },
+    "/api/v1/skills/{id}": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }], patch: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillUpdate") } }), delete: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillRevision") }, description: "所有者将技能移入回收站，阻止新运行加载；保留版本及名称，支持恢复。" }) },
+    "/api/v1/skills/{id}/restore": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }], post: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillRevision") }, description: "所有者恢复技能，恢复后为停用状态，需另行启用。" }) },
     "/api/v1/skills/{id}/versions/{version}": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }, { in: "path", name: "version", required: true, schema: { type: "integer", minimum: 1 } }], get: operation("SkillDetail") },
     "/api/v1/sessions/start": { post: operation("StartedConversation", 202, { parameters: [key], requestBody: { required: true, ...json("StartConversation") },
       description: "首次发送：同一数据库事务创建会话、保存首条消息、写入审计与运行请求；失败不留下空会话。按当前主体与幂等键去重，重复请求返回同一会话及消息，内容或定义不一致返回409。202表示消息已接受，不代表模型已成功回答。" }) },

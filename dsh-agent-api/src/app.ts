@@ -8,7 +8,7 @@ import { CreateSession, StartConversation, StartedConversation, IdempotencyKey, 
 import { ApiError, type ChatClient, type CallContext } from "./chat-client.js";
 import { Admission } from "./admission.js";
 import { QuotaUsage, AuditPage, UpdateSession, ModelUsageQuery, ModelUsageSummary, WorkflowProgress, PointsBalance, PointsLedgerPage, StudioState, StudioPublish } from "@dsh-agent/contracts";
-import { SkillUpload, SkillUpdate, SkillPage, SkillDetail, SkillSummary } from "@dsh-agent/contracts";
+import { SkillUpload, SkillUpdate, SkillRevision, SkillPage, SkillDetail, SkillSummary, MODEL_OUTPUT_MAX_JSON_BYTES } from "@dsh-agent/contracts";
 
 export function createApiApp(options: {
   authenticate: (header?: string) => Promise<Principal>; chat: ChatClient; logger?: boolean;
@@ -149,6 +149,14 @@ export function createApiApp(options: {
       const params = z.object({ id: IdentityId, version: z.coerce.number().int().positive() }).parse(req.params);
       return catalog(ctx(req), "GET", `/skills/${params.id}/versions/${params.version}`, SkillDetail);
     });
+    routes.delete("/skills/:id", async req => {
+      z.object({}).strict().parse(req.query);
+      return catalog(ctx(req), "DELETE", "/skills/" + IdentityId.parse((req.params as { id: string }).id), SkillSummary, SkillRevision.parse(req.body));
+    });
+    routes.post("/skills/:id/restore", async req => {
+      z.object({}).strict().parse(req.query);
+      return catalog(ctx(req), "POST", "/skills/" + IdentityId.parse((req.params as { id: string }).id) + "/restore", SkillSummary, SkillRevision.parse(req.body));
+    });
     routes.post("/studio/agents", async req => {
       if (!ctx(req).actor.roles.includes("tenant-admin")) throw new ApiError(403, "FORBIDDEN");
       return catalog(ctx(req), "POST", "/studio/agents", AgentDefinition, StudioPublish.parse(req.body));
@@ -162,7 +170,7 @@ export function createApiApp(options: {
       const key = IdempotencyKey.parse(req.headers["idempotency-key"]);
       return reply.code(201).send(await options.chat(ctx(req), "POST", "/sessions", Session, body, key));
     });
-    routes.post("/sessions/start", async (req, reply) => {
+    routes.post("/sessions/start", { bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES }, async (req, reply) => {
       z.object({}).strict().parse(req.query);
       const body = StartConversation.parse(req.body), key = IdempotencyKey.parse(req.headers["idempotency-key"]);
       return reply.code(202).send(await options.chat(ctx(req), "POST", "/sessions/start", StartedConversation, body, key));
@@ -177,7 +185,7 @@ export function createApiApp(options: {
     });
     routes.get("/sessions/:sessionId/history", async req =>
       options.chat(ctx(req), "GET", sessionPath(req.params) + "/history" + pageQuery(req.query), MessagePage));
-    routes.post("/sessions/:sessionId/messages", async (req, reply) => {
+    routes.post("/sessions/:sessionId/messages", { bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES }, async (req, reply) => {
       const body = SendMessage.parse(req.body);
       const key = IdempotencyKey.parse(req.headers["idempotency-key"]);
       return reply.code(202).send(await options.chat(ctx(req), "POST", sessionPath(req.params) + "/messages", Message, body, key));

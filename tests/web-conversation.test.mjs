@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import { conversationDraft, submitFirstMessage } from "../dsh-agent-web/public/conversation.mjs";
 const selected = { id: "agent-a", version: 3, name: "测试智能体" };
 
+test("前端首发：按服务端声明的文本容量提交长消息，旧服务仍使用兼容上限", async () => {
+  const content = "长文本".repeat(20000); let calls = 0;
+  const api = async (_path, _method, body) => { calls++; assert.equal(body.content, content); return { session: { id: "one" }, message: { id: "long" } }; };
+  await assert.rejects(submitFirstMessage(conversationDraft(selected), content, api), /传输容量/); assert.equal(calls, 0);
+  await submitFirstMessage(conversationDraft(selected), content, api, 4194304); assert.equal(calls, 1);
+});
+
 test("前端新对话：选择只创建内存草稿，首发合并并发并固定定义版本", async () => {
   const draft = conversationDraft(selected); assert.equal(draft.attempt, null); assert.equal(draft.inFlight, null);
   let calls = 0, release; const gate = new Promise(resolve => { release = resolve; });

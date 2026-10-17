@@ -1238,7 +1238,7 @@
           "outputTokenBudget": {
             "type": "integer",
             "exclusiveMinimum": 0,
-            "maximum": 1638400
+            "maximum": 19660800
           },
           "deadlineAt": {
             "type": "string",
@@ -1342,6 +1342,10 @@
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           },
+          "tokenLimitsEnabled": {
+            "default": true,
+            "type": "boolean"
+          },
           "accounting": {
             "type": "string",
             "const": "conservative-reservation"
@@ -1352,6 +1356,7 @@
           "reservedOutputTokensToday",
           "activeLimit",
           "dailyOutputTokenLimit",
+          "tokenLimitsEnabled",
           "accounting"
         ],
         "additionalProperties": false
@@ -1796,7 +1801,8 @@
                   "QUOTA_EXCEEDED",
                   "FORBIDDEN",
                   "LEASE_LOST",
-                  "INVALID_STATE"
+                  "INVALID_STATE",
+                  "SKILL_NAME_CONFLICT"
                 ]
               },
               "message": {

@@ -95,7 +95,7 @@ test("DSH 原生压缩：超过旧历史限制，由词元压力触发摘要，�
     content: ("old-history-" + i + " ").padEnd(16_000,"x"),createdAt: new Date().toISOString(),
   })));
   const usage: ModelCallReport[] = [], progress: RunProgress[] = [];
-  const result = await runEngine(data,deepseekProvider("test-key",model.url),async () => ({
+  const result = await runEngine(data,deepseekProvider("test-key",model.url, {}, [{ id: data.definition.model.name, contextWindow: 128000, maxTokens: 8192 }]),async () => ({
     tool: "workspace.list",result: { items: [],nextCursor: null },
   }),AbortSignal.timeout(10_000),5,async report => { usage.push(report); },async report => { progress.push(report); });
   assert.equal(result,"final after compaction"); assert.equal(model.requests.length,3);
@@ -162,7 +162,7 @@ test("真实 DSH 子进程：完成输出、模型步骤上限和输出截断不
   assert.equal(loop.requests.length, 2);
   const truncated = await modelServer(["length"]); t.after(truncated.close);
   await assert.rejects(processExecutor({ apiKey: "test-key", baseUrl: truncated.url, maxToolCalls: 5 })(input(),
-    async () => { throw new Error(); }, AbortSignal.timeout(10_000)), /EXECUTION_FAILED/);
+    async () => { throw new Error(); }, AbortSignal.timeout(10_000)), /MODEL_OUTPUT_LIMIT/);
 });
 test("真实 DSH 子进程：取消挂起的模型请求并等待子进程退出", async t => {
   const model = await modelServer(["hang"]); t.after(model.close);
@@ -176,6 +176,19 @@ test("真实 DSH 子进程：取消挂起的模型请求并等待子进程退出
   assert.deepEqual(reports[0], { call: 1, phase: "started" });
   // 子进程已被取消时终态 IPC 不保证送达；开始记录仍可标识待报。
   assert.ok(reports.filter(report => report.phase === "finished").every(report => report.tokens === null));
+});
+
+test("V4 模型配置：官方窗口与思考默认值，长回答通过真实子进程且不受32K字符限制", async t => {
+  const output = "完整回答。".repeat(9000), model = await modelServer([{ text: output }]); t.after(model.close);
+  const adapter = deepseekProvider("test-key", model.url);
+  const info = await adapter.resolveModel("deepseek-official", "deepseek-v4-flash", AbortSignal.timeout(5000));
+  assert.equal(info.context?.contextWindow, 1048576); assert.equal(info.defaultMaxTokens, 393216);
+  const data = input(); data.definition.model.name = "deepseek-v4-flash";
+  data.definition.execution.maxOutputTokens = 393216; data.definition.execution.timeoutSeconds = 3600;
+  const result = await processExecutor({ apiKey: "test-key", baseUrl: model.url, maxToolCalls: 5 })(data, async () => { throw new Error("unused"); }, AbortSignal.timeout(10000));
+  assert.equal(result, output);
+  assert.equal(model.requests[0]!.max_tokens, 393216);
+  assert.deepEqual(model.requests[0]!.thinking, { type: "enabled" }); assert.equal(model.requests[0]!.reasoning_effort, "high");
 });
 function fakeClient(data: ExecutionInput) {
   const now = new Date().toISOString();
@@ -484,7 +497,7 @@ test("原生 Workflow：状态确认失败和模型失败停止流程，不启�
   const truncated = await modelServer(["length"]); t.after(truncated.close);
   const reports: RunProgress[] = [];
   await assert.rejects(processExecutor({ apiKey: "test-key", baseUrl: truncated.url, maxToolCalls: 5 })(
-    nativeWorkflowInput(), unused, AbortSignal.timeout(10_000), undefined, async report => { reports.push(report); }), /EXECUTION_FAILED/);
+    nativeWorkflowInput(), unused, AbortSignal.timeout(10_000), undefined, async report => { reports.push(report); }), /MODEL_OUTPUT_LIMIT/);
   assert.equal(truncated.requests.length, 1);
   assert.deepEqual(reports.filter(r => r.kind === "workflow"), [{ kind: "workflow",stepId: "first",state: "running" }]);
 });

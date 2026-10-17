@@ -493,6 +493,264 @@
             }
           }
         }
+      },
+      "delete": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillRevision"
+              }
+            }
+          }
+        },
+        "description": "所有者将技能移入回收站，阻止新运行加载；保留版本及名称，支持恢复。",
+        "responses": {
+          "200": {
+            "description": "成功（Success）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "建议重试等待秒数；公开聚合接口过载或限流时提供，重试写入须保留原幂等键。",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "建议重试等待秒数；公开聚合接口过载或限流时提供，重试写入须保留原幂等键。",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{id}/restore": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillRevision"
+              }
+            }
+          }
+        },
+        "description": "所有者恢复技能，恢复后为停用状态，需另行启用。",
+        "responses": {
+          "200": {
+            "description": "成功（Success）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "建议重试等待秒数；公开聚合接口过载或限流时提供，重试写入须保留原幂等键。",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求错误（Request error）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "建议重试等待秒数；公开聚合接口过载或限流时提供，重试写入须保留原幂等键。",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/skills/{id}/versions/{version}": {
@@ -4351,7 +4609,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 32000
+            "maxLength": 4194304
           }
         },
         "required": [
@@ -4618,7 +4876,7 @@
           "content": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 32000
+            "maxLength": 4194304
           }
         },
         "required": [
@@ -4786,7 +5044,8 @@
                   "QUOTA_EXCEEDED",
                   "FORBIDDEN",
                   "LEASE_LOST",
-                  "INVALID_STATE"
+                  "INVALID_STATE",
+                  "SKILL_NAME_CONFLICT"
                 ]
               },
               "message": {
@@ -6000,12 +6259,12 @@
               "maxOutputTokens": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 32768
+                "maximum": 393216
               },
               "timeoutSeconds": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 120
+                "maximum": 3600
               }
             },
             "required": [
@@ -6520,7 +6779,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 32000
+                "maxLength": 4194304
               },
               {
                 "type": "null"
@@ -6533,6 +6792,7 @@
                 "type": "string",
                 "enum": [
                   "EXECUTION_FAILED",
+                  "MODEL_OUTPUT_LIMIT",
                   "TIMEOUT",
                   "LEASE_EXPIRED",
                   "QUOTA_EXCEEDED"
@@ -6605,7 +6865,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "maxLength": 32000
+                      "maxLength": 4194304
                     },
                     {
                       "type": "null"
@@ -6618,6 +6878,7 @@
                       "type": "string",
                       "enum": [
                         "EXECUTION_FAILED",
+                        "MODEL_OUTPUT_LIMIT",
                         "TIMEOUT",
                         "LEASE_EXPIRED",
                         "QUOTA_EXCEEDED"
@@ -6713,6 +6974,10 @@
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           },
+          "tokenLimitsEnabled": {
+            "default": true,
+            "type": "boolean"
+          },
           "accounting": {
             "type": "string",
             "const": "conservative-reservation"
@@ -6723,6 +6988,7 @@
           "reservedOutputTokensToday",
           "activeLimit",
           "dailyOutputTokenLimit",
+          "tokenLimitsEnabled",
           "accounting"
         ],
         "additionalProperties": false
@@ -7162,6 +7428,20 @@
         ],
         "additionalProperties": false
       },
+      "SkillRevision": {
+        "type": "object",
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ],
+        "additionalProperties": false
+      },
       "SkillSummary": {
         "type": "object",
         "properties": {
@@ -7201,6 +7481,10 @@
           "active": {
             "type": "boolean"
           },
+          "deleted": {
+            "default": false,
+            "type": "boolean"
+          },
           "revision": {
             "type": "integer",
             "exclusiveMinimum": 0,
@@ -7232,6 +7516,7 @@
           "description",
           "visibility",
           "active",
+          "deleted",
           "revision",
           "digest",
           "fileCount",
@@ -7282,6 +7567,10 @@
               "active": {
                 "type": "boolean"
               },
+              "deleted": {
+                "default": false,
+                "type": "boolean"
+              },
               "revision": {
                 "type": "integer",
                 "exclusiveMinimum": 0,
@@ -7313,6 +7602,7 @@
               "description",
               "visibility",
               "active",
+              "deleted",
               "revision",
               "digest",
               "fileCount",
@@ -7442,6 +7732,10 @@
                 "active": {
                   "type": "boolean"
                 },
+                "deleted": {
+                  "default": false,
+                  "type": "boolean"
+                },
                 "revision": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
@@ -7473,6 +7767,7 @@
                 "description",
                 "visibility",
                 "active",
+                "deleted",
                 "revision",
                 "digest",
                 "fileCount",

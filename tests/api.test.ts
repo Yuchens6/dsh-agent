@@ -36,8 +36,9 @@ test("HTTP 链路: API → 服务凭证 → Chat → PostgreSQL", async t => {
   assert.equal((await api.inject(create)).json().id, created.json().id);
   const id = created.json().id;
   const message = await api.inject({ method: "POST", url: "/api/v1/sessions/" + id + "/messages",
-    headers: { authorization, "idempotency-key": "message-key-001" }, payload: { content: "消息" } });
+    headers: { authorization, "idempotency-key": "message-key-001" }, payload: { content: "消息".repeat(200000) } });
   assert.equal(message.statusCode, 202, message.body);
+  assert.equal(message.json().content, "消息".repeat(200000));
   for (const foreign of [bob, otherTenant]) {
     const h = { authorization: "Bearer " + await iam.token(foreign) };
     assert.equal((await api.inject({ url: "/api/v1/sessions/" + id, headers: h })).statusCode, 404);

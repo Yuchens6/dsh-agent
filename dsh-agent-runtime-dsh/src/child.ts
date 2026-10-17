@@ -5,6 +5,7 @@ import { runEngine } from "./engine.js";
 import { runNativeWorkflow } from "./workflow.js";
 import { deepseekProvider } from "./provider.js";
 import type { AgentToolCall, AgentToolResult } from "@dsh-agent/contracts";
+import { RuntimeError } from "./client.js";
 const stop = new AbortController();
 let started = false, id = 0;
 let pending: { id: number; resolve: (result: AgentToolResult) => void; reject: () => void } | undefined;
@@ -36,10 +37,10 @@ process.on("message", raw => {
     const parsed = Start.safeParse(raw);
     if (!parsed.success) { process.exitCode = 1; process.disconnect(); return; }
     started = true;
-    const { input, apiKey, baseUrl, maxToolCalls, modelRetry } = parsed.data;
-    void (input.definition.workflow ? runNativeWorkflow : runEngine)(input, deepseekProvider(apiKey, baseUrl, modelRetry), tool, stop.signal, maxToolCalls, reportUsage, reportProgress).then(
+    const { input, apiKey, baseUrl, maxToolCalls, modelRetry, modelCatalog } = parsed.data;
+    void (input.definition.workflow ? runNativeWorkflow : runEngine)(input, deepseekProvider(apiKey, baseUrl, modelRetry, modelCatalog), tool, stop.signal, maxToolCalls, reportUsage, reportProgress).then(
       output => process.send?.({ kind: "result", output }, () => process.exit(0)),
-      () => process.send?.({ kind: "failed" }, () => process.exit(1)),
+      error => process.send?.({ kind: "failed", code: error instanceof RuntimeError && error.code === "MODEL_OUTPUT_LIMIT" ? error.code : "EXECUTION_FAILED" }, () => process.exit(1)),
     );
     return;
   }

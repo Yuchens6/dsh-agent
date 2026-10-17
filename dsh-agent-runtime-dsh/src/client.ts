@@ -1,5 +1,5 @@
 import { SignJWT } from "jose";
-import { ModelCallReport, WorkerProgress, EXECUTION_INPUT_MAX_BYTES, KnowledgeSources, type RunProgress } from "@dsh-agent/contracts";
+import { ModelCallReport, WorkerProgress, EXECUTION_INPUT_MAX_BYTES, MODEL_OUTPUT_MAX_JSON_BYTES, KnowledgeSources, type RunProgress } from "@dsh-agent/contracts";
 import { UsageRecorded } from "@dsh-agent/contracts";
 import { z } from "zod";
 import { ClaimResult, ExecutionInput, Run, WorkspaceCapability, WorkspaceToolResult, KnowledgeToolResult, type ClaimedRun, type FinishRun, type AgentToolCall } from "@dsh-agent/contracts";
@@ -46,7 +46,7 @@ export function runtimeClient(config: { runControlUrl: string; workspaceUrl: str
       return request(new URL("/execution/v1/sources", knowledgeUrl), cap.token, {}, KnowledgeSources, signal);
     },
     heartbeat: (claim: ClaimedRun, signal: AbortSignal) => control(path(claim) + "/heartbeat", claim.lease, z.object({ leaseExpiresAt: z.iso.datetime() }).strict(), signal),
-    finish: (claim: ClaimedRun, data: FinishRun) => control(path(claim) + "/result", data, Run),
+    finish: (claim: ClaimedRun, data: FinishRun) => control(path(claim) + "/result", data, Run, undefined, MODEL_OUTPUT_MAX_JSON_BYTES),
     progress: (claim: ClaimedRun, sequence: number, report: RunProgress, signal: AbortSignal) =>
       control(path(claim) + "/progress", WorkerProgress.parse({ lease: claim.lease, sequence, report }), UsageRecorded, signal),
     usage: (claim: ClaimedRun, report: ModelCallReport, signal?: AbortSignal) => control(path(claim) + "/usage", { lease: claim.lease, report: ModelCallReport.parse(report) }, z.object({ recorded: z.literal(true) }).strict(), signal),

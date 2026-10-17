@@ -16,6 +16,17 @@ import { serviceClient } from "../dsh-agent-api/src/chat-client.js";
 import { serviceDatabase, definition } from "./workspace-catalog-helpers.js";
 import { alice, bob, otherTenant } from "./helpers.js";
 const reserve = (actor = alice, outputTokenBudget = 10, runId = randomUUID()) => ({ actor, outputTokenBudget, runId, deadlineAt: new Date(Date.now() + 120_000).toISOString() });
+
+test("Quota：显式关闭日词元门禁不关闭并发、幂等与用量记录", async t => {
+ const { db, pg } = await serviceDatabase("quota"); t.after(() => pg.close());
+ const quota = new QuotaRepository(db, { userActive: 1, tenantActive: 2, userDailyOutputTokens: 1, tenantDailyOutputTokens: 1 }, false, false);
+ const item = reserve(alice, 50 * 393216); await quota.reserve(item); await quota.reserve(item);
+ assert.equal((await quota.usage(alice)).tokenLimitsEnabled, false);
+ assert.equal((await quota.usage(alice)).reservedOutputTokensToday, 50 * 393216);
+ await assert.rejects(quota.reserve(reserve()), /QUOTA_EXCEEDED/);
+ await quota.close({ actor: alice, runId: item.runId });
+ await quota.reserve(reserve());
+});
 test("Quota：串行预留、用户/租户并发与每日预算、幂等及关闭墓碑", async t => {
  const { db, pg } = await serviceDatabase("quota"); t.after(() => pg.close());
  const quota = new QuotaRepository(db, { userActive: 1, tenantActive: 2, userDailyOutputTokens: 20, tenantDailyOutputTokens: 30 });

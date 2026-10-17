@@ -56,7 +56,7 @@ test("独立技能：个人与租户授权、并发版本重放、内容不可�
   assert.equal((await skills.resolve(alice, definition.id, 1)).items.length, 2);
   assert.deepEqual((await skills.resolve(bob, definition.id, 1)).items.map(v => v.name), ["shared"]);
   const conflict = { ...upload(), archiveBase64: skillZip(exampleSkill().map((f: { path: string; content: string }) => ({ ...f, content: f.path === "SKILL.md" ? f.content + " changed" : f.content }))).toString("base64") };
-  await assert.rejects(skills.publish(alice, conflict), /VERSION_CONFLICT/);
+  await assert.rejects(skills.publish(alice, conflict), /SKILL_NAME_CONFLICT/);
   const second = await skills.publish(alice, { ...conflict, expectedVersion: 1 }); assert.equal(second.version, 2);
   assert.equal((await skills.publish(alice, upload())).version, 1); // Lost ACK can replay even after a later publication.
   assert.equal((await skills.get(alice, own.id, 1)).package.instructions.endsWith("changed"), false);
@@ -101,8 +101,58 @@ test("独立技能 HTTP：公共接口、写权限、服务凭据隔离及输入
   const skill = result.json();
   assert.equal((await api.inject({ url: `/api/v1/skills/${skill.id}/versions/1`, headers: { authorization: "bob" } })).statusCode, 404);
   assert.equal((await api.inject({ url: "/api/v1/skills?tenantId=other" })).statusCode, 400);
+  const duplicate = await api.inject({ method: "POST", url: "/api/v1/skills", headers: { authorization: "bob" }, payload: upload() });
+  assert.equal(duplicate.statusCode, 409); assert.equal(duplicate.json().error.code, "SKILL_NAME_CONFLICT");
+  assert.equal((await api.inject({ method: "DELETE", url: `/api/v1/skills/${skill.id}`, headers: { authorization: "bob" }, payload: { expectedRevision: 1 } })).statusCode, 404);
+  const removed = await api.inject({ method: "DELETE", url: `/api/v1/skills/${skill.id}`, payload: { expectedRevision: 1 } });
+  assert.equal(removed.statusCode, 200, removed.body); assert.equal(removed.json().deleted, true);
+  assert.equal((await api.inject({ url: `/api/v1/skills/${skill.id}/versions/1` })).statusCode, 404);
+  const restored = await api.inject({ method: "POST", url: `/api/v1/skills/${skill.id}/restore`, payload: { expectedRevision: removed.json().revision } });
+  assert.equal(restored.statusCode, 200, restored.body); assert.equal(restored.json().active, false); assert.equal(restored.json().deleted, false);
   for (const [issuer, key] of [["dsh-agent-chat", keys.chat], ["dsh-agent-run-control", keys.runControl]]) {
     const token = await new SignJWT({ actor: admin }).setProtectedHeader({ alg: "HS256" }).setIssuer(issuer!).setAudience("dsh-agent-catalog").setIssuedAt().setExpirationTime("30s").sign(new TextEncoder().encode(key));
     assert.equal((await app.inject({ method: "POST", url: "/internal/v1/skills", headers: { authorization: "Bearer " + token }, payload: upload() })).statusCode, 401);
+    for (const [method, path] of [["DELETE", `/internal/v1/skills/${skill.id}`], ["POST", `/internal/v1/skills/${skill.id}/restore`]] as const)
+      assert.equal((await app.inject({ method, url: path, headers: { authorization: "Bearer " + token }, payload: { expectedRevision: 1 } })).statusCode, 401);
   }
+});
+
+test("独立技能：租户级同名唯一、不同用户竞争及数据库兜底，不跨租户冲突", async t => {
+  const { pg, db } = await serviceDatabase("catalog"); t.after(() => pg.close());
+  const blobs = new Blobs(), skills = new SkillRepository(db, blobs);
+  const results = await Promise.allSettled([skills.publish(alice, upload()), skills.publish(bob, upload())]);
+  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+  const denied = results.find(r => r.status === "rejected"); assert.ok(denied?.status === "rejected"); assert.match(denied.reason.message, /SKILL_NAME_CONFLICT/);
+  assert.equal(blobs.values.size, 1);
+  assert.equal((await skills.publish(otherTenant, upload())).name, "independent-review");
+  await assert.rejects(db.query("INSERT INTO catalog.skills(id,tenant_id,owner_uid,slug,latest_version) VALUES('bypass',$1,'another-user','independent-review',1)", [alice.tenantId]), /unique|duplicate/);
+});
+
+test("独立技能：删除可恢复、只归属人操作、保留历史与名称、修订冲突及冻结隔离", async t => {
+  const { pg, db } = await serviceDatabase("catalog"); t.after(() => pg.close());
+  const blobs = new Blobs(), skills = new SkillRepository(db, blobs), catalog = new CatalogRepository(db);
+  const skill = await skills.publish(admin, upload("removable", "tenant"));
+  await catalog.publish({ ...definition, skillLibrary: { mode: "selected", skills: [{ id: skill.id, version: 1 }] } }, alice.tenantId, true);
+  const frozen = await skills.resolve(bob, definition.id, 1);
+  await assert.rejects(skills.lifecycle(bob, skill.id, { expectedRevision: 1 }, true), /NOT_FOUND/);
+  await assert.rejects(skills.lifecycle(otherTenant, skill.id, { expectedRevision: 1 }, true), /NOT_FOUND/);
+  const deleted = await skills.lifecycle(admin, skill.id, { expectedRevision: 1 }, true);
+  assert.equal(deleted.deleted, true); assert.equal(deleted.active, false); assert.equal(deleted.revision, 2);
+  assert.equal((await skills.lifecycle(admin, skill.id, { expectedRevision: 1 }, true)).revision, 2);
+  assert.equal((await skills.list(bob)).items.length, 0); assert.equal((await skills.list(admin)).items[0]!.deleted, true);
+  await assert.rejects(skills.get(admin, skill.id, 1), /NOT_FOUND/);
+  await assert.rejects(skills.resolve(bob, definition.id, 1), /NOT_FOUND/);
+  await assert.rejects(skills.update(admin, skill.id, { active: true, expectedRevision: 2 }), /NOT_FOUND/);
+  await assert.rejects(skills.publish(admin, upload("removable", "tenant")), /INVALID_STATE/);
+  await assert.rejects(skills.publish(bob, upload("removable")), /SKILL_NAME_CONFLICT/);
+  assert.equal(frozen.items[0]!.name, "removable");
+  assert.equal((await db.query("SELECT count(*)::int AS count FROM catalog.skill_versions")).rows[0]!.count, 1);
+  assert.equal(blobs.values.size, 1);
+  await assert.rejects(skills.lifecycle(admin, skill.id, { expectedRevision: 1 }, false), /VERSION_CONFLICT/);
+  const restored = await skills.lifecycle(admin, skill.id, { expectedRevision: 2 }, false);
+  assert.equal(restored.deleted, false); assert.equal(restored.active, false); assert.equal(restored.revision, 3);
+  assert.equal((await skills.lifecycle(admin, skill.id, { expectedRevision: 2 }, false)).revision, 3);
+  await assert.rejects(skills.lifecycle(admin, skill.id, { expectedRevision: 1 }, true), /VERSION_CONFLICT/);
+  await skills.update(admin, skill.id, { active: true, expectedRevision: 3 });
+  assert.equal((await skills.resolve(bob, definition.id, 1)).items[0]!.digest, skill.digest);
 });

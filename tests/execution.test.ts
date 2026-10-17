@@ -127,13 +127,13 @@ test("历史传输保护：超限显式拒绝，不能删除或静默裁剪聊�
   const chat = new ChatRepository(db,testBinding,{ messagesPerMinute: 1000,pendingPerUser: 1000,pendingPerSession: 1000 });
   const session = await chat.create(alice,"transport limit","context-session","test");
   let last;
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 9; i++) {
     last = await chat.send(alice,session.id,"x".repeat(32_000),"history-"+i,"test");
-    await chat.appendAssistant(alice,session.id,{ runId: randomUUID(),messageId: last.id,output: "y".repeat(32_000) });
+    await chat.appendAssistant(alice,session.id,{ runId: randomUUID(),messageId: last.id,output: "y".repeat(4 * 1024 * 1024) });
   }
   await assert.rejects(chat.executionContext(alice,session.id,last!.id),error =>
     error instanceof Error && "status" in error && error.status === 413);
-  assert.equal(Number((await db.query("SELECT count(*) AS count FROM chat.conversation_messages WHERE session_id=$1",[session.id])).rows[0]!.count),280);
+  assert.equal(Number((await db.query("SELECT count(*) AS count FROM chat.conversation_messages WHERE session_id=$1",[session.id])).rows[0]!.count),18);
 });
 
 test("回答投影：跨库提交后确认丢失重传、会话屏障、退避且不阻塞其他会话", async t => {
@@ -213,7 +213,7 @@ test("执行 HTTP：独立凭据、精确版本授权、有效租约快照与助
   assert.equal((await chatApp.inject({ url: "/internal/v1/sessions", headers: executionHeader })).statusCode, 401);
   assert.equal((await chatApp.inject({ url: contextPath, headers })).statusCode, 401);
   assert.equal((await chatApp.inject({ url: contextPath, headers: { authorization: "Bearer " + await token("dsh-agent-run-control", "dsh-agent-chat", chatKey, bob) } })).statusCode, 404);
-  const output = "\u0001".repeat(32_000); // JSON 转义后超过 128 KiB，仍属于合法回答上限。
+  const output = "\u0001".repeat(200_000); // JSON 转义后超过旧 1 MiB 回传与 32K 字符限制。
   await runs.finish("worker-a", run.id, { ...claim.lease, state: "succeeded", output });
   assert.equal(await runs.projectBatch(client.project), "projected");
   assert.equal((await chat.history(alice, session.id, 20)).items.at(-1)!.content, output);

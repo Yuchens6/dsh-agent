@@ -5,7 +5,7 @@ import { ServiceError } from "./errors.js";
 export { ServiceError } from "./errors.js";
 export const defaultPolicy = { userActive: 2, tenantActive: 32, userDailyOutputTokens: 1_000_000, tenantDailyOutputTokens: 100_000_000 };
 export class QuotaRepository {
- constructor(private db: Database, readonly policy = defaultPolicy, private billingEnabled = false) {
+ constructor(private db: Database, readonly policy = defaultPolicy, private billingEnabled = false, private enforceDailyTokenLimits = true) {
   if (!Object.values(policy).every(v => Number.isSafeInteger(v) && v > 0)) throw new Error("Invalid quota policy");
  }
  async reserve(value: unknown) {
@@ -31,7 +31,7 @@ export class QuotaRepository {
     "COALESCE(sum(budget) FILTER(WHERE day=(clock_timestamp() AT TIME ZONE 'UTC')::date AND owner_uid=$2),0) AS user_daily FROM quota.reservations WHERE tenant_id=$1",
     [actor.tenantId, actor.uid])).rows[0]!;
    if (Number(counts.active) >= this.policy.tenantActive || Number(counts.user_active) >= this.policy.userActive ||
-    Number(counts.daily) + budget > this.policy.tenantDailyOutputTokens || Number(counts.user_daily) + budget > this.policy.userDailyOutputTokens) throw new ServiceError(429, "QUOTA_EXCEEDED");
+    this.enforceDailyTokenLimits && (Number(counts.daily) + budget > this.policy.tenantDailyOutputTokens || Number(counts.user_daily) + budget > this.policy.userDailyOutputTokens)) throw new ServiceError(429, "QUOTA_EXCEEDED");
    const inserted = await tx.query("INSERT INTO quota.reservations(run_id,tenant_id,owner_uid,budget,day,deadline_at) VALUES($1,$2,$3,$4,(clock_timestamp() AT TIME ZONE 'UTC')::date,$5) ON CONFLICT DO NOTHING RETURNING run_id",
     [runId, actor.tenantId, actor.uid, budget, data.deadlineAt]);
    if (!inserted.rows.length) throw new ServiceError(409, "IDEMPOTENCY_CONFLICT");
@@ -55,7 +55,7 @@ export class QuotaRepository {
  async usage(actor: Principal): Promise<QuotaUsage> {
   const row = (await this.db.query("SELECT count(*) FILTER(WHERE NOT closed AND deadline_at>clock_timestamp())::integer AS active," +
    "COALESCE(sum(budget) FILTER(WHERE day=(clock_timestamp() AT TIME ZONE 'UTC')::date),0) AS daily FROM quota.reservations WHERE tenant_id=$1 AND owner_uid=$2", [actor.tenantId, actor.uid])).rows[0]!;
-  return { active: Number(row.active), reservedOutputTokensToday: Number(row.daily), activeLimit: this.policy.userActive, dailyOutputTokenLimit: this.policy.userDailyOutputTokens, accounting: "conservative-reservation" };
+  return { active: Number(row.active), reservedOutputTokensToday: Number(row.daily), activeLimit: this.policy.userActive, dailyOutputTokenLimit: this.policy.userDailyOutputTokens, tokenLimitsEnabled: this.enforceDailyTokenLimits, accounting: "conservative-reservation" };
  }
  async recordModelUsage(value: unknown) {
   const event = ModelUsageEvent.parse(value), { actor, report } = event;

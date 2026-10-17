@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "annotation-demo",
+  "version": 1,
+  "documents": [
+    {
+      "id": "doc-architecture",
+      "title": "示例资料：平台架构",
+      "content": "示例：DSH平台使用PostgreSQL数据库保存业务数据。2027年计划接入图谱检索，但目前尚未上线。"
+    }
+  ],
+  "records": [],
+  "entities": [
+    {
+      "id": "entity-platform",
+      "name": "DSH平台",
+      "type": "系统",
+      "description": "示例中使用PostgreSQL保存业务数据的平台",
+      "aliases": ["平台"],
+      "evidence": ["doc-architecture"]
+    },
+    {
+      "id": "entity-postgres",
+      "name": "PostgreSQL",
+      "type": "数据库",
+      "description": "示例中保存业务数据的数据库",
+      "aliases": [],
+      "evidence": ["doc-architecture"]
+    },
+    {
+      "id": "entity-graph-retrieval",
+      "name": "图谱检索",
+      "type": "功能",
+      "description": "示例中计划接入、目前尚未上线的能力",
+      "aliases": [],
+      "evidence": ["doc-architecture"]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "rel-platform-database",
+      "source": "entity-platform",
+      "target": "entity-postgres",
+      "relation": "使用",
+      "description": "示例平台使用该数据库保存业务数据",
+      "evidence": ["doc-architecture"]
+    },
+    {
+      "id": "rel-planned-graph",
+      "source": "entity-platform",
+      "target": "entity-graph-retrieval",
+      "relation": "计划接入",
+      "description": "2027年计划接入，目前尚未上线；不能表述为已使用",
+      "evidence": ["doc-architecture"]
+    }
+  ]
+}
