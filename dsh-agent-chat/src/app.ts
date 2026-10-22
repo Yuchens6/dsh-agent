@@ -1,3 +1,4 @@
+import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { StartConversation } from "@dsh-agent/contracts";
 import { randomUUID } from "node:crypto";
@@ -9,6 +10,7 @@ import { registerMetrics, type MetricsOptions } from "./metrics.js";
 import { AdmissionError } from "./admission.js";
 import { DatabaseCapacityError } from "./capacity.js";
 import { MODEL_OUTPUT_MAX_JSON_BYTES } from "@dsh-agent/contracts";
+import { CreateProject, UpdateProject, SessionListQuery } from "@dsh-agent/contracts";
 
 export function createChatApp(options: {
   repository: ChatRepository;
@@ -19,11 +21,12 @@ export function createChatApp(options: {
   logger?: boolean;
   metrics?: MetricsOptions;
 }) {
-  const app = Fastify({ bodyLimit: 256 * 1024, genReqId: req => {
+  const app = Fastify({ logController: requestLogging(), bodyLimit: 256 * 1024, genReqId: req => {
     const id = req.headers["x-request-id"];
     return typeof id === "string" && ResourceId.safeParse(id).success ? id : randomUUID();
   },
     logger: options.logger ? { redact: ["req.headers.authorization", "req.headers.cookie"] } : false });
+  instrumentHttp(app, "dsh-agent-chat");
   app.setErrorHandler((err, req, reply) => {
     const status = err instanceof ChatError ? err.status : err instanceof z.ZodError ? 400 :
       (err instanceof Error && "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : 500);
@@ -43,10 +46,22 @@ export function createChatApp(options: {
     const actors = new WeakMap<object, Principal>();
     routes.addHook("onRequest", async req => { actors.set(req, await options.authenticate(req.headers.authorization)); });
     const actor = (req: object) => actors.get(req)!;
+    routes.get("/projects", async req => {
+      const page = PageQuery.parse(req.query); return options.repository.projects.list(actor(req), page.limit, page.after);
+    });
+    routes.post("/projects", async (req, reply) => {
+      z.object({}).strict().parse(req.query);
+      return reply.code(201).send(await options.repository.projects.create(actor(req), CreateProject.parse(req.body), IdempotencyKey.parse(req.headers["idempotency-key"])));
+    });
+    routes.get("/projects/:projectId", async req => options.repository.projects.get(actor(req), ResourceId.parse((req.params as { projectId: string }).projectId)));
+    routes.patch("/projects/:projectId", async req => {
+      z.object({}).strict().parse(req.query);
+      return options.repository.projects.update(actor(req), ResourceId.parse((req.params as { projectId: string }).projectId), UpdateProject.parse(req.body));
+    });
     routes.post("/sessions", async (req, reply) => {
       const body = CreateSession.parse(req.body);
       const key = IdempotencyKey.parse(req.headers["idempotency-key"]);
-      return reply.code(201).send(await options.repository.create(actor(req), body.title, key, req.id, body.definition));
+      return reply.code(201).send(await options.repository.create(actor(req), body.title, key, req.id, body.definition, body.projectId));
     });
     routes.post("/sessions/start", { bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES }, async (req, reply) => {
       z.object({}).strict().parse(req.query);
@@ -54,8 +69,8 @@ export function createChatApp(options: {
       return reply.code(202).send(await options.repository.start(actor(req), body, key, req.id));
     });
     routes.get("/sessions", async req => {
-      const page = PageQuery.parse(req.query);
-      return options.repository.list(actor(req), page.limit, page.after);
+      const page = SessionListQuery.parse(req.query);
+      return options.repository.list(actor(req), page.limit, page.after, page.projectId);
     });
     routes.get("/sessions/:sessionId", async req =>
       options.repository.get(actor(req), ResourceId.parse((req.params as { sessionId: string }).sessionId)));

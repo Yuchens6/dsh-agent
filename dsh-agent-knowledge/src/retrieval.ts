@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { cachedRead } from "@dsh-agent/database";
 import { KnowledgeResult, type KnowledgeSearch } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 import type { KnowledgeSource, LocalSource } from "./sources.js";
@@ -17,7 +18,13 @@ export function retrievalRouter(database?: Database): Retrieve {
     if (keys.length && (!(source.ragMode === "structured" || source.ragMode === "hybrid") || keys.some(key => !source.filterFields.includes(key)))) throw new KnowledgeError(400, "INVALID_REQUEST");
     try {
       signal = AbortSignal.any([signal,AbortSignal.timeout(15000)]);
-      return await database.transaction(async tx => {
+      signal.throwIfAborted();
+      const dependencies = ["knowledge.corpora",
+        ...(["fulltext","hybrid"].includes(source.ragMode) ? ["knowledge.documents"] : []),
+        ...(["structured","hybrid"].includes(source.ragMode) ? ["knowledge.records"] : []),
+        ...(["graph","hybrid"].includes(source.ragMode) ? ["knowledge.entities","knowledge.relationships"] : [])];
+      const result = await cachedRead(database, dependencies,
+        ["retrieval-v1", source, query], () => database.transaction(async tx => {
         await tx.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
         const sql: Sql = { query: async <T extends Row = Row>(text: string, values?: unknown[]) => {
           signal.throwIfAborted(); const result = await tx.query<T>(text, values); signal.throwIfAborted(); return result;
@@ -62,7 +69,9 @@ export function retrievalRouter(database?: Database): Retrieve {
         const entityOutput = take(entities).map(row => ({ name: trim(row.name,200), type: trim(row.type,100), description: trim(row.description,1000) }));
         const relationOutput = take(relationships).map(row => ({ source: trim(row.source_name,200), target: trim(row.target_name,200), description: trim(`${row.relation}: ${row.description}`,1000) }));
         return KnowledgeResult.parse({ sourceId: source.id,chunks,entities: entityOutput,relationships: relationOutput,truncated });
-      });
+      }), [source.corpusId]);
+      signal.throwIfAborted();
+      return result;
     } catch { throw new KnowledgeError(503,"DEPENDENCY_UNAVAILABLE"); }
   };
 }

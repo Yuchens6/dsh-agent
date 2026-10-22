@@ -1,3 +1,4 @@
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import { jwtVerify, SignJWT } from "jose";
 import { WorkspaceRunReference, KnowledgeAuthorization, KnowledgeSourceAuthorization } from "@dsh-agent/contracts";
 import type { z } from "zod";

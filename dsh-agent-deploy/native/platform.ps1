@@ -101,6 +101,8 @@ if ($Action -eq 'Setup') {
     Invoke-Helper @('seed')
 }
 if ($Action -in @('Start','Setup')) {
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'observability.json')) { & (Join-Path $PSScriptRoot 'observability.ps1') -Action Start }
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'redis-cache.json')) { & (Join-Path $PSScriptRoot 'redis-cache.ps1') -Action Start }
     if (!(Test-Path -LiteralPath (Join-Path $stateDir 'platform.json'))) { throw 'Run Setup first.' }
     & (Join-Path $PSScriptRoot 'infra.ps1') -Action Start
     Start-Managed 'nats'; Wait-Ready 'nats'; Invoke-Helper @('streams')
@@ -127,10 +129,14 @@ if ($Action -eq 'Stop') {
             Write-Host "$name stopped"
         }
     }
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'observability.json')) { & (Join-Path $PSScriptRoot 'observability.ps1') -Action Stop }
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'redis-cache.json')) { & (Join-Path $PSScriptRoot 'redis-cache.ps1') -Action Stop }
     & (Join-Path $PSScriptRoot 'infra.ps1') -Action Stop
     Write-Host 'Stopped native processes. Persistent data and credentials retained. Apps are gracefully drained when supported; Windows terminates IAM/NATS/SeaweedFS. Use this helper for local development only.'
 }
 if ($Action -eq 'Status') {
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'observability.json')) { & (Join-Path $PSScriptRoot 'observability.ps1') -Action Status }
+    if (Test-Path -LiteralPath (Join-Path $stateDir 'redis-cache.json')) { & (Join-Path $PSScriptRoot 'redis-cache.ps1') -Action Status }
     & (Join-Path $PSScriptRoot 'infra.ps1') -Action Status
     foreach ($name in (@('nats','iam') + $applicationServices)) {
         $managed = Get-ManagedProcess $name

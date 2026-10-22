@@ -1,15 +1,9 @@
 import pg from "pg";
+import { databaseCache, cacheMetrics, type Database } from "@dsh-agent/database";
+export type { Sql, Database } from "@dsh-agent/database";
 import { boundedDatabase } from "./capacity.js";
 import { z } from "zod";
 
-export interface Sql {
-  query<T extends Record<string, unknown> = Record<string, unknown>>(
-    text: string, values?: unknown[],
-  ): Promise<{ rows: T[] }>;
-}
-export interface Database extends Sql {
-  transaction<T>(work: (tx: Sql) => Promise<T>): Promise<T>;
-}
 export function postgres(connectionString: string) {
   const max=z.coerce.number().int().min(1).max(100).default(10).parse(process.env.DB_POOL_MAX);
   const waiting=z.coerce.number().int().min(0).max(1000).default(64).parse(process.env.DB_MAX_WAITING);
@@ -30,5 +24,6 @@ export function postgres(connectionString: string) {
       } finally { client.release(); }
     },
   };
-  return { ...boundedDatabase(db,max+waiting), close: () => pool.end() };
+  const bounded = boundedDatabase(db,max+waiting), cached = databaseCache(bounded.db, "chat", connectionString);
+  return { db: cached, snapshot: () => ({ ...bounded.snapshot(), ...cacheMetrics(cached) }), close: async () => { cached.closeCache(); await pool.end(); } };
 }

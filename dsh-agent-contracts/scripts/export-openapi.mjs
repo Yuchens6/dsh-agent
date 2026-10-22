@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { z } from "zod";
 import * as c from "../dist/index.js";
-const names = ["Principal", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SendMessage", "Message",
+const names = ["Principal", "CreateProject", "UpdateProject", "Project", "ProjectPage", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SendMessage", "Message",
   "MessagePage", "Subscription", "ErrorEnvelope", "PublicEvent", "Workspace", "FileMetadata", "PointsBalance", "PointsLedgerPage",
   "TextFile", "WriteTextFile", "FilePage", "DeleteFileResult", "AgentDefinition", "DefinitionPage", "StudioPublish", "StudioState", "Run", "RunPage", "UpdateSession", "QuotaUsage", "AuditPage", "ModelUsageSummary", "WorkflowProgress", "SkillUpload", "SkillUpdate", "SkillRevision", "SkillSummary", "SkillDetail", "SkillPage"];
 const schemas = Object.fromEntries(names.map(name => {
@@ -35,6 +35,8 @@ const document = {
   security: [{ bearerAuth: [] }],
   paths: {
     "/api/v1/me": { get: operation("Principal") },
+    "/api/v1/projects": { get: operation("ProjectPage", 200, { parameters: page }), post: operation("Project", 201, { parameters: [key], requestBody: { required: true, ...json("CreateProject") }, description: "创建本人项目及独立工作区，不创建会话；同主体与幂等键重放，内容冲突返回409。最多100个项目，无成员共享或自动搬迁。" }) },
+    "/api/v1/projects/{projectId}": { parameters: [{ in: "path", name: "projectId", required: true, schema: { type: "string", format: "uuid" } }], get: operation("Project"), patch: operation("Project", 200, { requestBody: { required: true, ...json("UpdateProject") }, description: "只改名称或说明，预期修订控制；不改工作区或迁移会话。" }) },
     "/api/v1/skills": { get: operation("SkillPage"), post: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillUpload") }, description: "发布独立技能ZIP（压缩包），最大256KiB；expectedVersion（预期版本）用于竞争和原请求重放，个人技能仅本人可读，共享发布须租户管理员。" }) },
     "/api/v1/skills/{id}": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }], patch: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillUpdate") } }), delete: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillRevision") }, description: "所有者将技能移入回收站，阻止新运行加载；保留版本及名称，支持恢复。" }) },
     "/api/v1/skills/{id}/restore": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }], post: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillRevision") }, description: "所有者恢复技能，恢复后为停用状态，需另行启用。" }) },
@@ -88,7 +90,7 @@ const document = {
       get: operation("AgentDefinition"),
     },
     "/api/v1/sessions": {
-      get: operation("SessionPage", 200, { parameters: page }),
+      get: operation("SessionPage", 200, { parameters: [...page, { in: "query", name: "projectId", schema: { type: "string", format: "uuid" }, description: "只列出本人指定项目的会话，未指定时返回本人的全部会话。" }] }),
       post: operation("Session", 201, { parameters: [key], requestBody: { required: true, ...json("CreateSession") } }),
     },
     "/api/v1/sessions/{sessionId}": { parameters: [id], get: operation("Session"), patch: operation("Session", 200, {

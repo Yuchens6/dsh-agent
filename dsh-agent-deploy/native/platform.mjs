@@ -7,10 +7,8 @@ import { parseEnv } from "node:util";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 
-export const root = fileURLToPath(new URL("../../", import.meta.url));
-export const state = resolve(root, ".local/native");
-export const ports = { api:8080, iam:8081, stream:8082, chat:8083, workspace:8084, "run-control":8085,
-  catalog:8086, quota:8087, audit:8088, "runtime-dsh":8089, knowledge:8090, nats:4222, web:3000 };
+import { root, state, ports } from "./paths.mjs";
+export { root, state, ports } from "./paths.mjs";
 const origin = name => `http://127.0.0.1:${ports[name]}`;
 const issuer = origin("iam") + "/realms/agent-local";
 const json = async path => JSON.parse((await readFile(path,"utf8")).replace(/^\uFEFF/,""));
@@ -54,9 +52,20 @@ export async function serviceEnvironment(name) {
   assert.ok(Object.hasOwn(grants,name),"Unknown application service");
   const config = await settings(), native = await nativeEnv();
   const env = {...systemEnvironment(), NODE_ENV:"development", HOST:"127.0.0.1", PORT:String(ports[name])};
+  // Load per-service monitoring credentials, not the complete monitoring configuration.
+  if (await exists(resolve(state,"observability.json"))) Object.assign(env,await (await import("./observability.mjs")).observabilityEnvironment(name));
   for(const key of grants[name].split(" ").filter(Boolean)) { assert.ok(config.secrets[key],`Missing ${key}`); env[key] = config.secrets[key]; }
   for(const service of urls[name] ?? []) env[service.toUpperCase().replaceAll("-","_")+"_URL"] = origin(service);
   if (dbPrefixes[name]) env.DATABASE_URL = native[dbPrefixes[name]+"_DATABASE_URL"];
+  // Only data services receive Redis credentials. Explicit native .env settings override
+  // portable Redis configuration; no provider keys are passed to the cache helper.
+  if ((dbPrefixes[name] && name !== "web") || name === "knowledge") {
+    const cacheFile = resolve(state,"redis-cache.json");
+    const cache = await exists(cacheFile) ? await json(cacheFile) : {};
+    for (const key of ["DB_CACHE_ENABLED", "DB_CACHE_TTL_MS", "DB_CACHE_MAX_ENTRIES", "DB_CACHE_MAX_BYTES", "DB_CACHE_MAX_ENTRY_BYTES",
+      "DB_CACHE_REDIS_URL", "DB_CACHE_ENCRYPTION_KEY", "DB_CACHE_NAMESPACE", "DB_CACHE_L1_ENABLED", "DB_CACHE_L1_TTL_MS", "DB_CACHE_REDIS_TIMEOUT_MS"])
+      if (native[key] !== undefined || cache[key] !== undefined) env[key] = native[key] ?? cache[key];
+  }
   if (name === "catalog" && config.studioEnabled) env.CATALOG_STUDIO_DATABASE_URL = native.CATALOG_DATABASE_URL;
   if (name === "catalog" && config.studioEnabled) for (const key of ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY", "S3_SECRET_KEY"]) env["SKILL_" + key] = native[key];
   if (name === "web") Object.assign(env,{API_URL:origin("api"),STREAM_URL:origin("stream"),IAM_ISSUER:issuer,WEB_ORIGIN:"http://localhost:3000",IAM_CLIENT_ID:"agent-web"});

@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { installCache } from "@dsh-agent/database";
 import { postgres } from "./database.js";
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL required");
 const { db, close } = postgres(process.env.DATABASE_URL);
@@ -14,4 +15,5 @@ try { await db.transaction(async tx => {
  if (!(await tx.query("SELECT version FROM quota.schema_migrations WHERE version=3")).rows.length) {
   await tx.query(await readFile(new URL("../migrations/003_points.sql", import.meta.url), "utf8"));
  }
+ await installCache(tx, "quota");
 }); } finally { await close(); }

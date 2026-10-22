@@ -78,9 +78,17 @@ export type AuditRecord = z.infer<typeof AuditRecord>;
 export const AuditPage = z.object({ items: z.array(AuditRecord), nextCursor: ResourceId.nullable() }).strict();
 export const DefinitionReference = z.object({ id: IdentityId, version: z.number().int().positive() }).strict();
 export type DefinitionReference = z.infer<typeof DefinitionReference>;
+export const CreateProject = z.object({ name: z.string().trim().min(1).max(100), description: z.string().max(1000).default("") }).strict();
+export const UpdateProject = z.object({ name: CreateProject.shape.name.optional(), description: z.string().max(1000).optional(), expectedRevision: z.number().int().positive() }).strict()
+  .refine(value => value.name !== undefined || value.description !== undefined, "At least one change required");
+export const Project = z.object({ id: ResourceId, name: z.string(), description: z.string(), workspaceId: ResourceId,
+  revision: z.number().int().positive(), createdAt: z.string(), updatedAt: z.string() }).strict();
+export type Project = z.infer<typeof Project>;
+export const ProjectPage = z.object({ items: z.array(Project), nextCursor: ResourceId.nullable() }).strict();
 export const CreateSession = z.object({
   title: z.string().trim().min(1).max(200),
   definition: DefinitionReference.optional(),
+  projectId: ResourceId.optional(),
 }).strict();
 export const UpdateSession = z.object({ expectedRevision: z.number().int().positive(), title: z.string().trim().min(1).max(200).optional(), archived: z.boolean().optional() }).strict()
   .refine(value => value.title !== undefined || value.archived !== undefined, "At least one change required");
@@ -96,6 +104,7 @@ export const Session = z.object({
   agentDefinitionId: z.string(),
   agentDefinitionVersion: z.number().int().positive(),
   workspaceId: ResourceId.nullable(),
+  projectId: ResourceId.optional(),
   archived: z.boolean().default(false), revision: z.number().int().positive().default(1),
   createdAt: z.string(),
 }).strict();
@@ -115,6 +124,7 @@ export const PageQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   after: ResourceId.optional(),
 }).strict();
+export const SessionListQuery = PageQuery.extend({ projectId: ResourceId.optional() }).strict();
 export const SessionPage = z.object({
   items: z.array(Session), nextCursor: ResourceId.nullable(),
 });
@@ -144,6 +154,7 @@ const eventBase = {
   sessionId: ResourceId,
   subjectId: ResourceId,
   traceId: z.string(),
+  traceparent: z.string().regex(/^00-(?!0{32})[a-f0-9]{32}-(?!0{16})[a-f0-9]{16}-0[01]$/).optional(),
 };
 export const AgentTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "knowledge.search"]);
 // 原生内存技能加载器仅用于进度展示，不授予远程工具调用权限。
@@ -187,6 +198,7 @@ export const WorkspacePath = z.string().min(1).max(512).regex(
 export const Workspace = z.object({
   id: ResourceId, directoryName: IdentityId, usedBytes: z.number().int().nonnegative(),
   fileCount: z.number().int().nonnegative(), createdAt: z.string(),
+  projectId: ResourceId.optional(),
 }).strict();
 export type Workspace = z.infer<typeof Workspace>;
 export const FileMetadata = z.object({
@@ -314,6 +326,7 @@ export const RunRequest = z.object({
   eventId: ResourceId, eventType: z.literal("conversation.message.accepted.v1"),
   producer: z.literal("dsh-agent-chat"), tenantId: IdentityId, ownerUid: IdentityId,
   sessionId: ResourceId, subjectId: ResourceId, occurredAt: z.string(), traceId: z.string().max(128),
+  traceparent: z.string().regex(/^00-(?!0{32})[a-f0-9]{32}-(?!0{16})[a-f0-9]{16}-0[01]$/).optional(),
   payload: z.object({ messageId: ResourceId }).strict(),
 }).strict();
 export type RunRequest = z.infer<typeof RunRequest>;
@@ -339,6 +352,7 @@ export const WorkerProgress = z.object({ lease: RunLease, sequence: z.number().i
 export const UsageRecorded = z.object({ recorded: z.literal(true) }).strict();
 export const ClaimedRun = z.object({
   run: Run, actor: Principal, lease: RunLease, leaseExpiresAt: z.string(), deadlineAt: z.string(),
+  traceparent: z.string().regex(/^00-(?!0{32})[a-f0-9]{32}-(?!0{16})[a-f0-9]{16}-0[01]$/).optional(),
 }).strict();
 export type ClaimedRun = z.infer<typeof ClaimedRun>;
 export const ClaimResult = z.object({ claim: ClaimedRun.nullable() }).strict();

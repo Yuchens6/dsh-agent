@@ -1,3 +1,4 @@
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { KnowledgeResult, type KnowledgeSearch } from "@dsh-agent/contracts";

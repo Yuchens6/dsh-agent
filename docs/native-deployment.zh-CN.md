@@ -1,5 +1,21 @@
 # Windows（视窗操作系统）原生部署与验收
 
+2026-10-18 已接入 [Redis 共享二级缓存与本地一级缓存](database-cache.zh-CN.md)，原生 Redis（内存数据存储）运行于 `127.0.0.1:6379`。当前验收时仅 PostgreSQL 和 Redis 在运行，下面早期“已启动服务”的描述是历史验收状态，不代表本次启动了完整平台；本次未调用模型。缓存环境配置会在下次启动对应服务时加载。
+
+```powershell
+# 单独查看、测试、停止或启动缓存；不启动智能体执行器
+.\dsh-agent-deploy\native\redis-cache.ps1 -Action Status
+.\dsh-agent-deploy\native\redis-cache.ps1 -Action Test
+# 全新本机环境首次准备（要求已完成原生基础环境配置及 npm run build）
+.\dsh-agent-deploy\native\redis-cache.ps1 -Action Setup
+# 真实 PostgreSQL + Redis 隔离联测，不访问业务内容或调用模型
+node dsh-agent-deploy/native/cache-smoke-test.mjs --redis
+```
+
+安装使用校验摘要的 Windows 社区便携构建，不是 Redis 官方 Windows 发行版；不依赖 Docker 或 Kubernetes。私有连接信息和加密密钥保存在 `.local/native/redis-cache.json`，不要提交仓库或发送到聊天。平台整体 Start／Stop（启动／停止）已纳入该 Redis 进程管理，单独 Restart（重启应用）不会重启 Redis。
+
+2026-10-17 已部署[个人项目与共享工作区](projects.zh-CN.md)：工作区第 3 版、会话第 6 版增量迁移完成；旧会话和文件关联不变，真实本地项目隔离及合成浏览器验收通过，未调用模型。测试项目与范围见[报告](testing/projects-report-2026-10-17.zh-CN.md)。
+
 首次验证日期：2026-10-10；2026-10-11 电脑重启后已恢复服务并再次通过全链路验证。工作区：`D:\code\dsh`。不使用 Docker（容器运行工具）或 Kubernetes／K8s（容器编排平台）。
 
 2026-10-17 的[模型参数对齐方案](model-profile.zh-CN.md)已在用户明确批准后应用：3 个定义发布 v2、19 个既有会话升级后续请求配置，相关服务已重启就绪；历史消息、旧定义和运行快照保留。
@@ -24,6 +40,7 @@
 | `dsh-agent-runtime-dsh` | 8089 | DSH（DeepSeek 智能体执行框架）原生执行器 |
 | `dsh-agent-knowledge` | 8090 | 无向量 RAG（检索增强生成）知识访问 |
 | PostgreSQL | 5432 | `agent` 数据库；11 个服务角色 |
+| Redis | 6379 | 共享查询缓存；密码认证、128 MiB 内存、无持久化 |
 | NATS | 4222 | 经令牌认证的任务和事件消息 |
 | SeaweedFS S3（简单存储服务） | `http://127.0.0.1:8333` | 私有桶 `dsh-workspaces` |
 
@@ -158,3 +175,11 @@ node dsh-agent-deploy/native/platform.mjs default local-agent
 对外服务前另行设计 HTTPS（加密超文本传输协议）、统一入口、前端跨源访问、生产身份配置、进程监督、服务账号／消息权限、数据库备份与恢复、限流和供应商并发控制、负载与故障测试。不要直接把 `HOST`（监听地址）改成所有网卡便宣称生产上线。
 
 排障先运行 `Status`，查看 `.local/native/logs/<服务>.stderr.log` 和 `.stdout.log`；基础服务日志为 `postgres.log`、`seaweedfs.stderr.log`。修复源码后先编译再停止／重启，`Start` 不会给运行中的进程热更新代码。
+
+## 数据库缓存增量升级（2026-10-18）
+
+新增公共基础包及八个数据库访问入口的缓存策略，详见[缓存设计](database-cache.zh-CN.md)。已有本机数据库可运行 `node dsh-agent-deploy/native/cache-upgrade.mjs --plan` 核验，再用 `--apply` 安装版本表和触发器；它不修改业务记录。本机七个模式的迁移已完成，服务启动后加载新代码。独立验证命令 `node dsh-agent-deploy/native/cache-smoke-test.mjs` 使用随机临时数据库并在结束时清理，结果见[测试报告](testing/database-cache-report-2026-10-18.zh-CN.md)。
+
+## 2026-10-21：原生监控增量部署
+
+新增 Prometheus（时序监控系统）与 Jaeger（调用链查询系统），仅监听本机 9090、16686、4318、4317 端口；无 Docker（容器运行平台）依赖。运行控制已应用第 8 版迁移，22 条旧任务保留。应用进程未在本轮启动，下次原生启动时加载各自监控配置。操作命令与边界见[故障定位文档](observability.zh-CN.md)，验收见[测试报告](testing/observability-report-2026-10-21.zh-CN.md)。

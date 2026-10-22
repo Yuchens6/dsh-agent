@@ -9,7 +9,7 @@
     "skipLibCheck": true,
     "declaration": true,
     "sourceMap": true,
-    "paths": { "@dsh-agent/contracts": ["./dsh-agent-contracts/src/index.ts"] }
+    "paths": { "@dsh-agent/contracts": ["./dsh-agent-contracts/src/index.ts"], "@dsh-agent/database": ["./dsh-agent-database/src/index.ts"], "@dsh-agent/observability": ["./dsh-agent-observability/src/index.ts"] }
   },
   "include": ["dsh-agent-*/src/**/*.ts", "tests/**/*.ts"]
 }

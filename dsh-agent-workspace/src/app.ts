@@ -1,3 +1,4 @@
+import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { registerMetrics, type MetricsOptions } from "./metrics.js";
 import { randomUUID } from "node:crypto";
@@ -12,8 +13,9 @@ export function createWorkspaceApp(options: {
   authorizeExecution?: (header: string | undefined, tool: WorkspaceToolCall["tool"]) => Promise<WorkspaceAuthorization>;
   ready: () => Promise<void>; logger?: boolean;
 }) {
-  const app = Fastify({ bodyLimit: 512 * 1024, genReqId: () => randomUUID(),
+  const app = Fastify({ logController: requestLogging(), bodyLimit: 512 * 1024, genReqId: () => randomUUID(),
     logger: options.logger ? { redact: ["req.headers.authorization", "req.headers.cookie"] } : false });
+  instrumentHttp(app, "dsh-agent-workspace");
   app.setErrorHandler((err, req, reply) => {
     const status = err instanceof WorkspaceError ? err.status : err instanceof z.ZodError ? 400 :
       err instanceof Error && "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : 500;
@@ -39,6 +41,12 @@ export function createWorkspaceApp(options: {
     routes.post("/workspaces/ensure", async req => {
       z.object({}).strict().optional().parse(req.body);
       return options.repository.ensure(callers.get(req)!.actor);
+    });
+    routes.post("/workspaces/projects/:projectId/ensure", async req => {
+      z.object({}).strict().optional().parse(req.body); z.object({}).strict().parse(req.query);
+      const caller = callers.get(req)!;
+      if (caller.service !== "dsh-agent-chat") throw new WorkspaceError(403, "FORBIDDEN");
+      return options.repository.ensure(caller.actor, ResourceId.parse((req.params as { projectId: string }).projectId));
     });
     routes.get("/workspaces/:workspaceId", async req => options.repository.get(apiActor(req), id(req.params)));
     routes.get("/workspaces/:workspaceId/files", async req =>

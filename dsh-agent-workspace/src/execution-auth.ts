@@ -1,3 +1,4 @@
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import { jwtVerify, SignJWT } from "jose";
 import { WorkspaceRunReference, WorkspaceAuthorization, type WorkspaceToolCall } from "@dsh-agent/contracts";
 import { WorkspaceError } from "./errors.js";

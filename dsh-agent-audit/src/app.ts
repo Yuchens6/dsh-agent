@@ -1,10 +1,12 @@
+import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { PageQuery, AuditRecord, type AuditProducer, type Principal } from "@dsh-agent/contracts";
 import { ServiceError, type AuditRepository } from "./repository.js";
 export function createAuditApp(options: { repository: AuditRepository; authenticateApi: (header?: string)=>Promise<Principal>; authenticateControl: (header?: string)=>Promise<void>; authenticateProducer?: (header?: string)=>Promise<AuditProducer>; ready:()=>Promise<void>; logger?:boolean }) {
- const app = Fastify({ bodyLimit:16384, genReqId:()=>randomUUID(), logger:options.logger?{redact:["req.headers.authorization","req.headers.cookie"]}:false });
+ const app = Fastify({ logController: requestLogging(), bodyLimit:16384, genReqId:()=>randomUUID(), logger:options.logger?{redact:["req.headers.authorization","req.headers.cookie"]}:false });
+  instrumentHttp(app, "dsh-agent-audit");
  app.setErrorHandler((err,req,reply)=>{
   const status=err instanceof ServiceError?err.status:err instanceof z.ZodError?400:500;
   const code=err instanceof ServiceError?err.code:status===400?"INVALID_REQUEST":"INTERNAL_ERROR";

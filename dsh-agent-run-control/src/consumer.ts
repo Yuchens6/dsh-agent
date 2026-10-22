@@ -1,3 +1,4 @@
+import { observed } from "@dsh-agent/observability";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { jetstreamManager, jetstream, AckPolicy, DeliverPolicy, RetentionPolicy, DiscardPolicy } from "@nats-io/jetstream";
 import { ZodError } from "zod";
@@ -35,7 +36,8 @@ export async function processRequest(repository: RunRepository, message: Request
   }
   try {
     if (message.subject !== requestSubject) throw new RunError(400, "INVALID_REQUEST");
-    await repository.accept(input);
+    const parent=input && typeof input==="object" && "traceparent" in input && typeof input.traceparent==="string"?input.traceparent:undefined;
+    await observed("queue.consume",()=>repository.accept(input),{"messaging.system":"nats"},parent);
   } catch (error) {
     if (error instanceof ZodError || error instanceof RunError && [400, 409].includes(error.status)) {
       await repository.reject(message.seq, error instanceof RunError && error.status === 409 ? "IDEMPOTENCY_CONFLICT" : "INVALID_REQUEST");

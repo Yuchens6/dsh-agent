@@ -1,4 +1,5 @@
 import { Start, ToolReply, UsageReply, ProgressReply } from "./protocol.js";
+import { setDiagnosticReporter, diagnostic } from "@dsh-agent/observability";
 import type { ProgressReporter } from "./progress.js";
 import type { UsageReporter } from "./usage.js";
 import { runEngine } from "./engine.js";
@@ -7,6 +8,8 @@ import { deepseekProvider } from "./provider.js";
 import type { AgentToolCall, AgentToolResult } from "@dsh-agent/contracts";
 import { RuntimeError } from "./client.js";
 const stop = new AbortController();
+let diagnostics=0;
+setDiagnosticReporter((_stage,detail)=>{if(diagnostics++<16 && process.connected)process.send?.({kind:"diagnostic",detail},()=>{});});
 let started = false, id = 0;
 let pending: { id: number; resolve: (result: AgentToolResult) => void; reject: () => void } | undefined;
 let usageId = 0, usagePending: { id: number; resolve: () => void; reject: () => void } | undefined;
@@ -40,7 +43,7 @@ process.on("message", raw => {
     const { input, apiKey, baseUrl, maxToolCalls, modelRetry, modelCatalog } = parsed.data;
     void (input.definition.workflow ? runNativeWorkflow : runEngine)(input, deepseekProvider(apiKey, baseUrl, modelRetry, modelCatalog), tool, stop.signal, maxToolCalls, reportUsage, reportProgress).then(
       output => process.send?.({ kind: "result", output }, () => process.exit(0)),
-      error => process.send?.({ kind: "failed", code: error instanceof RuntimeError && error.code === "MODEL_OUTPUT_LIMIT" ? error.code : "EXECUTION_FAILED" }, () => process.exit(1)),
+      error => { diagnostic("dsh.child",error);process.send?.({ kind: "failed", code: error instanceof RuntimeError && error.code === "MODEL_OUTPUT_LIMIT" ? error.code : "EXECUTION_FAILED" }, () => process.exit(1)); },
     );
     return;
   }

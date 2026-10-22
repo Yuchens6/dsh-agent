@@ -7,7 +7,7 @@ export const isStudioAdmin = (actor: Principal) => actor.roles.includes("tenant-
 export class StudioRepository {
   constructor(private db: Database) {}
   async state(actor: Principal) {
-    const { rows } = await this.db.query("SELECT * FROM catalog.studio_agents WHERE tenant_id=$1 ORDER BY updated_at DESC LIMIT 100", [actor.tenantId]);
+    const { rows } = await this.db.query("/* dsh-cache:catalog.studio_agents */ SELECT * FROM catalog.studio_agents WHERE tenant_id=$1 ORDER BY updated_at DESC LIMIT 100", [actor.tenantId]);
     return StudioState.parse({ enabled: true, canPublish: isStudioAdmin(actor), items: rows.map(row => ({
       id: row.id, slug: row.slug, version: row.version, base: { id: row.base_id, version: row.base_version },
       updatedBy: row.updated_by, updatedAt: new Date(row.updated_at as string).toISOString(),

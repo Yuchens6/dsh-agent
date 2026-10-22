@@ -1,6 +1,6 @@
 // An unopened conversation is only browser memory: no server-side session or workspace request.
-export function conversationDraft(item) {
-  return { name: item.name, definition: { id: item.id, version: item.version }, attempt: null, inFlight: null };
+export function conversationDraft(item, projectId) {
+  return { name: item.name, definition: { id: item.id, version: item.version }, ...(projectId ? { projectId } : {}), attempt: null, inFlight: null };
 }
 
 export function submitFirstMessage(draft, content, api, maxCharacters = 32000) {
@@ -11,7 +11,7 @@ export function submitFirstMessage(draft, content, api, maxCharacters = 32000) {
   if (draft.inFlight) return draft.inFlight;
   draft.attempt ??= { key: crypto.randomUUID(), uncertain: false,
     body: { title: draft.name.slice(0, 160) + " · " + new Date().toLocaleString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
-      definition: { ...draft.definition }, content: text } };
+      definition: { ...draft.definition }, ...(draft.projectId ? { projectId: draft.projectId } : {}), content: text } };
   const attempt = draft.attempt;
   draft.inFlight = Promise.resolve().then(() => api("/sessions/start", "POST", structuredClone(attempt.body), attempt.key))
     .catch(error => {

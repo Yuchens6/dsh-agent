@@ -1,3 +1,4 @@
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";

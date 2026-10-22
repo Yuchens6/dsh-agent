@@ -1,3 +1,4 @@
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import type { z } from "zod";
 import { ErrorEnvelope, MODEL_OUTPUT_MAX_JSON_BYTES, type Principal, type ErrorCode } from "@dsh-agent/contracts";

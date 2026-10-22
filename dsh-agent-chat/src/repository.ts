@@ -1,3 +1,4 @@
+import { traceparent } from "@dsh-agent/observability";
 import { createHash } from "node:crypto";
 import { v7 as uuid } from "uuid";
 import { SessionBinding, AssistantResult, ExecutionContext, EXECUTION_HISTORY_MAX_BYTES, type Principal, type Session, type Message, type PublicEvent } from "@dsh-agent/contracts";
@@ -6,10 +7,11 @@ import { UpdateSession, DefinitionReference, StartConversation } from "@dsh-agen
 import { enqueueAudit, publishAuditBatch } from "./audit.js";
 import type { ChatAuditRecord } from "@dsh-agent/contracts";
 import { admitMessage, defaultAdmission, validateAdmission, type AdmissionPolicy } from "./admission.js";
+import { ProjectRepository } from "./projects.js";
+import type { Workspace } from "@dsh-agent/contracts";
 
-export class ChatError extends Error {
-  constructor(public status: number, public code: string) { super(code); }
-}
+import { ChatError } from "./errors.js";
+export { ChatError } from "./errors.js";
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const timestamp = (v: unknown) => new Date(v as string).toISOString();
 const session = (r: Record<string, unknown>): Session => ({
@@ -17,6 +19,7 @@ const session = (r: Record<string, unknown>): Session => ({
   agentDefinitionId: String(r.agent_definition_id), agentDefinitionVersion: Number(r.agent_definition_version),
   workspaceId: r.workspace_id === null ? null : String(r.workspace_id), createdAt: timestamp(r.created_at),
   archived: Boolean(r.archived), revision: Number(r.revision),
+  ...(r.project_id ? { projectId: String(r.project_id) } : {}),
 });
 const message = (r: Record<string, unknown>): Message => ({
   id: String(r.id), sessionId: String(r.session_id), role: r.role as Message["role"],
@@ -24,7 +27,15 @@ const message = (r: Record<string, unknown>): Message => ({
   content: String(r.content), createdAt: timestamp(r.created_at),
 });
 export class ChatRepository {
-  constructor(private db: Database, private provision: (actor: Principal, definition?: DefinitionReference) => Promise<SessionBinding>, private admission: AdmissionPolicy = defaultAdmission) { validateAdmission(admission); }
+  readonly projects: ProjectRepository;
+  constructor(private db: Database, private provision: (actor: Principal, definition?: DefinitionReference, workspaceId?: string) => Promise<SessionBinding>, private admission: AdmissionPolicy = defaultAdmission,
+    ensureProjectWorkspace?: (actor: Principal, projectId: string) => Promise<Workspace>) { validateAdmission(admission); this.projects = new ProjectRepository(db, ensureProjectWorkspace); }
+  private async binding(actor: Principal, definition?: DefinitionReference, projectId?: string) {
+    const project = projectId ? await this.projects.get(actor, projectId) : undefined;
+    const binding = SessionBinding.parse(await this.provision(actor, definition, project?.workspaceId));
+    if (project && binding.workspaceId !== project.workspaceId) throw new ChatError(503, "DEPENDENCY_UNAVAILABLE");
+    return binding;
+  }
 
   private async own(tx: Sql, actor: Principal, id: string, lock = false) {
     const { rows } = await tx.query(
@@ -45,11 +56,12 @@ export class ChatRepository {
       return updated;
     });
   }
-  async list(actor: Principal, limit: number, after?: string) {
+  async list(actor: Principal, limit: number, after?: string, projectId?: string) {
+    if (projectId) await this.projects.get(actor, projectId);
     const { rows } = await this.db.query(
       "SELECT * FROM chat.conversations WHERE tenant_id=$1 AND owner_uid=$2 " +
-      "AND ($3::uuid IS NULL OR id < $3) ORDER BY id DESC LIMIT $4",
-      [actor.tenantId, actor.uid, after ?? null, limit + 1]);
+      "AND ($3::uuid IS NULL OR id < $3) AND ($5::uuid IS NULL OR project_id=$5) ORDER BY id DESC LIMIT $4",
+      [actor.tenantId, actor.uid, after ?? null, limit + 1, projectId ?? null]);
     return { items: rows.slice(0, limit).map(session),
       nextCursor: rows.length > limit ? String(rows[limit - 1]!.id) : null };
   }
@@ -129,7 +141,7 @@ export class ChatRepository {
     const envelope = {
       eventId: uuid(), eventType, occurredAt: new Date().toISOString(),
       producer: "dsh-agent-chat", tenantId: actor.tenantId, ownerUid: actor.uid,
-      sessionId: id, subjectId, traceId,
+      sessionId: id, subjectId, traceId, ...(traceparent() ? { traceparent: traceparent() } : {}),
       payload: eventType === "conversation.created.v1" ? { sessionId: id } : { messageId: subjectId },
     };
     await tx.query("INSERT INTO chat.conversation_outbox(event_id,session_id,subject,envelope) VALUES($1,$2,$3,$4)",
@@ -140,9 +152,9 @@ export class ChatRepository {
         [command.eventId, id, "agent.commands.run.requested.v1", JSON.stringify(command)]);
     }
   }
-  async create(actor: Principal, title: string, key: string, traceId: string, selection?: DefinitionReference) {
+  async create(actor: Principal, title: string, key: string, traceId: string, selection?: DefinitionReference, projectId?: string) {
     const definition = selection === undefined ? undefined : DefinitionReference.parse(selection);
-    const requestHash = hash({ title, ...(definition ? { definition } : {}) });
+    const requestHash = hash({ title, ...(definition ? { definition } : {}), ...(projectId ? { projectId } : {}) });
     // 已成功的幂等重放不依赖定义中心或工作区在线，也不会切换已绑定版本。
     const prior = await this.db.query(
       "SELECT * FROM chat.conversations WHERE tenant_id=$1 AND owner_uid=$2 AND idempotency_key=$3",
@@ -151,13 +163,13 @@ export class ChatRepository {
       if (prior.rows[0].request_hash !== requestHash) throw new ChatError(409, "IDEMPOTENCY_CONFLICT");
       return session(prior.rows[0]);
     }
-    const binding = SessionBinding.parse(await this.provision(actor, definition));
+    const binding = await this.binding(actor, definition, projectId);
     return this.db.transaction(async tx => {
       const { rows } = await tx.query(
         "INSERT INTO chat.conversations(id,tenant_id,owner_uid,title,agent_definition_id,agent_definition_version," +
-        "idempotency_key,request_hash,workspace_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) " +
+        "idempotency_key,request_hash,workspace_id,project_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) " +
         "ON CONFLICT(tenant_id,owner_uid,idempotency_key) DO NOTHING RETURNING *",
-        [uuid(), actor.tenantId, actor.uid, title, binding.agentDefinitionId, binding.agentDefinitionVersion, key, requestHash, binding.workspaceId]);
+        [uuid(), actor.tenantId, actor.uid, title, binding.agentDefinitionId, binding.agentDefinitionVersion, key, requestHash, binding.workspaceId, projectId ?? null]);
       if (rows[0]) {
         await this.event(tx, actor, String(rows[0].id), String(rows[0].id), "conversation.created.v1", traceId);
         return session(rows[0]);
@@ -185,13 +197,13 @@ export class ChatRepository {
       [actor.tenantId, actor.uid, key])).rows[0];
     if (prior) return replay(this.db, prior);
     // Provisioning is idempotent per user and stays outside the chat transaction / row locks.
-    const binding = SessionBinding.parse(await this.provision(actor, data.definition));
+    const binding = await this.binding(actor, data.definition, data.projectId);
     return this.db.transaction(async tx => {
       const row = (await tx.query(
         "INSERT INTO chat.conversations(id,tenant_id,owner_uid,title,agent_definition_id,agent_definition_version," +
-        "idempotency_key,request_hash,workspace_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) " +
+        "idempotency_key,request_hash,workspace_id,project_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) " +
         "ON CONFLICT(tenant_id,owner_uid,idempotency_key) DO NOTHING RETURNING *",
-        [uuid(), actor.tenantId, actor.uid, data.title, binding.agentDefinitionId, binding.agentDefinitionVersion, key, requestHash, binding.workspaceId])).rows[0];
+        [uuid(), actor.tenantId, actor.uid, data.title, binding.agentDefinitionId, binding.agentDefinitionVersion, key, requestHash, binding.workspaceId, data.projectId ?? null])).rows[0];
       if (!row) {
         const existing = (await tx.query("SELECT * FROM chat.conversations WHERE tenant_id=$1 AND owner_uid=$2 AND idempotency_key=$3",
           [actor.tenantId, actor.uid, key])).rows[0]!;

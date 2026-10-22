@@ -6,6 +6,8 @@
     "node": ">=24.0.0"
   },
   "workspaces": [
+    "dsh-agent-observability",
+    "dsh-agent-database",
     "dsh-agent-contracts",
     "dsh-agent-api",
     "dsh-agent-chat",

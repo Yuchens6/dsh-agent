@@ -1,3 +1,4 @@
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import { ModelCallReport, WorkerProgress, EXECUTION_INPUT_MAX_BYTES, MODEL_OUTPUT_MAX_JSON_BYTES, KnowledgeSources, type RunProgress } from "@dsh-agent/contracts";
 import { UsageRecorded } from "@dsh-agent/contracts";

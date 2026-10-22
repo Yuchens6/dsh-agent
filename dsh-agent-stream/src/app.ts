@@ -1,3 +1,4 @@
+import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -11,8 +12,9 @@ export function createStreamApp(options: {
   source: EventSource; ready?: () => Promise<void>; heartbeatMs?: number;
   maxConnections?: number; slowConsumerMs?: number; logger?: boolean;
 }) {
-  const app = Fastify({ genReqId: () => randomUUID(), logger: options.logger ?
+  const app = Fastify({ logController: requestLogging(), genReqId: () => randomUUID(), logger: options.logger ?
     { redact: ["req.headers.authorization", "req.headers.x-session-capability", "req.headers.cookie"] } : false });
+  instrumentHttp(app, "dsh-agent-stream");
   const active = new Set<() => void>();
   app.addHook("preClose", async () => { for (const close of active) close(); });
   app.get("/health/live", async () => ({ status: "ok" }));

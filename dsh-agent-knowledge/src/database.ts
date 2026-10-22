@@ -1,9 +1,7 @@
 import pg from "pg";
+import { databaseCache, type Database } from "@dsh-agent/database";
+export type { Sql, Database } from "@dsh-agent/database";
 import { KnowledgeError } from "./network.js";
-export interface Sql {
-  query<T extends Record<string, unknown> = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<{ rows: T[] }>;
-}
-export interface Database extends Sql { transaction<T>(work: (tx: Sql) => Promise<T>): Promise<T> }
 export function postgres(connectionString: string, options: { readOnly?: boolean; max?: number; maxWaiting?: number } = {}) {
   const max = options.max ?? 8, capacity = max + (options.maxWaiting ?? 16);
   if (!Number.isInteger(max) || max < 1 || max > 64 || !Number.isInteger(capacity) || capacity < max || capacity > 256) throw new Error("Invalid database capacity");
@@ -25,5 +23,6 @@ export function postgres(connectionString: string, options: { readOnly?: boolean
       finally { client.release(); }
     }),
   };
-  return { ...db, close: () => pool.end() };
+  const cached = databaseCache(db, "knowledge", connectionString);
+  return { ...cached, close: async () => { cached.closeCache(); await pool.end(); } };
 }

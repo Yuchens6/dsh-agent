@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { flushTelemetry, observed } from "@dsh-agent/observability";
 import { connect } from "@nats-io/transport-node";
 import { jetstream } from "@nats-io/jetstream";
 import { postgres } from "./database.js";
@@ -63,7 +64,7 @@ const app = createRunControlApp({ repository, authenticateApi: auth.api, authent
   } : {}),
   ready: async () => {
     if (!consuming || nc.isClosed()) throw new Error("Consumer unavailable");
-    const result = await db.query("SELECT version FROM run_control.schema_migrations WHERE version=7");
+    const result = await db.query("SELECT version FROM run_control.schema_migrations WHERE version=8");
     if (!result.rows.length) throw new Error("Missing migration");
     await nc.flush();
   } });
@@ -89,14 +90,14 @@ const supportTask = backgroundWorkers(env.RUN_DELIVERY_WORKERS,stopped.signal,as
 const projections = backgroundWorkers(env.RUN_DELIVERY_WORKERS,stopped.signal,async()=>await repository.projectBatch(execution.project)!=="idle",
   ()=>app.log.warn("Assistant projection transaction failed; retry scheduled"));
 const publisher = backgroundWorkers(1,stopped.signal,async()=>await repository.publishBatch(async(subject,event)=>{
-  await js.publish(subject,JSON.stringify(event),{msgID:event.eventId});
+  await observed("queue.publish",()=>js.publish(subject,JSON.stringify(event),{msgID:event.eventId}),{"messaging.system":"nats"},event.traceparent);
 })>0,()=>app.log.warn("Run event publish failed; retry scheduled"),100);
 const sweeper = backgroundWorkers(1,stopped.signal,async()=>{await repository.expireBatch();return false;},
   ()=>app.log.warn("Run lease sweep failed; retry scheduled"));
 await app.listen({ host: env.HOST, port: env.PORT });
 async function stop() {
   if (stopping) return; stopping = true; stopped.abort(); void messages?.close().catch(() => undefined);
-  await app.close(); await Promise.all([consumerTask, projections, publisher, sweeper, supportTask]); await nc.drain(); await close();
+  await app.close(); await Promise.all([consumerTask, projections, publisher, sweeper, supportTask]); await nc.drain(); await close(); await flushTelemetry();
 }
 process.once("SIGTERM", () => void stop());
 process.once("SIGINT", () => void stop());

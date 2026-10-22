@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { cacheOptions, cacheSql, installCache, withDatabaseCache, type Database } from "../dsh-agent-database/src/index.js";
+import { serviceDatabase, definition, MemoryBlobs } from "./workspace-catalog-helpers.js";
+import { CatalogRepository } from "../dsh-agent-catalog/src/repository.js";
+import { WorkspaceRepository } from "../dsh-agent-workspace/src/repository.js";
+import { alice, bob } from "./helpers.js";
+import { knowledgeDatabase } from "./knowledge-helpers.js";
+import { publishCorpus } from "../dsh-agent-knowledge/src/corpus.js";
+import { retrievalRouter } from "../dsh-agent-knowledge/src/retrieval.js";
+import { sourceRegistry } from "../dsh-agent-knowledge/src/sources.js";
+import { KnowledgeSearch } from "@dsh-agent/contracts";
+import { ChatRepository } from "../dsh-agent-chat/src/repository.js";
+const options = cacheOptions({});
+const read = cacheSql(["audit.records"], "SELECT * FROM audit.records WHERE owner_uid=$1 ORDER BY id");
+async function fixture() {
+  const pg = new PGlite();
+  await pg.exec("CREATE SCHEMA audit; CREATE TABLE audit.records(id integer PRIMARY KEY,owner_uid text,value text,created_at timestamptz DEFAULT now())");
+  const raw: Database = { query: (sql, values) => pg.query(sql, values), transaction: work => pg.transaction(tx => work({query: (sql, values) => tx.query(sql, values)})) };
+  await raw.transaction(tx => installCache(tx, "audit", {legacyTableFences:true}));
+  await raw.query("INSERT INTO audit.records(id,owner_uid,value) VALUES(1,'alice','first'),(2,'bob','private')");
+  return { pg, raw, a: withDatabaseCache(raw,"audit"), b: withDatabaseCache(raw,"audit") };
+}
+test("缓存：两副本写后读、用户隔离、结果拷贝和 Date 类型", async t => {
+  const { pg, raw, a, b } = await fixture(); t.after(() => pg.close());
+  assert.equal((await a.query(read,["alice"])).rows[0]!.value,"first");
+  const cached = (await a.query(read,["alice"])).rows[0]!;
+  assert.ok(cached.created_at instanceof Date); cached.value = "tampered";
+  assert.equal((await a.query(read,["alice"])).rows[0]!.value,"first");
+  assert.equal((await a.query(read,["bob"])).rows[0]!.value,"private");
+  await b.query(read,["alice"]); await b.query(read,["alice"]);
+  await raw.query("UPDATE audit.records SET value='second' WHERE id=1");
+  assert.equal((await a.query(read,["alice"])).rows[0]!.value,"second");
+  assert.equal((await b.query(read,["alice"])).rows[0]!.value,"second");
+  assert.equal(a.cacheStats().hits,2); assert.equal(b.cacheStats().invalidations,1);
+});
+test("缓存：回滚不污染缓存，事务内读能看到自身写入", async t => {
+  const { pg, a } = await fixture(); t.after(() => pg.close());
+  await a.query(read,["alice"]);
+  await assert.rejects(a.transaction(async tx => {
+    await tx.query("UPDATE audit.records SET value='rollback' WHERE id=1");
+    assert.equal((await tx.query(read,["alice"])).rows[0]!.value,"rollback");
+    throw new Error("rollback");
+  }), /rollback/);
+  assert.equal((await a.query(read,["alice"])).rows[0]!.value,"first");
+  assert.equal(a.cacheStats().hits,1);
+});
+test("缓存：缓存空结果后插入、删除、TRUNCATE 都失效", async t => {
+  const { pg, raw, a } = await fixture(); t.after(() => pg.close());
+  await a.query(read,["new"]); await a.query(read,["new"]);
+  await raw.query("INSERT INTO audit.records(id,owner_uid,value) VALUES(3,'new','created')");
+  assert.equal((await a.query(read,["new"])).rows.length,1);
+  await raw.query("DELETE FROM audit.records WHERE id=3");
+  assert.equal((await a.query(read,["new"])).rows.length,0);
+  await a.query(read,["alice"]); await raw.query("TRUNCATE audit.records");
+  assert.equal((await a.query(read,["alice"])).rows.length,0);
+});
+test("缓存：并发旧读取不能把旧结果标成新版本", async t => {
+  const { pg, raw, a } = await fixture(); t.after(() => pg.close());
+  let enter!: () => void, release!: () => void;
+  const started = new Promise<void>(r => { enter=r; }), paused = new Promise<void>(r => { release=r; });
+  const key = ["delayed-read", "alice"];
+  const slow = a.cached!(["audit.records"],key,async () => {
+    const result = await raw.query(read,["alice"]); enter(); await paused; return result;
+  });
+  await started;
+  await raw.query("UPDATE audit.records SET value='new' WHERE id=1");
+  const fresh = () => a.cached!(["audit.records"],key,() => raw.query(read,["alice"]));
+  assert.equal((await fresh()).rows[0]!.value,"new");
+  release(); assert.equal((await slow).rows[0]!.value,"first");
+  assert.equal((await fresh()).rows[0]!.value,"new");
+});
+test("缓存：版本检查故障、缺失触发器降级查询，数据库故障不返回旧缓存", async t => {
+  const { pg, raw } = await fixture(); t.after(() => pg.close());
+  let failed = false, offline = false;
+  const a = withDatabaseCache({ ...raw, query: (sql,values) => {
+    if (offline || failed && sql.includes("cache_revisions")) return Promise.reject(new Error("offline"));
+    return raw.query(sql,values);
+  } },"audit");
+  await a.query(read,["alice"]); failed=true;
+  await raw.query("UPDATE audit.records SET value='new' WHERE id=1");
+  assert.equal((await a.query(read,["alice"])).rows[0]!.value,"new");
+  failed=false; await a.query(read,["alice"]); offline=true;
+  await assert.rejects(a.query(read,["alice"]),/offline/); offline=false;
+  await raw.query("ALTER TABLE audit.records DISABLE TRIGGER dsh_cache_revision");
+  await raw.query("UPDATE audit.records SET value='disabled' WHERE id=1");
+  assert.equal((await a.query(read,["alice"])).rows[0]!.value,"disabled");
+  await raw.transaction(tx => installCache(tx,"audit", {legacyTableFences:true}));
+  assert.equal((await a.query(read,["alice"])).rows[0]!.value,"disabled");
+});
+test("缓存：TTL、容量淘汰、大对象跳过、关闭配置与 SQL 安全边界", async t => {
+  const { pg, raw } = await fixture(); t.after(() => pg.close());
+  const small = withDatabaseCache(raw,"audit",{...options,maxEntries:1});
+  await small.query(read,["alice"]); await small.query(read,["bob"]);
+  assert.equal(small.cacheStats().entries,1); assert.equal(small.cacheStats().evictions,1);
+  const oversized = withDatabaseCache(raw,"audit",{...options,maxEntryBytes:1});
+  await oversized.query(read,["alice"]); assert.equal(oversized.cacheStats().entries,0);
+  const disabled = withDatabaseCache(raw,"audit",{...options,enabled:false});
+  await disabled.query(read,["alice"]); assert.equal(disabled.cacheStats().misses,0);
+  const short = withDatabaseCache(raw,"audit",{...options,ttlMs:1});
+  await short.query(read,["alice"]); await new Promise(r => setTimeout(r,10)); await short.query(read,["alice"]);
+  assert.equal(short.cacheStats().misses,2);
+  assert.throws(() => cacheSql(["audit.records"],"SELECT * FROM audit.records FOR UPDATE"));
+  assert.throws(() => cacheSql(["audit.records"],"SELECT clock_timestamp()"));
+  assert.throws(() => cacheOptions({DB_CACHE_ENABLED:"yes"}));
+  assert.throws(() => cacheOptions({DB_CACHE_MAX_BYTES:"0"}));
+});
+test("缓存：目录授权撤销在另一副本缓存中立即生效", async t => {
+  const { pg, db } = await serviceDatabase("catalog"); t.after(() => pg.close());
+  await db.transaction(tx => installCache(tx,"catalog"));
+  const a=withDatabaseCache(db,"catalog"), b=withDatabaseCache(db,"catalog");
+  const first=new CatalogRepository(a), second=new CatalogRepository(b);
+  await first.publish(definition,alice.tenantId,true);
+  assert.equal((await second.get(alice,definition.id,1)).id,definition.id);
+  await second.list(alice); await second.list(alice); assert.equal(b.cacheStats().hits,1);
+  await first.revoke(alice.tenantId,definition.id,1);
+  assert.equal((await second.list(alice)).items.length,0);
+  await assert.rejects(second.get(alice,definition.id,1),{code:"NOT_FOUND"});
+});
+test("缓存：工作区列表失效，文件覆盖冲突与隔离保持有效", async t => {
+  const { pg, db } = await serviceDatabase("workspace"); t.after(() => pg.close());
+  await db.transaction(tx => installCache(tx,"workspace"));
+  const cached=withDatabaseCache(db,"workspace"), blobs=new MemoryBlobs();
+  const repo=new WorkspaceRepository(cached,blobs), other=new WorkspaceRepository(withDatabaseCache(db,"workspace"),blobs);
+  const space=await repo.ensure(alice);
+  await repo.list(alice,space.id,{limit:10}); await repo.list(alice,space.id,{limit:10});
+  const file=await other.write(alice,space.id,{path:"shared.txt",content:"first",expectedVersion:null});
+  assert.equal((await repo.list(alice,space.id,{limit:10})).items[0]!.version,file.version);
+  await assert.rejects(repo.list(bob,space.id,{limit:10}),{code:"NOT_FOUND"});
+  await assert.rejects(repo.write(alice,space.id,{path:"shared.txt",content:"overwrite",expectedVersion:null}),{code:"VERSION_CONFLICT"});
+});
+test("缓存：项目改名、首条消息及后续消息在其他副本立即可见", async t => {
+  const { pg, db } = await serviceDatabase("chat","workspace"); t.after(() => pg.close());
+  await db.transaction(tx => installCache(tx,"chat"));
+  const workspace = new WorkspaceRepository(db,new MemoryBlobs());
+  const make = (cached: Database) => new ChatRepository(cached,async (actor,selection,workspaceId) => ({workspaceId:workspaceId ?? (await workspace.ensure(actor)).id,
+    agentDefinitionId:definition.id,agentDefinitionVersion:1}),undefined,(actor,id) => workspace.ensure(actor,id));
+  const cached = withDatabaseCache(db,"chat"), a=make(cached), b=make(withDatabaseCache(db,"chat"));
+  const project=await b.projects.create(alice,{name:"before"},"cache-project-create");
+  await a.projects.list(alice,20); await a.projects.list(alice,20); await a.projects.get(alice,project.id);
+  await b.projects.update(alice,project.id,{name:"after",expectedRevision:1});
+  assert.equal((await a.projects.list(alice,20)).items[0]!.name,"after");
+  assert.equal((await a.projects.get(alice,project.id)).name,"after");
+  await a.list(alice,20,undefined,project.id);
+  const started=await b.start(alice,{title:"cache test",content:"first",projectId:project.id},"cache-conversation-create","test");
+  assert.equal((await a.list(alice,20,undefined,project.id)).items.length,1);
+  await a.history(alice,started.session.id,20); await a.history(alice,started.session.id,20);
+  await b.send(alice,started.session.id,"second","cache-second-message","test");
+  assert.equal((await a.history(alice,started.session.id,20)).items.length,2);
+  assert.ok(cached.cacheStats().hits>0);
+});
+test("缓存：RAG 多表结果命中、知识重新发布失效、取消仍有效", async t => {
+  const {pg,db}=await knowledgeDatabase(); t.after(() => pg.close());
+  await db.transaction(tx => installCache(tx,"knowledge"));
+  const cached=withDatabaseCache(db,"knowledge"), retrieve=retrievalRouter(cached);
+  const source=sourceRegistry({sources:[{id:"handbook",backend:"postgres",corpusId:"cache-corpus",ragMode:"fulltext",readers:[{tenantId:alice.tenantId,uid:alice.uid}]}]}).resolve("handbook",alice);
+  const query=KnowledgeSearch.parse({sourceId:"handbook",query:"database",keywords:["database"]});
+  const corpus=(version:number) => ({id:"cache-corpus",version,documents:[{id:"intro",title:"database",content:`database version ${version}`}]});
+  await publishCorpus(db,corpus(1));
+  const one=await retrieve(source,query,new AbortController().signal);
+  assert.ok(one.chunks.length); assert.deepEqual(await retrieve(source,query,new AbortController().signal),one);
+  assert.equal(cached.cacheStats().hits,1);
+  await publishCorpus(db,{...corpus(1),id:"other-corpus"});
+  assert.deepEqual(await retrieve(source,query,new AbortController().signal),one);
+  assert.equal(cached.cacheStats().hits,2,"其他知识库发布不会清空本知识库的检索缓存");
+  await db.query("UPDATE knowledge.documents SET content='database edited' WHERE corpus_id=$1",["cache-corpus"]);
+  assert.match((await retrieve(source,query,new AbortController().signal)).chunks[0]!.content,/edited/);
+  await publishCorpus(db,corpus(2),true);
+  const two=await retrieve(source,query,new AbortController().signal);
+  assert.match(two.chunks[0]!.content,/version 2/); assert.notEqual(two.chunks[0]!.citation,one.chunks[0]!.citation);
+  await assert.rejects(retrieve(source,query,AbortSignal.abort()));
+});

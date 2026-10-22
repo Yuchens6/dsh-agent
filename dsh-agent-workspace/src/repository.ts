@@ -10,7 +10,8 @@ const metadata = (r: Record<string, unknown>): FileMetadata => ({
   path: String(r.path), version: String(r.blob_id), sizeBytes: Number(r.size_bytes), updatedAt: iso(r.updated_at),
 });
 const view = (r: Record<string, unknown>): Workspace => ({
-  id: String(r.id), directoryName: String(r.owner_uid), usedBytes: Number(r.used_bytes),
+  id: String(r.id), directoryName: String(r.project_id ?? r.owner_uid), usedBytes: Number(r.used_bytes),
+  ...(r.project_id ? { projectId: String(r.project_id) } : {}),
   fileCount: Number(r.file_count), createdAt: iso(r.created_at),
 });
 function path(input: string) {
@@ -27,11 +28,11 @@ export class WorkspaceRepository {
     if (!result.rows[0]) throw new WorkspaceError(404, "NOT_FOUND");
     return result.rows[0];
   }
-  async ensure(actor: Principal) {
+  async ensure(actor: Principal, projectId?: string) {
     return this.db.transaction(async tx => {
-      const inserted = await tx.query("INSERT INTO workspace.workspaces(id,tenant_id,owner_uid) VALUES($1,$2,$3) " +
-        "ON CONFLICT(tenant_id,owner_uid) DO NOTHING RETURNING id", [uuid(), actor.tenantId, actor.uid]);
-      const result = await tx.query("SELECT * FROM workspace.workspaces WHERE tenant_id=$1 AND owner_uid=$2", [actor.tenantId, actor.uid]);
+      const inserted = await tx.query("INSERT INTO workspace.workspaces(id,tenant_id,owner_uid,project_id) VALUES($1,$2,$3,$4) " +
+        "ON CONFLICT DO NOTHING RETURNING id", [uuid(), actor.tenantId, actor.uid, projectId ?? null]);
+      const result = await tx.query("SELECT * FROM workspace.workspaces WHERE tenant_id=$1 AND owner_uid=$2 AND project_id IS NOT DISTINCT FROM $3::uuid", [actor.tenantId, actor.uid, projectId ?? null]);
       if (inserted.rows[0]) await this.audit(tx, actor, String(inserted.rows[0].id), "workspace.created");
       return view(result.rows[0]!);
     });
@@ -41,9 +42,11 @@ export class WorkspaceRepository {
     await this.own(this.db, actor, id);
     const prefix = query.prefix ? path(query.prefix) + "/" : "";
     const after = query.after ? path(query.after) : null;
-    const result = await this.db.query("SELECT * FROM workspace.files WHERE workspace_id=$1 " +
-      "AND left(path,length($2))=$2 AND ($3::text IS NULL OR path > $3 COLLATE \"C\") ORDER BY path LIMIT $4",
-      [id, prefix, after, query.limit + 1]);
+    const result = await this.db.query("/* dsh-cache:workspace.files;scope:1 */ SELECT * FROM workspace.files WHERE workspace_id=$1 " +
+      "AND path >= $2 COLLATE \"C\" AND ($5::text IS NULL OR path < $5 COLLATE \"C\") " +
+      "AND ($3::text IS NULL OR path > $3 COLLATE \"C\") ORDER BY path LIMIT $4",
+      // prefix always ends in '/' (U+002F); '0' (U+0030) is its exclusive upper bound.
+      [id, prefix, after, query.limit + 1, prefix ? prefix.slice(0, -1) + "0" : null]);
     await authorize?.();
     return { items: result.rows.slice(0, query.limit).map(metadata),
       nextCursor: result.rows.length > query.limit ? String(result.rows[query.limit - 1]!.path) : null };

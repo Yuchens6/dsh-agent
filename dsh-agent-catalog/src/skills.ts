@@ -14,7 +14,7 @@ const summary = (row: Record<string, unknown>, actor: Principal) => SkillSummary
 export class SkillRepository {
   constructor(private db: Database, private blobs: SkillStorage) {}
   async list(actor: Principal) {
-    const rows = (await this.db.query(`SELECT ${columns} FROM catalog.skills s JOIN catalog.skill_versions v ON v.skill_id=s.id AND v.version=s.latest_version
+    const rows = (await this.db.query(`/* dsh-cache:catalog.skills,catalog.skill_versions */ SELECT ${columns} FROM catalog.skills s JOIN catalog.skill_versions v ON v.skill_id=s.id AND v.version=s.latest_version
       WHERE s.tenant_id=$1 AND (s.owner_uid=$2 OR (v.visibility='tenant' AND s.active AND NOT s.deleted)) ORDER BY s.id LIMIT 201`, [actor.tenantId, actor.uid])).rows;
     if (rows.length > 200) throw new CatalogError(429, "QUOTA_EXCEEDED");
     return { enabled: true, items: rows.map(row => summary(row, actor)) };

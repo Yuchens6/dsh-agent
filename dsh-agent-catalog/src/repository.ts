@@ -17,7 +17,7 @@ export class CatalogRepository {
     return { revoked: true as const };
   }
   async list(actor: Principal) {
-    const result = await this.db.query("SELECT d.document,g.is_default FROM catalog.definitions d " +
+    const result = await this.db.query("/* dsh-cache:catalog.definitions,catalog.tenant_definitions */ SELECT d.document,g.is_default FROM catalog.definitions d " +
       "JOIN catalog.tenant_definitions g ON g.definition_id=d.id AND g.definition_version=d.version " +
       "WHERE g.tenant_id=$1 ORDER BY d.id,d.version LIMIT 101", [actor.tenantId]);
     if (result.rows.length > 100) throw new CatalogError(503, "DEPENDENCY_UNAVAILABLE");

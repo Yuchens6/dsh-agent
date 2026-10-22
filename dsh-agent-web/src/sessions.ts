@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import pg from "pg";
+import { databaseCache, type Sql, type Database } from "@dsh-agent/database";
+export type { Sql, Database } from "@dsh-agent/database";
 
 export interface Tokens { access: string; refresh: string; subject: string; accessUntil: number; refreshUntil: number }
 export interface BrowserSession {
@@ -9,8 +11,6 @@ export interface BrowserSession {
   login?: { state: string; verifier: string; nonce: string; until: number };
   revocation?: { retryAt: number; attempts: number };
 }
-export interface Sql { query<T extends Record<string, unknown> = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<{ rows: T[] }> }
-export interface Database extends Sql { transaction<T>(work: (tx: Sql) => Promise<T>): Promise<T> }
 export interface SessionStore {
   create(id: string, session: BrowserSession): Promise<void>;
   locked<T>(id: string, work: (session: BrowserSession | null, save: (session: BrowserSession | null, newId?: string) => Promise<void>) => Promise<T>): Promise<T>;
@@ -37,7 +37,8 @@ export function postgres(connectionString: string, max = 8, maxWaiting = 32) {
       } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
     }),
   };
-  return { db, close: () => pool.end() };
+  const cached = databaseCache(db, "web", connectionString);
+  return { db: cached, close: async () => { cached.closeCache(); await pool.end(); } };
 }
 
 export function sessionStore(db: Database, encryptionKey: string): SessionStore {

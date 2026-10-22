@@ -1,3 +1,4 @@
+import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -11,8 +12,9 @@ export function createKnowledgeApp(options: {
   discover?: (header: string | undefined) => Promise<KnowledgeSourceAuthorization>;
   sources: SourceRegistry; database?: Database; retrieve?: Retrieve; ready?: () => Promise<void>; maxInFlight?: number; logger?: boolean;
 }) {
-  const app = Fastify({ bodyLimit: 16 * 1024, genReqId: () => randomUUID(),
+  const app = Fastify({ logController: requestLogging(), bodyLimit: 16 * 1024, genReqId: () => randomUUID(),
     logger: options.logger ? { redact: ["req.headers.authorization", "req.headers.cookie"] } : false });
+  instrumentHttp(app, "dsh-agent-knowledge");
   let inFlight = 0;
   const max = options.maxInFlight ?? 16, retrieve = options.retrieve ?? retrievalRouter(options.database);
   const admitted = new WeakSet<object>();

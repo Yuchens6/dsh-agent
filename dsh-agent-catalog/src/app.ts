@@ -1,3 +1,4 @@
+import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -12,8 +13,9 @@ export function createCatalogApp(options: {
   skills?: SkillRepository; authenticateSkills?: (header?: string) => Promise<Principal>;
   authenticateSkillExecution?: (header?: string) => Promise<Principal>;
 }) {
-  const app = Fastify({ bodyLimit: 512 * 1024, genReqId: () => randomUUID(),
+  const app = Fastify({ logController: requestLogging(), bodyLimit: 512 * 1024, genReqId: () => randomUUID(),
     logger: options.logger ? { redact: ["req.headers.authorization", "req.headers.cookie"] } : false });
+  instrumentHttp(app, "dsh-agent-catalog");
   app.setErrorHandler((err, req, reply) => {
     const status = err instanceof CatalogError ? err.status : err instanceof z.ZodError ? 400 :
       err instanceof Error && "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : 500;

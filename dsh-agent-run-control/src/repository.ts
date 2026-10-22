@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { traceparent } from "@dsh-agent/observability";
 import { v7 as uuid } from "uuid";
 import { RunRequest, FinishRun, ExecutionInput, WorkspaceAuthorizationRequest, type WorkspaceAuthorization, type WorkspaceCapability, type AssistantResult, type Run, type Principal, type RunLease, type ClaimedRun, type ErrorCode, type PublicEvent } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
@@ -27,11 +28,12 @@ export class RunRepository {
   }
   async accept(input: unknown) {
     const request = RunRequest.parse(input);
+    const parent=traceparent() ?? request.traceparent;
     if (request.subjectId !== request.payload.messageId) throw new RunError(400, "INVALID_REQUEST");
     return this.db.transaction(async tx => {
-      const inserted = await tx.query("INSERT INTO run_control.runs(id,tenant_id,owner_uid,session_id,message_id,state,trace_id) " +
-        "VALUES($1,$2,$3,$4,$5,'queued',$6) ON CONFLICT(session_id,message_id) DO NOTHING RETURNING id",
-        [uuid(), request.tenantId, request.ownerUid, request.sessionId, request.payload.messageId, request.traceId]);
+      const inserted = await tx.query("INSERT INTO run_control.runs(id,tenant_id,owner_uid,session_id,message_id,state,trace_id,trace_parent) " +
+        "VALUES($1,$2,$3,$4,$5,'queued',$6,$7) ON CONFLICT(session_id,message_id) DO NOTHING RETURNING id",
+        [uuid(), request.tenantId, request.ownerUid, request.sessionId, request.payload.messageId, request.traceId, parent ?? null]);
       const found = await tx.query("SELECT * FROM run_control.runs WHERE session_id=$1 AND message_id=$2 FOR UPDATE",
         [request.sessionId, request.payload.messageId]);
       const row = found.rows[0]!;
@@ -98,7 +100,7 @@ export class RunRepository {
       await this.event(tx, row, "run.status.v1", undefined, { phase: "preparing" });
       return { run: view(row), actor: { uid: String(row.owner_uid), tenantId: String(row.tenant_id), roles: [] },
         lease: { leaseId: String(row.lease_id), attempt: Number(row.attempt) },
-        leaseExpiresAt: iso(row.lease_expires_at), deadlineAt: iso(row.deadline_at) };
+        leaseExpiresAt: iso(row.lease_expires_at), deadlineAt: iso(row.deadline_at), ...(row.trace_parent ? {traceparent:String(row.trace_parent)} : {}) };
     });
   }
   private async leased(tx: Sql, workerId: string, id: string, lease: RunLease): Promise<Record<string, unknown>> {
@@ -220,6 +222,7 @@ export class RunRepository {
     }
     const envelope = { eventId: uuid(), occurredAt: new Date().toISOString(), producer: "dsh-agent-run-control",
       tenantId: row.tenant_id, ownerUid: row.owner_uid, sessionId: row.session_id, subjectId: row.id, traceId: row.trace_id,
+      ...(row.trace_parent ? {traceparent:String(row.trace_parent)} : {}),
       eventType, payload: extra ? { runId: row.id, messageId: row.message_id, attempt: Number(row.attempt), ...extra }
         : text === undefined ? { runId: row.id } : { runId: row.id, text } };
     await tx.query("INSERT INTO run_control.outbox(event_id,run_id,subject,envelope) VALUES($1,$2,$3,$4)",

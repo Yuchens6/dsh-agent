@@ -1,3 +1,4 @@
+import { observed, diagnostic, observeQueueWait } from "@dsh-agent/observability";
 import { setTimeout as pause } from "node:timers/promises";
 import type { ClaimedRun, ExecutionInput, AgentToolCall, AgentToolResult, FinishRun } from "@dsh-agent/contracts";
 import { RuntimeError, type RuntimeClient } from "./client.js";
@@ -9,6 +10,11 @@ export type Executor = (input: ExecutionInput, tool: (call: AgentToolCall) => Pr
 
 export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, execute: Executor, stopping: AbortSignal,
   config = { heartbeatMs: 5000, maxToolCalls: 100 }) {
+  observeQueueWait((Date.now()-Date.parse(claim.run.createdAt))/1000);
+  return observed("agent.run",()=>executeClaimBody(client,claim,execute,stopping,config),{"run.id":claim.run.id,"run.attempt":claim.run.attempt},claim.traceparent);
+}
+async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execute: Executor, stopping: AbortSignal,
+  config: { heartbeatMs: number; maxToolCalls: number }) {
   const canceled = new AbortController();
   let deadline = Date.parse(claim.deadlineAt), leaseEnd = Date.parse(claim.leaseExpiresAt), timedOut = false, lost = false;
   const signal = AbortSignal.any([canceled.signal, stopping]);
@@ -23,7 +29,7 @@ export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, exe
         // 先续期，随后根据实际剩余租约调节间隔，兼容服务端短租约。
         leaseEnd = Date.parse((await client.heartbeat(claim, signal)).leaseExpiresAt);
         await pause(Math.max(50, Math.min(config.heartbeatMs, (leaseEnd - Date.now()) / 3)), undefined, { signal });
-      } catch { if (!signal.aborted) { lost = true; canceled.abort(); } return; }
+      } catch (error) { if (!signal.aborted) { diagnostic("agent.heartbeat",error,{runId:claim.run.id}); lost = true; canceled.abort(); } return; }
     }
   })();
   let result: FinishRun;
@@ -40,7 +46,7 @@ export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, exe
       if (toolActive || ++toolCalls > config.maxToolCalls || !input.definition.tools.includes(call.tool)) { canceled.abort(); throw new RuntimeError("TOOL_DENIED"); }
       toolActive = true;
       try {
-        const result = await client.tool(claim, call, signal);
+        const result = await observed("agent.tool",()=>client.tool(claim, call, signal),{"tool.name":call.tool});
         if (result.tool === "knowledge.search" && "error" in result.result)
           await reportProgress({ kind: "warning", code: result.result.error.code });
         return result;
@@ -90,7 +96,7 @@ export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, exe
     signal.throwIfAborted();
     if (!output || output.length > MODEL_OUTPUT_MAX_CHARS || !output.isWellFormed() || output.includes("\0")) throw new Error("Invalid output");
     result = { ...claim.lease, state: "succeeded", output };
-  } catch (error) { result = { ...claim.lease, state: "failed", failureCode: timedOut ? "TIMEOUT" : error instanceof RuntimeError && error.code === "MODEL_OUTPUT_LIMIT" ? "MODEL_OUTPUT_LIMIT" : error instanceof RuntimeError && error.status === 429 ? "QUOTA_EXCEEDED" : "EXECUTION_FAILED" }; }
+  } catch (error) { diagnostic("agent.run",error,{runId:claim.run.id}); result = { ...claim.lease, state: "failed", failureCode: timedOut ? "TIMEOUT" : error instanceof RuntimeError && error.code === "MODEL_OUTPUT_LIMIT" ? "MODEL_OUTPUT_LIMIT" : error instanceof RuntimeError && error.status === 429 ? "QUOTA_EXCEEDED" : "EXECUTION_FAILED" }; }
   finally { clearInterval(timer); canceled.abort(); await heartbeat; }
   if (lost || stopping.aborted) return; // 不宣称进程之外的远程写操作已清空，不发送 release 确认。
   for (let attempt = 0; attempt < 3 && Date.now() < leaseEnd && Date.now() < Date.parse(claim.deadlineAt); attempt++) {

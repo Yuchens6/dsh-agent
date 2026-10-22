@@ -1,3 +1,4 @@
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import { z } from "zod";
 
 // Official /models metadata, verified 2026-10-17. No credentials or user content are cached here.

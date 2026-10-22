@@ -78,7 +78,7 @@ export class QuotaRepository {
   });
  }
  async modelUsage(actor: Principal, day = new Date().toISOString().slice(0,10)) {
-  const row = (await this.db.query("SELECT count(*) AS started, count(*) FILTER(WHERE tokens IS NOT NULL) AS reported," +
+  const row = (await this.db.query("/* dsh-cache:quota.model_calls;scope:1,2 */ SELECT count(*) AS started, count(*) FILTER(WHERE tokens IS NOT NULL) AS reported," +
    "count(*) FILTER(WHERE finished AND tokens IS NULL) AS unknown, count(*) FILTER(WHERE NOT finished) AS pending," +
    "COALESCE(sum((tokens->>'inputTokens')::bigint),0)::text AS input, COALESCE(sum((tokens->>'outputTokens')::bigint),0)::text AS output," +
    "COALESCE(sum((tokens->>'cacheReadTokens')::bigint),0)::text AS cache, COALESCE(sum((tokens->>'reasoningTokens')::bigint),0)::text AS reasoning," +

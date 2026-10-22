@@ -1,4 +1,5 @@
 import { Context } from "@deepseek-ai/cordis";
+import { diagnostic } from "@dsh-agent/observability";
 import AgentRegistry from "@deepseek-ai/dsh-agent";
 import AgentLoop from "@deepseek-ai/dsh-agent-loop";
 import LlmRuntime, { createUserMessage, type LlmAdapter } from "@deepseek-ai/dsh-llm";
@@ -110,7 +111,7 @@ export async function runEngine(input: ExecutionInput, adapter: LlmAdapter,
       if (++steps > input.definition.execution.maxTurns) { failed = true; throw new Error("Model request budget exceeded"); }
       signal.throwIfAborted(); return next();
     });
-    ctx.on("agent/error", () => { failed = true; });
+    ctx.on("agent/error", payload => { failed = true; diagnostic("dsh.engine",payload.error); });
     ctx.on("session/event", (_session, event) => {
       eventBytes += Buffer.byteLength(JSON.stringify(event));
       if (eventBytes > 128 * 1024 * 1024) { failed = true; abort?.(); }

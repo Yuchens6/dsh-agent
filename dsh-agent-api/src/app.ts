@@ -1,3 +1,4 @@
+import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import { ApiError, type ChatClient, type CallContext } from "./chat-client.js";
 import { Admission } from "./admission.js";
 import { QuotaUsage, AuditPage, UpdateSession, ModelUsageQuery, ModelUsageSummary, WorkflowProgress, PointsBalance, PointsLedgerPage, StudioState, StudioPublish } from "@dsh-agent/contracts";
 import { SkillUpload, SkillUpdate, SkillRevision, SkillPage, SkillDetail, SkillSummary, MODEL_OUTPUT_MAX_JSON_BYTES } from "@dsh-agent/contracts";
+import { CreateProject, UpdateProject, Project, ProjectPage, SessionListQuery } from "@dsh-agent/contracts";
 
 export function createApiApp(options: {
   authenticate: (header?: string) => Promise<Principal>; chat: ChatClient; logger?: boolean;
@@ -16,8 +18,9 @@ export function createApiApp(options: {
   quota?: ChatClient; audit?: ChatClient;
   maxInFlight?: number;
 }) {
-  const app = Fastify({ bodyLimit: 512 * 1024, requestTimeout:30000, connectionTimeout:15000, genReqId: () => randomUUID(),
+  const app = Fastify({ logController: requestLogging(), bodyLimit: 512 * 1024, requestTimeout:30000, connectionTimeout:15000, genReqId: () => randomUUID(),
     logger: options.logger ? { redact: ["req.headers.authorization", "req.headers.cookie"] } : false });
+  instrumentHttp(app, "dsh-agent-api");
   app.setErrorHandler((err, req, reply) => {
     const status = err instanceof ApiError ? err.status : err instanceof z.ZodError ? 400 :
       (err instanceof Error && "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : 500);
@@ -63,6 +66,17 @@ export function createApiApp(options: {
       return "?" + q;
     };
     routes.get("/me", async req => ctx(req).actor);
+    routes.get("/projects", async req => options.chat(ctx(req), "GET", "/projects" + pageQuery(req.query), ProjectPage));
+    routes.post("/projects", async (req, reply) => {
+      z.object({}).strict().parse(req.query);
+      return reply.code(201).send(await options.chat(ctx(req), "POST", "/projects", Project, CreateProject.parse(req.body), IdempotencyKey.parse(req.headers["idempotency-key"])));
+    });
+    const projectPath = (params: unknown) => "/projects/" + ResourceId.parse((params as { projectId: string }).projectId);
+    routes.get("/projects/:projectId", async req => options.chat(ctx(req), "GET", projectPath(req.params), Project));
+    routes.patch("/projects/:projectId", async req => {
+      z.object({}).strict().parse(req.query);
+      return options.chat(ctx(req), "PATCH", projectPath(req.params), Project, UpdateProject.parse(req.body));
+    });
     routes.get("/points", async req => {
       z.object({}).strict().parse(req.query);
       if (!options.quota) throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
@@ -175,8 +189,10 @@ export function createApiApp(options: {
       const body = StartConversation.parse(req.body), key = IdempotencyKey.parse(req.headers["idempotency-key"]);
       return reply.code(202).send(await options.chat(ctx(req), "POST", "/sessions/start", StartedConversation, body, key));
     });
-    routes.get("/sessions", async req =>
-      options.chat(ctx(req), "GET", "/sessions" + pageQuery(req.query), SessionPage));
+    routes.get("/sessions", async req => {
+      const page = SessionListQuery.parse(req.query);
+      return options.chat(ctx(req), "GET", "/sessions" + pageQuery({ limit: page.limit, after: page.after }) + (page.projectId ? "&projectId=" + page.projectId : ""), SessionPage);
+    });
     routes.get("/sessions/:sessionId", async req =>
       options.chat(ctx(req), "GET", sessionPath(req.params), Session));
     routes.patch("/sessions/:sessionId", async req => {

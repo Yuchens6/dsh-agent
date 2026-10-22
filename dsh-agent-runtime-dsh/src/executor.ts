@@ -1,4 +1,5 @@
 import { fork } from "node:child_process";
+import { startOperation, recordDiagnostic, diagnostic } from "@dsh-agent/observability";
 import { fileURLToPath } from "node:url";
 import { ChildMessage } from "./protocol.js";
 import type { Executor } from "./worker.js";
@@ -23,6 +24,8 @@ export function processExecutor(config: { apiKey: string; baseUrl: string; maxTo
       let failureCode = "EXECUTION_FAILED";
       let usageActive = false, lastUsageId = 0;
       let progressActive = false, lastProgressId = 0, progressBytes = 0;
+      let diagnosticCount=0;
+      const models=new Map<number,ReturnType<typeof startOperation>>();
       let killTimer: ReturnType<typeof setTimeout> | undefined;
       const stop = () => {
         if (finished) return;
@@ -31,17 +34,19 @@ export function processExecutor(config: { apiKey: string; baseUrl: string; maxTo
       };
       const fail = () => { failed = true; stop(); };
       signal.addEventListener("abort", fail, { once: true });
-      child.on("error", fail);
+      child.on("error", error=>{diagnostic("dsh.spawn",error);fail();});
       child.on("message", raw => {
         const parsed = ChildMessage.safeParse(raw);
         if (failed || output !== undefined || !parsed.success) { fail(); return; }
         const message = parsed.data;
+        if(message.kind==="diagnostic"){if(++diagnosticCount>16){fail();return;}recordDiagnostic("dsh.child",message.detail,{runId:input.runId});return;}
         if (message.kind === "failed") { failureCode = message.code ?? "EXECUTION_FAILED"; fail(); return; }
         if (message.kind === "result") {
           if (active || usageActive || progressActive || output !== undefined) { fail(); return; }
           output = message.output; stop(); return;
         }
         if (message.kind === "progress") {
+          if(message.report.kind==="text")models.get(message.report.call)?.firstText();
           if (progressActive || active || usageActive || message.id !== lastProgressId + 1) { fail(); return; }
           progressBytes += message.report.kind === "text" ? Buffer.byteLength(message.report.text) : 0;
           if (progressBytes > MODEL_OUTPUT_MAX_CHARS * 8) { fail(); return; }
@@ -53,6 +58,8 @@ export function processExecutor(config: { apiKey: string; baseUrl: string; maxTo
           return;
         }
         if (message.kind === "usage") {
+          if(message.report.phase==="started") {models.get(message.report.call)?.end(true);models.set(message.report.call,startOperation("model.call",{"run.id":input.runId,"model.call":message.report.call}));}
+          else {models.get(message.report.call)?.end();models.delete(message.report.call);}
           if (usageActive || active || progressActive || message.id !== lastUsageId + 1 || message.id > input.definition.execution.maxTurns * 2) { fail(); return; }
           lastUsageId = message.id; usageActive = true;
           void reportUsage(message.report).then(() => {
@@ -70,6 +77,7 @@ export function processExecutor(config: { apiKey: string; baseUrl: string; maxTo
       });
       // close 也覆盖启动失败（可能只有 error，没有 exit），且此时通信通道已经关闭。
       child.once("close", () => {
+        for(const model of models.values())model.end(true);models.clear();
         finished = true; clearTimeout(killTimer); signal.removeEventListener("abort", fail);
         if (!failed && !signal.aborted && output !== undefined) resolve(output);
         else reject(new RuntimeError(failureCode));

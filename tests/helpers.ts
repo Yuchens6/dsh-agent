@@ -18,6 +18,7 @@ export async function database() {
   await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/003_lifecycle.sql", import.meta.url), "utf8"));
   await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/004_audit.sql", import.meta.url), "utf8"));
   await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/005_admission.sql", import.meta.url), "utf8"));
+  await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/006_projects.sql", import.meta.url), "utf8"));
   const db: Database = {
     query: (sql, values) => pg.query(sql, values),
     transaction: work => pg.transaction(tx => work({ query: (sql, values) => tx.query(sql, values) })),

@@ -1,3 +1,4 @@
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import { z } from "zod";
 import { AgentDefinition, SkillSnapshot, ExecutionContext, AssistantMessage, ExecutionInput, EXECUTION_INPUT_MAX_BYTES, MODEL_OUTPUT_MAX_JSON_BYTES, type AssistantResult, type Principal, type Run } from "@dsh-agent/contracts";

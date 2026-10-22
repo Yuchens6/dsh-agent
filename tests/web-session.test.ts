@@ -95,7 +95,9 @@ test("Web cookie: CSRF/Origin/Host/跨站/重复 Cookie/Bearer 校验", async t 
     assert.equal((await f.app.inject({ method: "POST", url: "/api/v1/me", headers: { ...headers, ...extra }, payload: {} })).statusCode, 403);
   assert.equal((await f.app.inject({ method: "POST", url: "/api/v1/me", headers: { ...headers, origin, "x-csrf-token": user.csrf }, payload: {} })).statusCode, 200);
   assert.equal((await f.app.inject({ url: "/api/v1/me", headers: { ...headers, "sec-fetch-site": "cross-site" } })).statusCode, 403);
-  assert.equal((await f.app.inject({ url: "/", headers: { host: "evil.test" } })).statusCode, 421);
+  const rejectedHost = await f.app.inject({ url: "/", headers: { host: "evil.test" } });
+  assert.equal(rejectedHost.statusCode, 421);
+  assert.match(String(rejectedHost.headers["x-trace-id"]), /^[a-f0-9]{32}$/);
   assert.equal((await f.app.inject({ url: "/api/v1/me", headers: { ...headers, authorization: "Bearer forged" } })).statusCode, 400);
   assert.equal((await f.app.inject({ url: "/api/v1/me", headers: { ...headers, cookie: user.cookie + "; " + user.cookie } })).statusCode, 401);
   assert.equal((await f.app.inject({ method: "POST", url: "/auth/token", headers: host, payload: {} })).statusCode, 410);

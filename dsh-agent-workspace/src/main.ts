@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { flushTelemetry } from "@dsh-agent/observability";
+import { cacheMetrics } from "@dsh-agent/database";
 import { postgres } from "./database.js";
 import { openStorage } from "./config.js";
 import { WorkspaceRepository } from "./repository.js";
@@ -21,12 +23,12 @@ const { db, close } = postgres(env.DATABASE_URL);
 const storage = openStorage();
 const repository = new WorkspaceRepository(db, storage);
 const app = createWorkspaceApp({
-  repository, metrics: { secret: env.WORKSPACE_METRICS_SECRET, snapshot: () => repository.metrics() },
+  repository, metrics: { secret: env.WORKSPACE_METRICS_SECRET, snapshot: async () => ({ ...await repository.metrics(), ...cacheMetrics(db) }) },
   authenticate: serviceVerifier({ api: env.API_WORKSPACE_SECRET, chat: env.CHAT_WORKSPACE_SECRET }), logger: true,
   authorizeExecution: executionAuthorizer({ capabilitySecret: env.RUN_CONTROL_WORKSPACE_SECRET,
     serviceSecret: env.WORKSPACE_RUN_CONTROL_SECRET, runControlUrl: env.RUN_CONTROL_URL }),
   ready: async () => {
-    const result = await db.query("SELECT version FROM workspace.schema_migrations WHERE version=2");
+    const result = await db.query("SELECT version FROM workspace.schema_migrations WHERE version=3");
     if (!result.rows.length) throw new Error("Missing migration");
     await storage.ready();
   },
@@ -41,6 +43,6 @@ const auditPublisher = (async () => {
     if (!stopping) await new Promise(resolve => setTimeout(resolve, 500));
   }
 })();
-async function stop() { if (stopping) return; stopping = true; await app.close(); await auditPublisher; storage.close(); await close(); }
+async function stop() { if (stopping) return; stopping = true; await app.close(); await auditPublisher; storage.close(); await close(); await flushTelemetry(); }
 process.once("SIGTERM", () => void stop());
 process.once("SIGINT", () => void stop());

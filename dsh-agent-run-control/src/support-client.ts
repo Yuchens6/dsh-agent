@@ -1,3 +1,4 @@
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import { z } from "zod";
 import { AuditRecord, QuotaClose, QuotaReserve, ModelUsageEvent, type Principal, type ExecutionInput } from "@dsh-agent/contracts";

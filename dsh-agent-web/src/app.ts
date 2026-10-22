@@ -1,3 +1,5 @@
+import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
+import { observedFetch as fetch } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
@@ -10,7 +12,8 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
     const url = new URL(value);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error("Invalid configured origin");
   }
-  const app = Fastify({ bodyLimit: 512 * 1024, logger: false, forceCloseConnections: "idle" });
+  const app = Fastify({ logController: requestLogging(), bodyLimit: 512 * 1024, logger: false, forceCloseConnections: "idle" });
+  instrumentHttp(app, "dsh-agent-web", { trustParent: false });
   // Node's HTTP idle reaper may miss speculative TCP connections with no request yet.
   // Drain established requests normally; close only sockets that never entered a handler.
   const preconnections = new Set<import("node:net").Socket>(); let draining = false;
@@ -39,9 +42,11 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
     ? reply.code(err.status).send({ error: { code: err.code } })
     : reply.code(503).send({ error: { code: "DEPENDENCY_UNAVAILABLE" } }));
   app.get("/health/ready", async () => { await config.sessions.ready(); return { status: "ok" }; });
-  app.get("/config", async () => ({ issuer: config.issuer, clientId: config.clientId, emailClientId: config.emailClientId, redirectUri: publicUrl.origin + "/callback", maxMessageCharacters: MODEL_OUTPUT_MAX_CHARS }));
+  app.get("/config", async () => ({ issuer: config.issuer, clientId: config.clientId, emailClientId: config.emailClientId, redirectUri: publicUrl.origin + "/callback", maxMessageCharacters: MODEL_OUTPUT_MAX_CHARS, projectsEnabled: true }));
   const assets = { "/": ["index.html", "text/html"],
     "/conversation.mjs": ["conversation.mjs", "text/javascript"],
+    "/projects.mjs": ["projects.mjs", "text/javascript"],
+    "/projects.css": ["projects.css", "text/css"],
     "/skills.mjs": ["skills.mjs", "text/javascript"],
     "/skills.css": ["skills.css", "text/css"],
     "/app.mjs": ["app.mjs", "text/javascript"], "/model.mjs": ["model.mjs", "text/javascript"], "/style.css": ["style.css", "text/css"] };

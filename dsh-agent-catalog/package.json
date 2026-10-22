@@ -12,6 +12,8 @@
   "dependencies": {
     "@aws-sdk/client-s3": "3.1136.0",
     "@dsh-agent/contracts": "0.1.0",
+    "@dsh-agent/database": "0.1.0",
+    "@dsh-agent/observability": "0.1.0",
     "fastify": "5.12.5",
     "jose": "6.2.12",
     "pg": "8.23.0",

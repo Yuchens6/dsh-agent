@@ -1,8 +1,6 @@
 import pg from "pg";
-export interface Sql {
-  query<T extends Record<string, unknown> = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<{ rows: T[] }>;
-}
-export interface Database extends Sql { transaction<T>(work: (tx: Sql) => Promise<T>): Promise<T> }
+import { databaseCache, type Database } from "@dsh-agent/database";
+export type { Sql, Database } from "@dsh-agent/database";
 export function postgres(connectionString: string) {
   const pool = new pg.Pool({ connectionString, max: 10, connectionTimeoutMillis: 3000, statement_timeout: 8000 });
   const db: Database = {
@@ -18,5 +16,6 @@ export function postgres(connectionString: string) {
       finally { client.release(); }
     },
   };
-  return { db, close: () => pool.end() };
+  const cached = databaseCache(db, "workspace", connectionString);
+  return { db: cached, close: async () => { cached.closeCache(); await pool.end(); } };
 }

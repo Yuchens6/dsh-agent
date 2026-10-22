@@ -1,5 +1,22 @@
 {
-  "name": "@dsh-agent/knowledge", "version": "0.1.0", "private": true, "type": "module",
-  "scripts": { "build": "tsc -p tsconfig.build.json", "start": "node dist/main.js", "migrate": "node dist/migrate.js", "import:corpus": "node dist/import.js", "publish:knowledge": "node dist/publish.js" },
-  "dependencies": { "@dsh-agent/contracts": "0.1.0", "fastify": "5.12.5", "jose": "6.2.12", "zod": "4.6.5", "pg": "8.23.0" }
+  "name": "@dsh-agent/knowledge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "migrate": "node dist/migrate.js",
+    "import:corpus": "node dist/import.js",
+    "publish:knowledge": "node dist/publish.js"
+  },
+  "dependencies": {
+    "@dsh-agent/contracts": "0.1.0",
+    "@dsh-agent/database": "0.1.0",
+    "@dsh-agent/observability": "0.1.0",
+    "fastify": "5.12.5",
+    "jose": "6.2.12",
+    "pg": "8.23.0",
+    "zod": "4.6.5"
+  }
 }

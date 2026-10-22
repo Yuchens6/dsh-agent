@@ -1,0 +1,17 @@
+{
+  "groups": [{
+    "name": "dsh-http",
+    "interval": "5s",
+    "rules": [
+      {"record":"dsh:http_qps:1m","expr":"sum by (service) (rate(dsh_http_requests_total[1m]))"},
+      {"record":"dsh:http_arrivals_qps:1m","expr":"sum by (service) (rate(dsh_http_arrivals_total[1m]))"},
+      {"record":"dsh:http_p99_seconds:1m","expr":"histogram_quantile(0.99, sum by (service, le) (rate(dsh_http_request_duration_seconds_bucket[1m])))"},
+      {"record":"dsh:http_route_p99_seconds:1m","expr":"histogram_quantile(0.99, sum by (service, method, route, le) (rate(dsh_http_request_duration_seconds_bucket[1m])))"},
+      {"record":"dsh:http_error_ratio:1m","expr":"sum by (service) (rate(dsh_http_requests_total{status=~\"5..\"}[1m])) / sum by (service) (rate(dsh_http_requests_total[1m]))"},
+      {"record":"dsh:operation_p99_seconds:1m","expr":"histogram_quantile(0.99, sum by (service, operation, le) (rate(dsh_operation_duration_seconds_bucket[1m])))"},
+      {"alert":"DshHttpLatencyHigh","expr":"dsh:http_p99_seconds:1m > 2 and on(service) dsh:http_qps:1m > 1","for":"5m","labels":{"severity":"warning"},"annotations":{"summary":"HTTP P99 latency is elevated"}},
+      {"alert":"DshHttpErrorsHigh","expr":"dsh:http_error_ratio:1m > 0.05 and on(service) dsh:http_qps:1m > 1","for":"2m","labels":{"severity":"warning"},"annotations":{"summary":"HTTP 5xx ratio is elevated"}},
+      {"alert":"DshTelemetryLost","expr":"increase(dsh_observability_log_dropped[5m]) > 0 or increase(dsh_observability_export_errors[5m]) > 0","for":"1m","labels":{"severity":"warning"},"annotations":{"summary":"Logs or traces may be incomplete"}}
+    ]
+  }]
+}

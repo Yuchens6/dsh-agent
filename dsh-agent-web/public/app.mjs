@@ -3,7 +3,7 @@ import { conversationDraft, submitFirstMessage } from "./conversation.mjs";
 import { mountSkillLibrary } from "./skills.mjs";
 
 const root = document.querySelector("#app");
-const state = { tab: "agents", actor: null, definitions: [], studio: { enabled: false, canPublish: false, items: [] },
+const state = { tab: "agents", actor: null, project: null, projectCreate: null, projectBusy: false, definitions: [], studio: { enabled: false, canPublish: false, items: [] },
   sessions: [], details: new Map(), draft: null, base: null, session: null, newConversation: null, messages: [], running: false, sending: false, runId: null, preview: "", progress: "", warnings: [], steps: [], dirty: false };
 let config, csrfToken, streamStop, pollTimer, authEpoch = 0;
 const authChannel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("dsh-auth");
@@ -42,7 +42,7 @@ const errors = { FORBIDDEN: "没有此操作的权限，请联系租户管理员
 function clearLogin() {
   authEpoch++; csrfToken = undefined; streamStop?.abort(); clearTimeout(pollTimer);
   Object.assign(state, { actor: null, definitions: [], studio: { enabled: false, canPublish: false, items: [] },
-    sessions: [], details: new Map(), draft: null, base: null, session: null, newConversation: null, messages: [], running: false, sending: false, retryMessage: null, unsent: "",
+    sessions: [], details: new Map(), draft: null, base: null, session: null, newConversation: null, project: null, projectCreate: null, projectBusy: false, messages: [], running: false, sending: false, retryMessage: null, unsent: "",
     runId: null, preview: "", progress: "", warnings: [], steps: [], dirty: false, pending: null });
   render();
 }
@@ -84,7 +84,7 @@ async function detail(item) {
   return state.details.get(key);
 }
 async function go(tab) {
-  if (state.sending || state.skillBusy) throw new Error("请求正在提交，请稍候。");
+  if (state.sending || state.skillBusy || state.projectBusy) throw new Error("请求正在提交，请稍候。");
   if (state.dirty && !await confirmAction("离开会丢弃未发布的修改，是否继续？")) return;
   state.draft = null; state.dirty = false; state.tab = tab; render();
 }
@@ -93,6 +93,8 @@ function shell() {
     $("div", { class: "section-label" }, "构建与运行"));
   for (const [key, icon, label] of [["agents", "◈", "智能体"], ["workflows", "⌘", "工作流"], ["skills", "✦", "技能库"], ["chat", "▤", "对话测试"]])
     sidebar.append(button($("span", {}, $("span", { class: "nav-icon" }, icon), label), () => go(key), "nav-item " + (state.tab === key ? "selected" : ""), state.sending));
+  if (config?.projectsEnabled) sidebar.append(button("▣ 个人项目", () => go("projects"), "nav-item " + (state.tab === "projects" ? "selected" : ""), state.projectBusy));
+  if (state.project) sidebar.append($("p", { class: "sidebar-note small" }, "当前项目：", state.project.name), button("查看项目文件", () => go("projects"), "recent"));
   sidebar.append($("div", { class: "section-label recent-label" }, "最近会话"));
   for (const session of state.sessions.slice(0, 7)) sidebar.append(button(session.title, () => openSession(session), "recent", state.running || state.sending));
   if (!state.sessions.length) sidebar.append($("p", { class: "muted small sidebar-note" }, "发送第一条消息后，会话会出现在这里。"));
@@ -111,9 +113,11 @@ function render() {
   const { sidebar, topbar } = shell(); const content = $("main", { class: "content" });
   root.replaceChildren(sidebar, $("div", { class: "main-shell" }, topbar, content));
   if (!state.actor) { landing(content); return; }
+  if (state.project && !["chat", "projects"].includes(state.tab)) content.append($("p", { class: "banner" }, `当前项目：${state.project.name} · 新对话将在该项目中开始`));
   if (state.draft) editor(content);
   else if (state.tab === "chat") chat(content);
   else if (state.tab === "skills") safely(() => skillLibrary(content));
+  else if (state.tab === "projects") safely(async () => { const { mountProjects } = await import("./projects.mjs"); await mountProjects(content, { state, api, $, button, heading, selectProject, openSession, go }); });
   else collection(content);
 }
 function heading(parent, eyebrow, title, description, action) {
@@ -288,20 +292,29 @@ async function skillLibrary(parent) {
     $("div", { class: "card-footer" }, $("span", { class: "small muted" }, document.name), button("查看所在智能体", () => editDefinition(document), "quiet"))));
   if (!skills.size) grid.append($("div", { class: "empty" }, "当前授权定义没有旧版内嵌技能。新技能请使用上方上传入口。"));
 }
+async function selectProject(project) {
+  if (state.running || state.sending || state.skillBusy || state.projectBusy) throw new Error("请先完成当前提交或运行，再切换项目。");
+  if (state.dirty && !await confirmAction("切换项目会丢弃未发布的智能体修改。继续？")) return;
+  if (state.newConversation?.attempt && !await confirmAction("上次首发结果尚未确认，建议先重试原消息。仍要切换项目？")) return;
+  streamStop?.abort(); clearTimeout(pollTimer);
+  Object.assign(state, { project, tab: "projects", draft: null, dirty: false, session: null, newConversation: null, messages: [], preview: "", progress: "", pending: null, runId: null, retryMessage: null, unsent: "" });
+  render();
+}
 async function launch(item) {
-  if (state.running || state.sending || state.skillBusy) throw new Error("请先等待当前提交或运行结束。");
+  if (state.running || state.sending || state.skillBusy || state.projectBusy) throw new Error("请先等待当前提交或运行结束。");
   if (state.dirty && !await confirmAction("离开会丢弃未发布修改。继续？")) return;
   if (state.newConversation?.attempt && !await confirmAction("上次发送可能已被接受。建议先重试原消息确认结果，或到最近会话核对。仍要另开对话？")) return;
   streamStop?.abort(); clearTimeout(pollTimer);
-  Object.assign(state, { draft: null, dirty: false, session: null, newConversation: conversationDraft(item), tab: "chat",
+  Object.assign(state, { draft: null, dirty: false, session: null, newConversation: conversationDraft(item, state.project?.id), tab: "chat",
     messages: [], preview: "", progress: "", warnings: [], steps: [], runId: null, pending: null, unsent: "", retryMessage: null });
   render();
 }
 async function openSession(session) {
-  if (state.running || state.sending || state.skillBusy) throw new Error("当前有正在提交或运行的会话，请先完成或取消。");
+  if (state.running || state.sending || state.skillBusy || state.projectBusy) throw new Error("当前有正在提交或运行的会话，请先完成或取消。");
   if (state.dirty && !await confirmAction("离开会丢弃未发布修改。继续？")) return;
   if (state.newConversation?.attempt && !await confirmAction("上次发送结果尚未确认，切换后可在最近会话核对。继续？")) return;
   streamStop?.abort(); clearTimeout(pollTimer);
+  state.project = session.projectId ? await api(`/projects/${session.projectId}`) : null;
   state.draft = null; state.dirty = false; state.session = session; state.newConversation = null; state.retryMessage = null; state.tab = "chat"; state.preview = ""; state.progress = ""; state.warnings = []; state.steps = []; state.runId = null; state.pending = null; state.unsent = "";
   await loadHistory(); render();
   const runs = await api(`/runs?sessionId=${session.id}&limit=100`);
@@ -316,6 +329,7 @@ async function loadHistory() {
   state.messages = messages;
 }
 function chat(parent) {
+  if (state.project) parent.append($("p", { class: "banner" }, `当前项目：${state.project.name} · 文件仅在本项目的对话间共享`));
   heading(parent, "PLAYGROUND", state.session?.title ?? state.newConversation?.name ?? "与智能体对话", state.session ? `固定定义：${state.session.agentDefinitionId} · v${state.session.agentDefinitionVersion}` : state.newConversation ?
     `新对话 · ${state.newConversation.definition.id} · v${state.newConversation.definition.version} · 发送第一条消息后才保存为会话` : "从智能体或工作流卡片点击“运行”，即可开始。",
     state.running && state.runId ? button("取消运行", async () => { await api(`/runs/${state.runId}/cancel`, "POST"); state.progress = "已请求取消，等待服务端终态"; updateChat(); }, "button danger") : null);

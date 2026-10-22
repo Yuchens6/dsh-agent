@@ -18,12 +18,15 @@ export async function serviceDatabase(...schemas: Array<"chat" | "workspace" | "
     if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/005_workflow.sql", import.meta.url), "utf8"));
     if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/006_dispatch.sql", import.meta.url), "utf8"));
     if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/007_progress.sql", import.meta.url), "utf8"));
+    if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/008_observability.sql", import.meta.url), "utf8"));
     if (schema === "quota") await pg.exec(await readFile(new URL("../dsh-agent-quota/migrations/002_usage.sql", import.meta.url), "utf8"));
     if (schema === "quota") await pg.exec(await readFile(new URL("../dsh-agent-quota/migrations/003_points.sql", import.meta.url), "utf8"));
     if (schema === "chat") await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/003_lifecycle.sql", import.meta.url), "utf8"));
     if (schema === "chat") await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/004_audit.sql", import.meta.url), "utf8"));
     if (schema === "chat") await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/005_admission.sql", import.meta.url), "utf8"));
+    if (schema === "chat") await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/006_projects.sql", import.meta.url), "utf8"));
     if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/002_audit.sql", import.meta.url), "utf8"));
+    if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/003_project_workspaces.sql", import.meta.url), "utf8"));
     if (schema === "audit") await pg.exec(await readFile(new URL("../dsh-agent-audit/migrations/002_producers.sql", import.meta.url), "utf8"));
   }
   const db: Database = {

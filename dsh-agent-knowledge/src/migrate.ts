@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { installCache } from "@dsh-agent/database";
 import { parseArgs } from "node:util";
 import { postgres } from "./database.js";
 const args = parseArgs({ options: { "reader-role": { type: "string", default: "knowledge_reader" } } });
@@ -14,6 +15,7 @@ try {
     const schema = await tx.query("SELECT 1 FROM pg_namespace WHERE nspname='knowledge'");
     if (!schema.rows.length) await tx.query("CREATE SCHEMA knowledge");
     await tx.query(migration);
+    await installCache(tx, "knowledge");
     await tx.query(`GRANT USAGE ON SCHEMA knowledge TO "${role}"`);
     await tx.query(`GRANT SELECT ON ALL TABLES IN SCHEMA knowledge TO "${role}"`);
     await tx.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA knowledge GRANT SELECT ON TABLES TO "${role}"`);

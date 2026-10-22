@@ -1,3 +1,4 @@
+import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -32,7 +33,8 @@ const client = runtimeClient({ runControlUrl: env.RUN_CONTROL_URL, workspaceUrl:
   workerId: env.WORKER_ID, secret: env.RUNTIME_RUN_CONTROL_SECRET });
 const modelCatalog = env.RUNTIME_ENABLED === "true" ? await discoverModelCatalog(env.DEEPSEEK_API_KEY!, base.href) : undefined;
 const stop = new AbortController();
-const app = Fastify({ logger: true });
+const app = Fastify({ logController: requestLogging(), logger: true });
+  instrumentHttp(app, "dsh-agent-runtime-dsh");
 const healthy = Array.from({length:env.RUNTIME_CONCURRENCY},()=>true);
 app.get("/health/live", async () => ({ status: "ok" }));
 app.get("/health/ready", async (_req, reply) => reply.code(healthy.every(Boolean) ? 200 : 503).send({ status: healthy.every(Boolean) ? "ok" : "unavailable", enabled: env.RUNTIME_ENABLED === "true", concurrency:env.RUNTIME_CONCURRENCY }));

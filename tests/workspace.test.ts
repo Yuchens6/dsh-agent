@@ -79,6 +79,17 @@ test("Workspace: 上传失败不发布元数据，回收可重试且释放预留
   assert.equal(store.objects.size, 0);
 });
 
+test("Workspace: 索引范围前缀保留 Unicode、通配字符与相邻目录隔离", async t => {
+  const {pg,db}=await serviceDatabase("workspace");t.after(()=>pg.close());
+  const repo=new WorkspaceRepository(db,new MemoryBlobs()), {id}=await repo.ensure(alice);
+  const paths=["文档/a.txt","文档/子目录/b.txt","文档0/c.txt","文档集/d.txt","a_b/one.txt","axb/two.txt"];
+  for(const path of paths)await repo.write(alice,id,{path,content:"x",expectedVersion:null});
+  assert.deepEqual((await repo.list(alice,id,{prefix:"文档",limit:10})).items.map(row=>row.path),paths.slice(0,2));
+  assert.deepEqual((await repo.list(alice,id,{prefix:"a_b",limit:10})).items.map(row=>row.path),["a_b/one.txt"]);
+  await assert.rejects(repo.list(alice,id,{prefix:"a%b",limit:10}),/Invalid/);
+  assert.equal((await repo.list(alice,id,{limit:10})).items.length,paths.length);
+});
+
 test("Workspace: 字节和文件数配额、并发修改只提交一个版本", async t => {
   const { pg, db } = await serviceDatabase("workspace"); t.after(() => pg.close());
   const store = new MemoryBlobs();

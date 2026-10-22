@@ -2,7 +2,7 @@
 // Stop this process to discard all publications and conversations.
 import Fastify from "fastify";
 import { createWebApp } from "../dsh-agent-web/dist/app.js";
-import { AgentDefinition, StudioPublish, StartConversation } from "../dsh-agent-contracts/dist/index.js";
+import { AgentDefinition, StudioPublish, StartConversation, CreateProject, UpdateProject } from "../dsh-agent-contracts/dist/index.js";
 import { randomUUID } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { readFile } from "node:fs/promises";
@@ -34,6 +34,25 @@ const workflow = { ...base, id: "review-flow", name: "文档审阅工作流", de
   workflow: { steps: [{ id: "draft", instructions: "分析", maxTurns: 2, tools: ["workspace.read"] }, { id: "review", instructions: "复核", maxTurns: 2, tools: [], whenPreviousContains: "需要复核" }, { id: "final", instructions: "总结", maxTurns: 1, tools: [] }] } };
 const definitions = [base, workflow], studio = [], sessions = [], histories = new Map(), runs = [];
 const starts = new Map();
+const projects = [], projectCreates = new Map(), projectFiles = new Map();
+mock.get("/api/v1/projects", async () => ({ items: projects, nextCursor: null }));
+mock.post("/api/v1/projects", async (req, reply) => {
+  const body = CreateProject.parse(req.body), key = req.headers["idempotency-key"];
+  if (projectCreates.has(key)) return reply.code(201).send(projectCreates.get(key));
+  const value = { id: randomUUID(), workspaceId: randomUUID(), ...body, revision: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  projects.push(value); projectCreates.set(key, value);
+  projectFiles.set(value.workspaceId, [{ path: "README.txt", content: "合成项目共享文件：仅用于页面验收，没有访问真实工作区。", version: randomUUID(), sizeBytes: 100, updatedAt: new Date().toISOString() }]);
+  return reply.code(201).send(value);
+});
+mock.get("/api/v1/projects/:id", async (req, reply) => projects.find(project => project.id === req.params.id) ?? reply.code(404).send({ error: { code: "NOT_FOUND" } }));
+mock.patch("/api/v1/projects/:id", async (req, reply) => {
+  const value = projects.find(project => project.id === req.params.id), body = UpdateProject.parse(req.body);
+  if (!value) return reply.code(404).send({ error: { code: "NOT_FOUND" } });
+  if (value.revision !== body.expectedRevision) return reply.code(409).send({ error: { code: "VERSION_CONFLICT" } });
+  Object.assign(value, body.name === undefined ? {} : { name: body.name }, body.description === undefined ? {} : { description: body.description }, { revision: value.revision + 1 }); return value;
+});
+mock.get("/api/v1/workspaces/:id/files", async req => ({ items: (projectFiles.get(req.params.id) ?? []).map(({ content, ...file }) => file), nextCursor: null }));
+mock.get("/api/v1/workspaces/:id/file", async (req, reply) => (projectFiles.get(req.params.id) ?? []).find(file => file.path === req.query.path) ?? reply.code(404).send({ error: { code: "NOT_FOUND" } }));
 mock.get("/realms/ui-fixture/protocol/openid-connect/auth", async (req, reply) => { const code = randomUUID(); codes.set(code, req.query.nonce); return reply.redirect("http://localhost:3080/callback?" + new URLSearchParams({ state: req.query.state, code })); });
 mock.get("/realms/ui-fixture/protocol/openid-connect/certs", async () => ({ keys: [jwk] }));
 mock.post("/realms/ui-fixture/protocol/openid-connect/token", async req => {
@@ -56,7 +75,7 @@ mock.post("/api/v1/studio/agents", async req => {
   if (previous) Object.assign(previous, metadata); else studio.push(metadata);
   return document;
 });
-mock.get("/api/v1/sessions", async () => ({ items: sessions, nextCursor: null }));
+mock.get("/api/v1/sessions", async req => ({ items: sessions.filter(session => !req.query.projectId || session.projectId === req.query.projectId), nextCursor: null }));
 mock.post("/api/v1/sessions", async req => {
   const session = { id: randomUUID(), title: req.body.title, agentDefinitionId: req.body.definition.id, agentDefinitionVersion: req.body.definition.version, workspaceId: randomUUID(), archived: false, revision: 1, createdAt: new Date().toISOString() };
   sessions.unshift(session); histories.set(session.id, []); return session;
@@ -79,7 +98,7 @@ mock.post("/api/v1/sessions/start", async (req, reply) => {
     return reply.code(202).send(old.result);
   }
   const session = { id: randomUUID(), title: data.title, agentDefinitionId: data.definition.id, agentDefinitionVersion: data.definition.version,
-    workspaceId: randomUUID(), archived: false, revision: 1, createdAt: new Date().toISOString() };
+    workspaceId: data.projectId ? projects.find(project => project.id === data.projectId).workspaceId : randomUUID(), ...(data.projectId ? { projectId: data.projectId } : {}), archived: false, revision: 1, createdAt: new Date().toISOString() };
   sessions.unshift(session); histories.set(session.id, []);
   const result = { session, message: sendFixture(session.id, data.content) };
   starts.set(key, { hash: JSON.stringify(data), result });
