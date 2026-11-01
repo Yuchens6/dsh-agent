@@ -1,6 +1,6 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadBucketCommand } from "@aws-sdk/client-s3";
 export interface BlobStore {
-  put(key: string, content: Uint8Array): Promise<void>;
+  put(key: string, content: Uint8Array, mediaType?: string): Promise<void>;
   get(key: string, expectedBytes: number): Promise<Uint8Array>;
   delete(key: string): Promise<void>;
   ready(): Promise<void>;
@@ -14,10 +14,10 @@ export function s3Store(config: {
   });
   const options = () => ({ abortSignal: AbortSignal.timeout(5000) });
   return {
-    async put(key, content) {
+    async put(key, content, mediaType = "text/plain; charset=utf-8") {
       await client.send(new PutObjectCommand({
         Bucket: config.bucket, Key: key, Body: content, ContentLength: content.byteLength,
-        ContentType: "text/plain; charset=utf-8", IfNoneMatch: "*",
+        ContentType: mediaType, IfNoneMatch: "*",
       }), options());
     },
     async get(key, expectedBytes) {

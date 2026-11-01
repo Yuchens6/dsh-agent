@@ -1,4 +1,4 @@
-export const toolNames = { "workspace.list": "列举文件", "workspace.read": "读取文件", "workspace.write": "写入文件", "knowledge.search": "知识检索", "skill": "加载技能", "skill.resource": "读取技能资料" };
+export const toolNames = { "workspace.list": "列举文件", "workspace.read": "读取文件", "workspace.write": "写入文件", "presentation.export": "生成 PPTX 草稿", "knowledge.search": "知识检索", "skill": "加载技能", "skill.resource": "读取技能资料" };
 export const phaseNames = { queued: "任务已接收，正在排队", preparing: "正在准备上下文", waiting_model: "模型思考中", tool: "正在使用工具", retrying_model: "模型重试中" };
 export const knowledgeWarnings = {
   KNOWLEDGE_SOURCES_FILTERED: "部分或全部知识库未授权或不可用，已从本次可用工具中过滤；对话可以继续。",

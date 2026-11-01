@@ -86,6 +86,20 @@ test("真实 DSH 核心：官方适配器、受限工具循环、历史和技能
   assert.doesNotMatch(wire, /Previous conversation records/);
 });
 
+test("PPTAgent：真实 DSH 注册导出工具并传递版本化参数，不给模型执行命令", async t => {
+  const args={slides:[{path:"slide.html",version:randomUUID()}],aspectRatio:"16:9",outputPath:"answer.pptx",expectedVersion:null,acceptUnreviewedDraft:true};
+  const model=await modelServer([{tool:"presentation_export",args},{text:"未经过视觉审核的草稿已保存。"}]);t.after(model.close);
+  const data=input();data.definition.tools=["presentation.export"];
+  let calls=0;
+  const output=await runEngine(data,deepseekProvider("test-key",model.url),async call=>{
+    assert.deepEqual(call,{tool:"presentation.export",arguments:args});calls++;
+    return {tool:"presentation.export",result:{file:{path:"answer.pptx",version:randomUUID(),sizeBytes:1000,updatedAt:new Date().toISOString(),mediaType:"application/vnd.openxmlformats-officedocument.presentationml.presentation"},quality:"unreviewed-draft",warning:"PRESENTATION_NOT_VISUALLY_REVIEWED"}};
+  },new AbortController().signal,5);
+  assert.equal(calls,1);assert.match(output,/未经过视觉审核/);
+  assert.deepEqual(model.requests[0]!.tools.map((item:any)=>item.function.name),["presentation_export"]);
+  assert.match(JSON.stringify(model.requests[1]),/PRESENTATION_NOT_VISUALLY_REVIEWED/);
+});
+
 test("DSH 原生压缩：超过旧历史限制，由词元压力触发摘要，摘要计量但不公开为回答", async t => {
   const summary = "INTERNAL_CHECKPOINT_ONLY: reviewed old conversation.";
   const model = await modelServer([{ tool: "workspace_list",args: {} },{ text: summary },{ text: "final after compaction" }]); t.after(model.close);
@@ -205,6 +219,29 @@ function fakeClient(data: ExecutionInput) {
     tool: async () => ({ tool: "workspace.list", result: { items: [], nextCursor: null } }) };
   return { client, claim, results };
 }
+
+test("PPTAgent 执行客户端：内部轮询每次换能力，不重建任务；取消立即停止等待",async t=>{
+  const data=input(),{claim}=fakeClient(data),jobId=randomUUID();let caps=0,starts=0,polls=0,complete=true;
+  const result={file:{path:"answer.pptx",version:randomUUID(),sizeBytes:1000,updatedAt:new Date().toISOString()},quality:"unreviewed-draft",warning:"PRESENTATION_NOT_VISUALLY_REVIEWED"};
+  const server=createServer(async(req,res)=>{
+    const parts:Buffer[]=[];for await(const part of req)parts.push(Buffer.from(part));const body=JSON.parse(Buffer.concat(parts).toString());
+    res.setHeader("content-type","application/json");
+    if(req.url?.endsWith("/workspace-capability")){assert.deepEqual(body,claim.lease);caps++;res.end(JSON.stringify({token:"cap-"+caps,expiresAt:Math.floor(Date.now()/1000)+30}));return;}
+    assert.equal(req.url,"/execution/v1/presentation");assert.equal(req.headers.authorization,"Bearer cap-"+caps);
+    if(body.action==="start"){starts++;res.end(JSON.stringify({state:"running",jobId}));}
+    else{polls++;assert.equal(body.jobId,jobId);res.end(JSON.stringify(complete?{state:"succeeded",jobId,result}:{state:"running",jobId}));}
+  });
+  server.listen(0,"127.0.0.1");await once(server,"listening");
+  t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));});
+  const url="http://127.0.0.1:"+(server.address() as {port:number}).port;
+  const client=runtimeClient({runControlUrl:url,workspaceUrl:url,workerId:"worker",secret:"test-pptagent-worker-at-least-32-bytes"});
+  const call={tool:"presentation.export" as const,arguments:{slides:[{path:"slide.html",version:randomUUID()}],aspectRatio:"16:9" as const,outputPath:"answer.pptx",expectedVersion:null,acceptUnreviewedDraft:true as const}};
+  assert.deepEqual(await client.tool(claim,call,new AbortController().signal),{tool:call.tool,result});
+  assert.equal(starts,1);assert.equal(polls,1);assert.equal(caps,2);
+  complete=false;const controller=new AbortController();const pending=client.tool(claim,call,controller.signal);
+  while(starts<2)await pause(5);controller.abort();await assert.rejects(pending);
+  assert.equal(starts,2);assert.equal(polls,1);
+});
 test("运行工作进程：续租丢失终止、定义超时、终态重传不重跑模型", async () => {
   const data = input(), lost = fakeClient(data);
   let aborted = false;

@@ -1,6 +1,8 @@
 import { toolNames, phaseNames, knowledgeWarnings, latestDefinitions, newDraft, validateDraft, parseFrames } from "./model.mjs";
 import { conversationDraft, submitFirstMessage } from "./conversation.mjs";
 import { mountSkillLibrary } from "./skills.mjs";
+import { mountFileChanges } from "./file-changes.mjs";
+let fileChanges;
 
 const root = document.querySelector("#app");
 const state = { tab: "agents", actor: null, project: null, projectCreate: null, projectBusy: false, definitions: [], studio: { enabled: false, canPublish: false, items: [] },
@@ -343,6 +345,8 @@ function chat(parent) {
   composer.append(input, $("div", { class: "composer-footer" }, $("span", { class: "small muted" }, "技能和工作流由 DSH 执行 · 工具权限由平台校验"), submit));
   composer.addEventListener("submit", event => { event.preventDefault(); safely(() => send(input.value)); });
   parent.append($("div", { class: "chat-layout" }, $("div", {}, transcript, composer), $("aside", { class: "panel run-panel" }, $("h3", {}, "执行状态"), $("div", { id: "run-status", role: "status" }), $("div", { id: "run-warnings", role: "status" }), $("div", { id: "workflow-steps" }))));
+  fileChanges = state.session ? mountFileChanges(parent, { $, button, api, sessionId: state.session.id,
+    workspaceId: state.session.workspaceId, currentRunId: state.runId }) : null;
   updateChat();
 }
 function updateChat() {
@@ -401,6 +405,7 @@ function watch() {
         if (["succeeded", "failed", "canceled"].includes(run.state)) { await finish(run); return; }
         state.steps = (await api(`/runs/${run.id}/workflow`)).steps;
         if (newlyIdentified) render(); else updateChat();
+        void fileChanges?.refresh(run.id);
       }
     } catch { if (isCurrent()) { state.progress = "连接暂不可用，正在恢复；任务可能仍在执行"; updateChat(); } }
     if (isCurrent()) pollTimer = setTimeout(poll, 3000);

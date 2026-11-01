@@ -8,5 +8,5 @@ try {
   const repository = new WorkspaceRepository(db, storage);
   let count = 0;
   while (count < 1000 && await repository.collectOne()) count++;
-  console.log(JSON.stringify({ collectedObjects: count }));
+  console.log(JSON.stringify({ collectedBatches: count }));
 } finally { storage.close(); await close(); }

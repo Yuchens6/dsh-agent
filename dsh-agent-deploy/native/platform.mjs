@@ -73,6 +73,11 @@ export async function serviceEnvironment(name) {
   if (["api","stream"].includes(name)) Object.assign(env,{IAM_ISSUER:issuer,IAM_JWKS_URL:issuer+"/protocol/openid-connect/certs",IAM_AUDIENCE:"agent-platform"});
   if (["stream","chat","run-control"].includes(name)) env.NATS_URL = "nats://127.0.0.1:4222";
   if (name === "workspace") for(const key of ["S3_ENDPOINT","S3_REGION","S3_BUCKET","S3_ACCESS_KEY","S3_SECRET_KEY"]) env[key] = native[key];
+  // Optional WSL renderer: opt-in only; never pass model, database or S3 credentials to it.
+  if (name === "workspace" && (native.PRESENTATION_URL || native.WORKSPACE_PRESENTATION_SECRET)) {
+    assert.ok(native.PRESENTATION_URL && native.WORKSPACE_PRESENTATION_SECRET,"Presentation URL and secret must both be configured");
+    env.PRESENTATION_URL=native.PRESENTATION_URL;env.WORKSPACE_PRESENTATION_SECRET=native.WORKSPACE_PRESENTATION_SECRET;
+  }
   if (name === "chat") Object.assign(env,{DB_POOL_MAX:"4",DB_MAX_WAITING:"16",CHAT_PUBLISH_WORKERS:"1"});
   if (name === "run-control") Object.assign(env,{RUN_MAX_ACTIVE:"4",RUN_USER_ACTIVE:"1",RUN_TENANT_ACTIVE:"4",RUN_DELIVERY_WORKERS:"1",DB_POOL_MAX:"4",DB_MAX_WAITING:"16",RUN_TIMEOUT_SECONDS:"3600"});
   if (name === "quota") Object.assign(env,{POINTS_BILLING_ENABLED:"false",QUOTA_ENFORCE_DAILY_TOKEN_LIMITS:"false"});

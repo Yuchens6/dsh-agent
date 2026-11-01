@@ -3,14 +3,17 @@ import Fastify from "fastify";
 import { registerMetrics, type MetricsOptions } from "./metrics.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { ResourceId, FileQuery, DeleteFileQuery, FileListQuery, WriteTextFile, WorkspaceToolCall, type WorkspaceAuthorization } from "@dsh-agent/contracts";
+import { ResourceId, FileQuery, DeleteFileQuery, FileListQuery, WriteTextFile, WorkspaceToolCall, ArtifactDownloadQuery, PresentationOperation, PresentationProgress, PresentationScope, type WorkspaceAuthorization } from "@dsh-agent/contracts";
+import type { PresentationClient } from "./presentation.js";
+import { FileChangeQuery } from "@dsh-agent/contracts";
 import { WorkspaceError } from "./errors.js";
 import type { WorkspaceRepository } from "./repository.js";
 import type { Caller } from "./auth.js";
 export function createWorkspaceApp(options: {
   metrics?: MetricsOptions;
   repository: WorkspaceRepository; authenticate: (header?: string) => Promise<Caller>;
-  authorizeExecution?: (header: string | undefined, tool: WorkspaceToolCall["tool"]) => Promise<WorkspaceAuthorization>;
+  authorizeExecution?: (header: string | undefined, tool: WorkspaceAuthorization["tool"]) => Promise<WorkspaceAuthorization>;
+  presentation?: PresentationClient;
   ready: () => Promise<void>; logger?: boolean;
 }) {
   const app = Fastify({ logController: requestLogging(), bodyLimit: 512 * 1024, genReqId: () => randomUUID(),
@@ -49,10 +52,19 @@ export function createWorkspaceApp(options: {
       return options.repository.ensure(caller.actor, ResourceId.parse((req.params as { projectId: string }).projectId));
     });
     routes.get("/workspaces/:workspaceId", async req => options.repository.get(apiActor(req), id(req.params)));
+    routes.get("/workspaces/:workspaceId/changes",async req=>options.repository.changes(apiActor(req),id(req.params),FileChangeQuery.parse(req.query)));
+    routes.get("/workspaces/:workspaceId/changes/:changeId",async req=>{
+      z.object({}).strict().parse(req.query);
+      return options.repository.diff(apiActor(req),id(req.params),ResourceId.parse((req.params as {changeId:string}).changeId));
+    });
     routes.get("/workspaces/:workspaceId/files", async req =>
       options.repository.list(apiActor(req), id(req.params), FileListQuery.parse(req.query)));
     routes.get("/workspaces/:workspaceId/file", async req =>
       options.repository.read(apiActor(req), id(req.params), FileQuery.parse(req.query).path));
+    routes.get("/workspaces/:workspaceId/download", async req => {
+      const query = ArtifactDownloadQuery.parse(req.query);
+      return options.repository.download(apiActor(req),id(req.params),query.path,query.version);
+    });
     routes.put("/workspaces/:workspaceId/file", async req => {
       z.object({}).strict().parse(req.query);
       return options.repository.write(apiActor(req), id(req.params), WriteTextFile.parse(req.body));
@@ -62,6 +74,48 @@ export function createWorkspaceApp(options: {
       return options.repository.delete(apiActor(req), id(req.params), query.path, query.expectedVersion);
     });
   }, { prefix: "/internal/v1" });
+  app.post("/execution/v1/presentation", async req => {
+    if (!options.authorizeExecution) throw new WorkspaceError(401,"UNAUTHENTICATED");
+    z.object({}).strict().parse(req.query);
+    const operation = PresentationOperation.parse(req.body);
+    const authorized = await options.authorizeExecution(req.headers.authorization,"presentation.export");
+    const scope = PresentationScope.parse({workspaceId:authorized.workspaceId,runId:authorized.runId,attempt:authorized.attempt,leaseId:authorized.leaseId});
+    const runScope = JSON.stringify(scope);
+    const guard = async () => {
+      const current = await options.authorizeExecution!(req.headers.authorization,"presentation.export");
+      if (current.actor.uid!==authorized.actor.uid || current.actor.tenantId!==authorized.actor.tenantId ||
+        current.workerId!==authorized.workerId || current.workspaceId!==scope.workspaceId || current.runId!==scope.runId ||
+        current.attempt!==scope.attempt || current.leaseId!==scope.leaseId || current.tool!=="presentation.export") throw new WorkspaceError(403,"FORBIDDEN");
+    };
+    const success = (jobId:string,file:unknown) => PresentationProgress.parse({state:"succeeded",jobId,
+      result:{file,quality:"unreviewed-draft",warning:"PRESENTATION_NOT_VISUALLY_REVIEWED"}});
+    if (operation.action === "poll") {
+      const receipt = await options.repository.exportReceipt(authorized.actor,scope.workspaceId,operation.jobId,runScope);
+      if (receipt) { await guard(); return success(operation.jobId,receipt); }
+    }
+    if (!options.presentation) throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");
+    let status;
+    if (operation.action === "start") {
+      const html:string[]=[];
+      for (const slide of operation.input.slides) {
+        if (!slide.path.endsWith(".html")) throw new WorkspaceError(400,"INVALID_REQUEST");
+        const file = await options.repository.read(authorized.actor,scope.workspaceId,slide.path,guard);
+        if (file.version!==slide.version) throw new WorkspaceError(409,"VERSION_CONFLICT");
+        html.push(file.content);
+      }
+      await guard();
+      status = await options.presentation.start({scope,input:operation.input,html});
+    } else {
+      status = await options.presentation.poll({scope,jobId:operation.jobId});
+      if (status.jobId!==operation.jobId) throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");
+    }
+    await guard();
+    if (status.state==="failed") throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");
+    if (status.state!=="ready") return PresentationProgress.parse(status);
+    const file = await options.repository.writePresentation(authorized.actor,scope.workspaceId,status.input.outputPath,
+      status.input.expectedVersion,Buffer.from(status.dataBase64,"base64"),status.jobId,runScope,guard,authorized);
+    return success(status.jobId,file);
+  });
   app.post("/execution/v1/tools", async req => {
     if (!options.authorizeExecution) throw new WorkspaceError(401, "UNAUTHENTICATED");
     z.object({}).strict().parse(req.query);
@@ -78,7 +132,7 @@ export function createWorkspaceApp(options: {
     switch (call.tool) {
       case "workspace.list": return { tool: call.tool, result: await options.repository.list(scope.actor, scope.workspaceId, call.arguments, guard) };
       case "workspace.read": return { tool: call.tool, result: await options.repository.read(scope.actor, scope.workspaceId, call.arguments.path, guard) };
-      case "workspace.write": return { tool: call.tool, result: await options.repository.write(scope.actor, scope.workspaceId, call.arguments, guard) };
+      case "workspace.write": return { tool: call.tool, result: await options.repository.write(scope.actor, scope.workspaceId, call.arguments, guard,scope) };
     }
   });
   return app;

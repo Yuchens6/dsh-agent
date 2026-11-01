@@ -235,7 +235,7 @@ export class RunRepository {
       if (row.state !== "running" || row.lease_valid !== true) throw new RunError(409, "LEASE_LOST");
       if (!row.execution_input) throw new RunError(409, "INVALID_STATE");
       const input = ExecutionInput.parse(row.execution_input);
-      if (!input.definition.tools.some(tool => tool.startsWith("workspace."))) throw new RunError(403, "FORBIDDEN");
+      if (!input.definition.tools.some(tool => tool.startsWith("workspace.") || tool === "presentation.export")) throw new RunError(403, "FORBIDDEN");
       const expiresAt = Math.floor(Math.min(new Date(row.lease_expires_at as string).getTime(), new Date(row.deadline_at as string).getTime()) / 1000);
       return sign({ runId: id, workerId, ...lease }, expiresAt);
     });

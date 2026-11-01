@@ -108,7 +108,7 @@ test("项目运行：能力只绑定该运行的项目工作区，同用户其�
   const claim = (await runs.claim("project-worker"))!;
   await runs.input("project-worker", run.id, claim.lease, async () => ({ runId: run.id, capturedAt: new Date().toISOString(), definition: AgentDefinition.parse(definition), context: await f.chat.executionContext(alice, first.session.id, first.message.id) }));
   const reference = { runId: run.id, workerId: "project-worker", ...claim.lease };
-  const authorize = async (_header: string | undefined, tool: "workspace.list" | "workspace.read" | "workspace.write") => {
+  const authorize = async (_header: string | undefined, tool: "workspace.list" | "workspace.read" | "workspace.write" | "presentation.export") => {
     try { return await runs.authorizeWorkspace({ ...reference, tool }); }
     catch { throw new WorkspaceError(409, "LEASE_LOST"); }
   };

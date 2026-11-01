@@ -1,13 +1,16 @@
 import { v7 as uuid } from "uuid";
-import { WorkspacePath, WriteTextFile, type Principal, type Workspace, type FileMetadata } from "@dsh-agent/contracts";
+import { WorkspacePath, WriteTextFile, FileMetadata as FileMetadataSchema, PPTX_MEDIA_TYPE, ARTIFACT_MAX_BYTES, type Principal, type Workspace, type FileMetadata } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 import type { BlobStore } from "./storage.js";
 import { WorkspaceError } from "./errors.js";
 import { enqueueAudit, publishAuditBatch } from "./audit.js";
 import type { WorkspaceAuditRecord } from "@dsh-agent/contracts";
+import { changeView, diffView, recordChange, TEXT_MEDIA_TYPE, type ChangeOrigin } from "./changes.js";
+const CHANGE_COLUMNS = "id,workspace_id,path,source,run_id,attempt,kind,created_at,before_version,after_version,before_bytes,after_bytes,before_media_type,after_media_type,diff_status";
 const iso = (v: unknown) => new Date(v as string).toISOString();
 const metadata = (r: Record<string, unknown>): FileMetadata => ({
   path: String(r.path), version: String(r.blob_id), sizeBytes: Number(r.size_bytes), updatedAt: iso(r.updated_at),
+  ...(r.media_type === PPTX_MEDIA_TYPE ? {mediaType:PPTX_MEDIA_TYPE} : {}),
 });
 const view = (r: Record<string, unknown>): Workspace => ({
   id: String(r.id), directoryName: String(r.project_id ?? r.owner_uid), usedBytes: Number(r.used_bytes),
@@ -21,7 +24,7 @@ function path(input: string) {
 }
 export class WorkspaceRepository {
   constructor(private db: Database, private blobs: BlobStore,
-    private limits = { fileBytes: 65_536, workspaceBytes: 16 * 1024 * 1024, files: 1024, stagingBytes: 1024 * 1024 }) {}
+    private limits = { fileBytes: 65_536, workspaceBytes: 16 * 1024 * 1024, files: 1024, stagingBytes: 16 * 1024 * 1024 }) {}
   private async own(tx: Sql, actor: Principal, id: string, lock = false) {
     const result = await tx.query("SELECT * FROM workspace.workspaces WHERE id=$1 AND tenant_id=$2 AND owner_uid=$3" +
       (lock ? " FOR UPDATE" : ""), [id, actor.tenantId, actor.uid]);
@@ -38,6 +41,34 @@ export class WorkspaceRepository {
     });
   }
   async get(actor: Principal, id: string) { return view(await this.own(this.db, actor, id)); }
+  async changes(actor:Principal,id:string,query:{runId?:string;after?:string;limit:number}) {
+    await this.own(this.db,actor,id);
+    const rows=(await this.db.query("SELECT "+CHANGE_COLUMNS+
+      " FROM workspace.file_changes WHERE workspace_id=$1 AND ($2::uuid IS NULL OR run_id=$2) AND ($3::uuid IS NULL OR id<$3) ORDER BY id DESC LIMIT $4",
+      [id,query.runId??null,query.after??null,query.limit+1])).rows;
+    return {items:rows.slice(0,query.limit).map(changeView),nextCursor:rows.length>query.limit?String(rows[query.limit-1]!.id):null};
+  }
+  async diff(actor:Principal,id:string,changeId:string) {
+    await this.own(this.db,actor,id);
+    // JSON strings preserve leading BOM even with drivers that strip it from raw text fields (e.g. PGlite).
+    const row=(await this.db.query("SELECT "+CHANGE_COLUMNS+",to_json(before_text) AS before_text,to_json(after_text) AS after_text FROM workspace.file_changes WHERE workspace_id=$1 AND id=$2",[id,changeId])).rows[0];
+    if(!row)throw new WorkspaceError(404,"NOT_FOUND");
+    return diffView(row);
+  }
+  private async changeBefore(tx:Sql,workspaceId:string,row:Record<string,unknown>|undefined) {
+    if(!row)return null;
+    const result={version:String(row.blob_id),bytes:Number(row.size_bytes),mediaType:String(row.media_type??TEXT_MEDIA_TYPE),content:null as string|null};
+    if(result.mediaType===TEXT_MEDIA_TYPE){
+      const blob=(await tx.query("SELECT object_key FROM workspace.blobs WHERE workspace_id=$1 AND id=$2",[workspaceId,result.version])).rows[0];
+      try {
+        if(!blob || result.bytes>65_536)throw new Error("Invalid snapshot size");
+        const bytes=await this.blobs.get(String(blob.object_key),result.bytes);
+        if(bytes.length!==result.bytes)throw new Error("Incomplete snapshot");
+        result.content=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
+      }catch{throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");}
+    }
+    return result;
+  }
   async list(actor: Principal, id: string, query: { prefix?: string; after?: string; limit: number }, authorize?: () => Promise<void>) {
     await this.own(this.db, actor, id);
     const prefix = query.prefix ? path(query.prefix) + "/" : "";
@@ -60,6 +91,7 @@ export class WorkspaceRepository {
         "ON b.id=f.blob_id WHERE f.workspace_id=$1 AND f.path=$2", [id, filename]);
       const row = result.rows[0];
       if (!row) throw new WorkspaceError(404, "NOT_FOUND");
+      if (row.media_type && row.media_type !== "text/plain; charset=utf-8") throw new WorkspaceError(400,"INVALID_REQUEST");
       await authorize?.();
       let bytes: Uint8Array;
       try { bytes = await this.blobs.get(String(row.object_key), Number(row.size_bytes)); }
@@ -85,17 +117,50 @@ export class WorkspaceRepository {
       Number(workspace.file_count) + (old ? 0 : 1) > this.limits.files) throw new WorkspaceError(429, "QUOTA_EXCEEDED");
     return old;
   }
-  async write(actor: Principal, id: string, input: unknown, authorize?: () => Promise<void>) {
+  async write(actor: Principal, id: string, input: unknown, authorize?: () => Promise<void>, origin?:ChangeOrigin) {
     const data = WriteTextFile.parse(input);
     const filename = path(data.path);
     if (!data.content.isWellFormed() || data.content.includes("\0")) throw new WorkspaceError(400, "INVALID_REQUEST");
     const bytes = Buffer.from(data.content, "utf8");
     if (bytes.length > this.limits.fileBytes) throw new WorkspaceError(400, "INVALID_REQUEST");
+    return this.writeBytes(actor,id,filename,data.expectedVersion,bytes,"text/plain; charset=utf-8",authorize,undefined,origin);
+  }
+  async exportReceipt(actor: Principal, id: string, jobId: string, runScope: string) {
+    await this.own(this.db,actor,id);
+    const row=(await this.db.query("SELECT metadata,run_scope FROM workspace.presentation_exports WHERE workspace_id=$1 AND job_id=$2",[id,jobId])).rows[0];
+    if (row && row.run_scope !== runScope) throw new WorkspaceError(404,"NOT_FOUND");
+    return row ? FileMetadataSchema.parse(row.metadata) : undefined;
+  }
+  async writePresentation(actor: Principal,id:string, filename:string, expectedVersion:string|null,bytes:Buffer,jobId:string,runScope:string,authorize:()=>Promise<void>,origin?:ChangeOrigin) {
+    if (!filename.endsWith(".pptx") || bytes.length < 4 || bytes.length>ARTIFACT_MAX_BYTES || bytes.readUInt32LE(0)!==0x04034b50) throw new WorkspaceError(400,"INVALID_REQUEST");
+    return this.writeBytes(actor,id,path(filename),expectedVersion,bytes,PPTX_MEDIA_TYPE,authorize,{jobId,runScope},origin);
+  }
+  async download(actor:Principal,id:string,filename:string,version:string) {
+    return this.db.transaction(async tx=>{
+      await this.own(tx,actor,id,true);
+      const row=(await tx.query("SELECT f.*,b.object_key FROM workspace.files f JOIN workspace.blobs b ON b.id=f.blob_id WHERE f.workspace_id=$1 AND f.path=$2",[id,path(filename)])).rows[0];
+      if (!row || row.blob_id!==version) throw new WorkspaceError(404,"NOT_FOUND");
+      if (row.media_type!==PPTX_MEDIA_TYPE || Number(row.size_bytes)>ARTIFACT_MAX_BYTES) throw new WorkspaceError(400,"INVALID_REQUEST");
+      const bytes=await this.blobs.get(String(row.object_key),Number(row.size_bytes));
+      if (bytes.length!==Number(row.size_bytes)) throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");
+      return {...metadata(row),mediaType:PPTX_MEDIA_TYPE,dataBase64:Buffer.from(bytes).toString("base64")};
+    });
+  }
+  private async writeBytes(actor:Principal,id:string,filename:string,expectedVersion:string|null,bytes:Buffer,mediaType:string,authorize?:()=>Promise<void>,receipt?:{jobId:string;runScope:string},origin?:ChangeOrigin) {
+    if(receipt){const existing=await this.exportReceipt(actor,id,receipt.jobId,receipt.runScope);if(existing){await authorize?.();return existing;}}
     const version = uuid(), objectKey = id + "/" + version;
     // 持久化上传票据并预留额度。即使进程在对象上传后崩溃，垃圾回收仍可找到对象。
-    await this.db.transaction(async tx => {
+    const existingReceipt = await this.db.transaction(async tx => {
       const workspace = await this.own(tx, actor, id, true);
-      await this.checkWrite(tx, workspace, filename, data.expectedVersion, bytes.length);
+      if (receipt) {
+        const prior = (await tx.query("SELECT metadata,run_scope FROM workspace.presentation_exports WHERE workspace_id=$1 AND job_id=$2", [id,receipt.jobId])).rows[0];
+        if (prior) {
+          await authorize?.();
+          if (prior.run_scope !== receipt.runScope) throw new WorkspaceError(404,"NOT_FOUND");
+          return FileMetadataSchema.parse(prior.metadata);
+        }
+      }
+      await this.checkWrite(tx, workspace, filename, expectedVersion, bytes.length);
       const pending = await tx.query("SELECT count(*)::integer AS count FROM workspace.blobs WHERE workspace_id=$1 AND state='staged'", [id]);
       if (Number(pending.rows[0]!.count) >= 16) throw new WorkspaceError(429, "QUOTA_EXCEEDED");
       if (Number(workspace.reserved_bytes) + Math.max(1, bytes.length) > this.limits.stagingBytes) {
@@ -106,26 +171,34 @@ export class WorkspaceRepository {
         [version, id, objectKey, bytes.length]);
       await tx.query("UPDATE workspace.workspaces SET reserved_bytes=reserved_bytes+$2 WHERE id=$1", [id, Math.max(1, bytes.length)]);
     });
-    try { await this.blobs.put(objectKey, bytes); }
+    if (existingReceipt) return existingReceipt;
+    try { await this.blobs.put(objectKey, bytes, mediaType); }
     catch { throw new WorkspaceError(503, "DEPENDENCY_UNAVAILABLE"); }
     return this.db.transaction(async tx => {
       const workspace = await this.own(tx, actor, id, true);
+      if(receipt){
+        const prior=(await tx.query("SELECT metadata,run_scope FROM workspace.presentation_exports WHERE workspace_id=$1 AND job_id=$2",[id,receipt.jobId])).rows[0];
+        if(prior){await authorize?.();if(prior.run_scope!==receipt.runScope)throw new WorkspaceError(404,"NOT_FOUND");return FileMetadataSchema.parse(prior.metadata);}
+      }
       const staged = await tx.query("SELECT id FROM workspace.blobs WHERE id=$1 AND state='staged' " +
         "AND created_at > now()-interval '1 hour' FOR UPDATE", [version]);
       if (!staged.rows.length) throw new WorkspaceError(409, "VERSION_CONFLICT");
-      const old = await this.checkWrite(tx, workspace, filename, data.expectedVersion, bytes.length);
+      const old = await this.checkWrite(tx, workspace, filename, expectedVersion, bytes.length);
+      const before = await this.changeBefore(tx,id,old);
       // 在不可变对象上传后、可见文件版本提交前再次授权；失败保留 staged 票据供回收。
       // 授权与本地提交不构成跨服务原子事务；即使随后发生取消，已获最终授权的在途提交仍可能完成。
       await authorize?.();
       await tx.query("UPDATE workspace.blobs SET state='live' WHERE id=$1", [version]);
       if (old) await tx.query("UPDATE workspace.blobs SET state='retired',retired_at=now() WHERE id=$1", [old.blob_id]);
-      const result = await tx.query("INSERT INTO workspace.files(workspace_id,path,blob_id,size_bytes) VALUES($1,$2,$3,$4) " +
-        "ON CONFLICT(workspace_id,path) DO UPDATE SET blob_id=$3,size_bytes=$4,updated_at=now() RETURNING *",
-        [id, filename, version, bytes.length]);
+      const result = await tx.query("INSERT INTO workspace.files(workspace_id,path,blob_id,size_bytes,media_type) VALUES($1,$2,$3,$4,$5) " +
+        "ON CONFLICT(workspace_id,path) DO UPDATE SET blob_id=$3,size_bytes=$4,media_type=$5,updated_at=now() RETURNING *",
+        [id, filename, version, bytes.length,mediaType]);
       await tx.query("UPDATE workspace.workspaces SET used_bytes=used_bytes+$2,file_count=file_count+$3," +
         "reserved_bytes=reserved_bytes-$4 WHERE id=$1",
         [id, bytes.length - Number(old?.size_bytes ?? 0), old ? 0 : 1, Math.max(1, bytes.length)]);
       await this.audit(tx, actor, id, "file.written", { version, sizeBytes: bytes.length, ...(old ? { previousVersion: String(old.blob_id) } : {}) });
+      await recordChange(tx,id,filename,before,{version,bytes:bytes.length,mediaType,content:mediaType===TEXT_MEDIA_TYPE?bytes.toString("utf8"):null},origin);
+      if(receipt)await tx.query("INSERT INTO workspace.presentation_exports(workspace_id,job_id,run_scope,metadata) VALUES($1,$2,$3,$4)",[id,receipt.jobId,receipt.runScope,JSON.stringify(metadata(result.rows[0]!))]);
       return metadata(result.rows[0]!);
     });
   }
@@ -137,15 +210,22 @@ export class WorkspaceRepository {
       const row = result.rows[0];
       if (!row) throw new WorkspaceError(404, "NOT_FOUND");
       if (String(row.blob_id) !== expectedVersion) throw new WorkspaceError(409, "VERSION_CONFLICT");
+      const before=await this.changeBefore(tx,id,row);
       await tx.query("DELETE FROM workspace.files WHERE workspace_id=$1 AND path=$2", [id, filename]);
       await tx.query("UPDATE workspace.blobs SET state='retired',retired_at=now() WHERE id=$1", [row.blob_id]);
       await tx.query("UPDATE workspace.workspaces SET used_bytes=used_bytes-$2,file_count=file_count-1 WHERE id=$1", [id, row.size_bytes]);
       await this.audit(tx, actor, id, "file.deleted", { version: String(row.blob_id), sizeBytes: Number(row.size_bytes) });
+      await recordChange(tx,id,filename,before,null);
     });
     return { deleted: true as const };
   }
   async collectOne() {
     return this.db.transaction(async tx => {
+      const expired=(await tx.query("SELECT w.id FROM workspace.workspaces w WHERE EXISTS (SELECT 1 FROM workspace.file_changes c WHERE c.workspace_id=w.id AND c.diff_status='text' AND c.created_at<clock_timestamp()-interval '30 days') FOR UPDATE OF w SKIP LOCKED LIMIT 1")).rows[0];
+      if(expired){
+        await tx.query("UPDATE workspace.file_changes SET before_text=NULL,after_text=NULL,snapshot_bytes=0,diff_status='expired' WHERE workspace_id=$1 AND diff_status='text' AND created_at<clock_timestamp()-interval '30 days'",[expired.id]);
+        return true;
+      }
       // 所有路径采用 workspace → blob 的锁顺序；避免与提交和读取死锁。
       const chosen = await tx.query("SELECT w.id FROM workspace.workspaces w WHERE EXISTS " +
         "(SELECT 1 FROM workspace.blobs b WHERE b.workspace_id=w.id AND " +

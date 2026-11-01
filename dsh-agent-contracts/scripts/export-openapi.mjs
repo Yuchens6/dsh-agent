@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { z } from "zod";
 import * as c from "../dist/index.js";
 const names = ["Principal", "CreateProject", "UpdateProject", "Project", "ProjectPage", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SendMessage", "Message",
-  "MessagePage", "Subscription", "ErrorEnvelope", "PublicEvent", "Workspace", "FileMetadata", "PointsBalance", "PointsLedgerPage",
+  "MessagePage", "Subscription", "ErrorEnvelope", "PublicEvent", "Workspace", "FileMetadata", "FileChangePage", "FileDiff", "PointsBalance", "PointsLedgerPage",
   "TextFile", "WriteTextFile", "FilePage", "DeleteFileResult", "AgentDefinition", "DefinitionPage", "StudioPublish", "StudioState", "Run", "RunPage", "UpdateSession", "QuotaUsage", "AuditPage", "ModelUsageSummary", "WorkflowProgress", "SkillUpload", "SkillUpdate", "SkillRevision", "SkillSummary", "SkillDetail", "SkillPage"];
 const schemas = Object.fromEntries(names.map(name => {
   const schema = z.toJSONSchema(c[name], { target: "draft-2020-12" });
@@ -60,6 +60,10 @@ const document = {
       description: "为当前身份分配或取得唯一工作区。不接受用户/租户标识；没有请求正文。",
     }) },
     "/api/v1/workspaces/{workspaceId}": { parameters: [workspaceId], get: operation("Workspace") },
+    "/api/v1/workspaces/{workspaceId}/changes": { parameters: [workspaceId], get: operation("FileChangePage", 200, { parameters: [...page,
+      {in:"query",name:"runId",schema:{type:"string",format:"uuid"}}], description:"本人工作区已提交的文件变更，倒序游标分页，可按运行筛选；不含正文。" }) },
+    "/api/v1/workspaces/{workspaceId}/changes/{changeId}": { parameters: [workspaceId,
+      {in:"path",name:"changeId",required:true,schema:{type:"string",format:"uuid"}}], get: operation("FileDiff",200,{description:"文本逐行差异，最多2000行；二进制只返回元数据。文本快照保留30天，每工作区合计16MiB，先到者触发回收。"}) },
     "/api/v1/workspaces/{workspaceId}/files": {
       parameters: [workspaceId], get: operation("FilePage", 200, { parameters: [
         { in: "query", name: "limit", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 } },
@@ -67,6 +71,9 @@ const document = {
         { in: "query", name: "after", schema: { type: "string" }, description: "上页返回的文件路径游标。" },
       ] }),
     },
+    "/api/v1/workspaces/{workspaceId}/download": { get: {parameters:[workspaceId,filePath,{in:"query",name:"version",required:true,schema:{type:"string",format:"uuid"}}],
+      description:"下载本人工作区指定当前版本的 PPTX 草稿；Cookie（会话凭证）由 Web 代理转换身份。过期版本返回404，不生成公共对象链接。",
+      responses:{200:{description:"PPTX 二进制附件，未通过视觉审核",headers:{"Content-Disposition":{schema:{type:"string"}}},content:{"application/vnd.openxmlformats-officedocument.presentationml.presentation":{schema:{type:"string",format:"binary"}}}},...errors}} },
     "/api/v1/workspaces/{workspaceId}/file": {
       parameters: [workspaceId],
       get: operation("TextFile", 200, { parameters: [filePath] }),
@@ -118,7 +125,7 @@ const document = {
 await writeFile(new URL("../openapi.json", import.meta.url), JSON.stringify(document, null, 2) + "\n");
 
 // 内部执行协议独立成文档，不能据此在公网网关创建路由。
-const internalNames = ["RunLease", "ClaimResult", "FinishRun", "ExecutionContext", "ExecutionInput", "AssistantResult", "AssistantMessage",
+const internalNames = ["RunLease", "ClaimResult", "FinishRun", "ExecutionContext", "ExecutionInput", "AssistantResult", "AssistantMessage", "PresentationOperation", "PresentationProgress", "PresentationJobInput", "PresentationJobPoll", "PresentationJobStatus",
   "WorkspaceCapability", "WorkspaceAuthorizationRequest", "WorkspaceAuthorization", "WorkspaceToolCall", "WorkspaceToolResult", "WorkerUsageReport", "WorkerProgress", "UsageRecorded",
   "KnowledgeAuthorizationRequest", "KnowledgeAuthorization", "KnowledgeToolCall", "KnowledgeToolResult", "WorkspaceRunReference", "KnowledgeSources", "KnowledgeSourceAuthorization"];
 const internalSchemas = { ...schemas, ...Object.fromEntries(internalNames.map(name => {
@@ -144,6 +151,9 @@ const internal = {
     "/authorization/v1/workspace": { post: operation("WorkspaceAuthorization", 200, { security: [{ workspaceServiceAuth: [] }], requestBody: body("WorkspaceAuthorizationRequest") }) },
     "/execution/v1/tools": { post: operation("WorkspaceToolResult", 200, { security: [{ workspaceCapability: [] }], requestBody: body("WorkspaceToolCall"),
       description: "列目录、读取和条件写入；用户/租户/工作区由运行控制解析。每次在线授权，写入提交前再次授权。不是跨服务原子撤销，最终授权后的在途提交仍可能完成。" }) },
+    "/execution/v1/presentation": { post: operation("PresentationProgress",200,{security:[{workspaceCapability:[]}],requestBody:body("PresentationOperation"),description:"工作区服务异步 PPTX 草稿导出。start/poll 均在线鉴权，轮询须更新能力；绑定运行、尝试与租约。文件发布有版本控制及幂等收据，无视觉审核保证。"}) },
+    "/internal/v1/jobs": { post: operation("PresentationJobStatus",202,{security:[{presentationServiceAuth:[]}],requestBody:body("PresentationJobInput"),description:"仅演示文稿服务：由工作区服务创建临时转换任务；不向公网代理。"}) },
+    "/internal/v1/jobs/poll": { post: operation("PresentationJobStatus",200,{security:[{presentationServiceAuth:[]}],requestBody:body("PresentationJobPoll"),description:"仅演示文稿服务：相同运行租约查询状态/续期；ready 包含受限二进制数据，只发送到工作区服务。"}) },
     "/worker/v1/runs/{runId}/result": { parameters: [workerId], post: operation("Run", 200, { requestBody: body("FinishRun") }) },
     "/worker/v1/runs/{runId}/heartbeat": { parameters: [workerId], post: { requestBody: body("RunLease"), responses: {
       200: { description: "续期后的到期时间", content: { "application/json": { schema: { type: "object", required: ["leaseExpiresAt"], properties: { leaseExpiresAt: { type: "string", format: "date-time" } } } } } }, ...errors,
@@ -161,6 +171,7 @@ const internal = {
     workerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "执行服务签发，受众为运行控制；主体为执行节点。" },
     runControlAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "运行控制签发，受众为会话服务；携带经授权的用户主体。" },
     workspaceServiceAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "工作区服务签发，独立授权查询凭据，执行器不可持有。" },
+    presentationServiceAuth: {type:"http",scheme:"bearer",bearerFormat:"JWT",description:"仅工作区服务持有的演示文稿服务专用签名密钥；30秒有效期。"},
     workspaceCapability: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "运行控制签发的三十秒运行能力令牌，不能调用文件管理接口。" },
     knowledgeServiceAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "知识服务查询在线运行授权的专用凭据。" },
   } },

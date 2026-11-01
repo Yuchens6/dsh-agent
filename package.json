@@ -19,7 +19,8 @@
     "dsh-agent-quota",
     "dsh-agent-audit",
     "dsh-agent-knowledge",
-    "dsh-agent-web"
+    "dsh-agent-web",
+    "dsh-agent-presentation"
   ],
   "scripts": {
     "build": "npm run build --workspaces",

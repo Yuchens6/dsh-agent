@@ -1,4 +1,6 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
+import { setTimeout as delay } from "node:timers/promises";
+import { PresentationProgress, AgentToolResult } from "@dsh-agent/contracts";
 import { SignJWT } from "jose";
 import { ModelCallReport, WorkerProgress, EXECUTION_INPUT_MAX_BYTES, MODEL_OUTPUT_MAX_JSON_BYTES, KnowledgeSources, type RunProgress } from "@dsh-agent/contracts";
 import { UsageRecorded } from "@dsh-agent/contracts";
@@ -53,6 +55,19 @@ export function runtimeClient(config: { runControlUrl: string; workspaceUrl: str
     usage: (claim: ClaimedRun, report: ModelCallReport, signal?: AbortSignal) => control(path(claim) + "/usage", { lease: claim.lease, report: ModelCallReport.parse(report) }, z.object({ recorded: z.literal(true) }).strict(), signal),
     release: (claim: ClaimedRun) => control(path(claim) + "/release", claim.lease, z.object({ released: z.literal(true) }).strict()),
     async tool(claim: ClaimedRun, call: AgentToolCall, signal: AbortSignal) {
+      if (call.tool === "presentation.export") {
+        const deadline = AbortSignal.any([signal,AbortSignal.timeout(190_000)]);
+        let operation:unknown = {action:"start",input:call.arguments};
+        for (;;) {
+          deadline.throwIfAborted();
+          const cap = await control(path(claim)+"/workspace-capability",claim.lease,WorkspaceCapability,deadline);
+          const result = await request(new URL("/execution/v1/presentation",workspaceUrl),cap.token,operation,PresentationProgress,deadline,15_000);
+          if (typeof operation === "object" && operation && "jobId" in operation && operation.jobId !== result.jobId) throw new RuntimeError("INVALID_TOOL_RESPONSE");
+          if (result.state === "succeeded") return AgentToolResult.parse({tool:call.tool,result:result.result});
+          operation={action:"poll",jobId:result.jobId};
+          await delay(2000,undefined,{signal:deadline});
+        }
+      }
       if (call.tool === "knowledge.search") {
         if (!knowledgeUrl) throw new RuntimeError("DEPENDENCY_UNAVAILABLE");
         const cap = await control(path(claim) + "/knowledge-capability", claim.lease, WorkspaceCapability, signal);

@@ -1,7 +1,7 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import type { z } from "zod";
-import { ErrorEnvelope, MODEL_OUTPUT_MAX_JSON_BYTES, type Principal, type ErrorCode } from "@dsh-agent/contracts";
+import { ErrorEnvelope, MODEL_OUTPUT_MAX_JSON_BYTES, BinaryFile, ARTIFACT_JSON_MAX_BYTES, type Principal, type ErrorCode } from "@dsh-agent/contracts";
 
 export class ApiError extends Error {
   constructor(public status: number, public code: ErrorCode, public retryAfter = 1) { super(code); }
@@ -38,7 +38,7 @@ export function serviceClient(baseUrl: string, secret: string,
         const chunks: Uint8Array[] = []; let size = 0;
         try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength;
           // 一页会话历史最多一百条、每条三万二千字符，需容纳最坏的 UTF-8 编码。
-          if (size > (response.ok ? MODEL_OUTPUT_MAX_JSON_BYTES * 2 : 16 * 1024)) throw new Error("Response too large"); chunks.push(part.value);
+          if (size > (response.ok ? Object.is(schema,BinaryFile) ? ARTIFACT_JSON_MAX_BYTES : MODEL_OUTPUT_MAX_JSON_BYTES * 2 : 16 * 1024)) throw new Error("Response too large"); chunks.push(part.value);
         } } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
         return JSON.parse(Buffer.concat(chunks).toString("utf8"));
       };

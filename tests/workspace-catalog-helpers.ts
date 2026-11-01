@@ -27,6 +27,8 @@ export async function serviceDatabase(...schemas: Array<"chat" | "workspace" | "
     if (schema === "chat") await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/006_projects.sql", import.meta.url), "utf8"));
     if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/002_audit.sql", import.meta.url), "utf8"));
     if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/003_project_workspaces.sql", import.meta.url), "utf8"));
+    if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/004_artifacts.sql", import.meta.url), "utf8"));
+    if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/005_file_changes.sql", import.meta.url), "utf8"));
     if (schema === "audit") await pg.exec(await readFile(new URL("../dsh-agent-audit/migrations/002_producers.sql", import.meta.url), "utf8"));
   }
   const db: Database = {

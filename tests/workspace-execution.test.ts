@@ -77,6 +77,10 @@ test("运行工具：按运行绑定工作区，名单限制、版本冲突和�
   assert.equal(write.statusCode, 200, write.body); WorkspaceToolResult.parse(write.json());
   assert.equal(write.headers["cache-control"], "no-store");
   const version = write.json().result.version;
+  const changes = await f.workspace.changes(alice,a.owned.id,{limit:20,runId:a.run.id});
+  assert.equal(changes.items.length,1); assert.equal(changes.items[0]!.source,"agent");
+  assert.equal(changes.items[0]!.attempt,a.claimed.lease.attempt); assert.equal(changes.items[0]!.afterVersion,version);
+  assert.equal((await f.call(cap.token, { tool: "workspace.write", arguments: { path: "spoof.txt", content: "x", expectedVersion: null, runId: randomUUID() } })).statusCode,400);
   assert.equal((await f.call(cap.token, { tool: "workspace.write", arguments: { path: "notes/a.txt", content: "other", expectedVersion: null } })).statusCode, 409);
   const read = await f.call(cap.token, { tool: "workspace.read", arguments: { path: "notes/a.txt" } });
   assert.equal(read.json().result.content, "safe"); WorkspaceToolResult.parse(read.json());
@@ -97,6 +101,18 @@ test("运行工具：按运行绑定工作区，名单限制、版本冲突和�
   assert.equal((await noTools.issue()).statusCode, 403);
   const noSnapshot = await f.claim(alice, definition.tools, false);
   assert.equal((await noSnapshot.issue()).statusCode, 409);
+});
+
+test("PPTAgent 在线能力：只有导出权限也可获取能力，其他定义及取消后均拒绝",async t=>{
+  const f=await fixture(t),allowed=await f.claim(alice,["presentation.export"]);
+  const response=await allowed.issue();assert.equal(response.statusCode,200,response.body);
+  const token=WorkspaceCapability.parse(response.json()).token;
+  const scope=await f.authorize("Bearer "+token,"presentation.export");assert.equal(scope.workspaceId,allowed.owned.id);
+  await assert.rejects(f.authorize("Bearer "+token,"workspace.write"),/FORBIDDEN/);
+  const denied=await f.claim(alice,["workspace.read"]),cap=WorkspaceCapability.parse((await denied.issue()).json());
+  await assert.rejects(f.authorize("Bearer "+cap.token,"presentation.export"),/FORBIDDEN/);
+  await f.runs.cancel(alice,allowed.run.id);
+  await assert.rejects(f.authorize("Bearer "+token,"presentation.export"),/LEASE_LOST/);
 });
 
 test("运行工具认证：密钥/受众/入口分离，伪造租约与过期令牌拒绝", async t => {

@@ -4,13 +4,14 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CreateSession, StartConversation, StartedConversation, IdempotencyKey, SendMessage, ResourceId, Session, SessionPage,
   Message, MessagePage, PageQuery, Subscription, Workspace, FileMetadata, TextFile, WriteTextFile,
-  FileQuery, DeleteFileQuery, DeleteFileResult, FileListQuery, FilePage, DefinitionPage, AgentDefinition, IdentityId,
+  FileQuery, DeleteFileQuery, DeleteFileResult, FileListQuery, FilePage, DefinitionPage, AgentDefinition, IdentityId, BinaryFile, ArtifactDownloadQuery,
   Run, RunPage, RunListQuery, type Principal } from "@dsh-agent/contracts";
 import { ApiError, type ChatClient, type CallContext } from "./chat-client.js";
 import { Admission } from "./admission.js";
 import { QuotaUsage, AuditPage, UpdateSession, ModelUsageQuery, ModelUsageSummary, WorkflowProgress, PointsBalance, PointsLedgerPage, StudioState, StudioPublish } from "@dsh-agent/contracts";
 import { SkillUpload, SkillUpdate, SkillRevision, SkillPage, SkillDetail, SkillSummary, MODEL_OUTPUT_MAX_JSON_BYTES } from "@dsh-agent/contracts";
 import { CreateProject, UpdateProject, Project, ProjectPage, SessionListQuery } from "@dsh-agent/contracts";
+import { FileChangeQuery,FileChangePage,FileDiff } from "@dsh-agent/contracts";
 
 export function createApiApp(options: {
   authenticate: (header?: string) => Promise<Principal>; chat: ChatClient; logger?: boolean;
@@ -133,10 +134,24 @@ export function createApiApp(options: {
       return workspace(ctx(req), "POST", "/workspaces/ensure", Workspace);
     });
     routes.get("/workspaces/:workspaceId", async req => workspace(ctx(req), "GET", workspacePath(req.params), Workspace));
+    routes.get("/workspaces/:workspaceId/changes",async req=>workspace(ctx(req),"GET",workspacePath(req.params)+"/changes"+queryString(FileChangeQuery.parse(req.query)),FileChangePage));
+    routes.get("/workspaces/:workspaceId/changes/:changeId",async req=>{
+      z.object({}).strict().parse(req.query);
+      return workspace(ctx(req),"GET",workspacePath(req.params)+"/changes/"+ResourceId.parse((req.params as {changeId:string}).changeId),FileDiff);
+    });
     routes.get("/workspaces/:workspaceId/files", async req =>
       workspace(ctx(req), "GET", workspacePath(req.params) + "/files" + queryString(FileListQuery.parse(req.query)), FilePage));
     routes.get("/workspaces/:workspaceId/file", async req =>
       workspace(ctx(req), "GET", workspacePath(req.params) + "/file" + queryString(FileQuery.parse(req.query)), TextFile));
+    routes.get("/workspaces/:workspaceId/download", async (req,reply) => {
+      const query = ArtifactDownloadQuery.parse(req.query);
+      const file = await workspace(ctx(req),"GET",workspacePath(req.params)+"/download"+queryString(query),BinaryFile);
+      const bytes=Buffer.from(file.dataBase64,"base64");
+      if(file.path!==query.path || file.version!==query.version || bytes.length!==file.sizeBytes) throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
+      const filename=encodeURIComponent(file.path.split("/").at(-1)!).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16));
+      return reply.type(file.mediaType).header("x-content-type-options","nosniff")
+        .header("content-disposition",`attachment; filename="presentation.pptx"; filename*=UTF-8''${filename}`).send(bytes);
+    });
     routes.put("/workspaces/:workspaceId/file", async req => {
       z.object({}).strict().parse(req.query);
       return workspace(ctx(req), "PUT", workspacePath(req.params) + "/file", FileMetadata, WriteTextFile.parse(req.body));

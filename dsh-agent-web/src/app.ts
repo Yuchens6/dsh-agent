@@ -46,6 +46,8 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
   const assets = { "/": ["index.html", "text/html"],
     "/conversation.mjs": ["conversation.mjs", "text/javascript"],
     "/projects.mjs": ["projects.mjs", "text/javascript"],
+    "/file-changes.mjs": ["file-changes.mjs", "text/javascript"],
+    "/file-changes.css": ["file-changes.css", "text/css"],
     "/projects.css": ["projects.css", "text/css"],
     "/skills.mjs": ["skills.mjs", "text/javascript"],
     "/skills.css": ["skills.css", "text/css"],
@@ -69,7 +71,7 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
         ...(req.body === undefined ? {} : { body: typeof req.body === "string" ? req.body : JSON.stringify(req.body) }),
       });
       reply.code(upstream.status);
-      for (const name of ["content-type", "retry-after", "x-request-id"]) {
+      for (const name of ["content-type", "content-disposition", "retry-after", "x-request-id"]) {
         const value = upstream.headers.get(name); if (value) reply.header(name, value);
       }
       if (events) reply.header("x-accel-buffering", "no");

@@ -1,0 +1,32 @@
+[Unit]
+Description=DSH PPTAgent draft conversion service
+After=network.target
+
+[Service]
+Type=simple
+User=dsh-presentation
+Group=dsh-presentation
+WorkingDirectory=/srv/dsh-agent
+EnvironmentFile=/etc/dsh-presentation.env
+ExecStart=/usr/bin/node /srv/dsh-agent/dsh-agent-presentation/dist/main.js
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=20
+MemoryMax=2G
+MemorySwapMax=0
+CPUQuota=200%
+TasksMax=256
+LimitNOFILE=1024
+LimitFSIZE=16777216
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dsh-presentation/jobs
+# bubblewrap needs user/mount/network/PID namespaces. Do NOT set RestrictNamespaces=true.
+# Network is disabled inside each renderer, not for the authenticated HTTP service.
+
+[Install]
+WantedBy=multi-user.target

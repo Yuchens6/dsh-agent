@@ -1,6 +1,6 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { jwtVerify, SignJWT } from "jose";
-import { WorkspaceRunReference, WorkspaceAuthorization, type WorkspaceToolCall } from "@dsh-agent/contracts";
+import { WorkspaceRunReference, WorkspaceAuthorization } from "@dsh-agent/contracts";
 import { WorkspaceError } from "./errors.js";
 
 export function executionAuthorizer(config: { capabilitySecret: string; serviceSecret: string; runControlUrl: string }) {
@@ -20,7 +20,7 @@ export function executionAuthorizer(config: { capabilitySecret: string; serviceS
       return WorkspaceRunReference.parse(payload.reference);
     } catch { throw new WorkspaceError(401, "UNAUTHENTICATED"); }
   }
-  return async (header: string | undefined, tool: WorkspaceToolCall["tool"]): Promise<WorkspaceAuthorization> => {
+  return async (header: string | undefined, tool: WorkspaceAuthorization["tool"]): Promise<WorkspaceAuthorization> => {
     const reference = await verify(header);
     const token = await new SignJWT({ scope: "workspace:authorize" }).setProtectedHeader({ alg: "HS256", typ: "JWT" })
       .setIssuer("dsh-agent-workspace").setAudience("dsh-agent-run-control-authorization")
