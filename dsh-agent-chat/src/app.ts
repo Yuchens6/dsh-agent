@@ -1,6 +1,8 @@
 import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { StartConversation } from "@dsh-agent/contracts";
+import { AttachmentUpload,UPLOAD_JSON_MAX_BYTES } from "@dsh-agent/contracts";
+import type { NativeAttachments } from "./attachments.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CreateSession, SendMessage, PageQuery, ResourceId, IdempotencyKey, AssistantResult, type Principal } from "@dsh-agent/contracts";
@@ -14,6 +16,7 @@ import { CreateProject, UpdateProject, SessionListQuery } from "@dsh-agent/contr
 
 export function createChatApp(options: {
   repository: ChatRepository;
+  attachments?:NativeAttachments;
   authenticate: (header?: string) => Promise<Principal>;
   authenticateExecution?: (header?: string) => Promise<Principal>;
   signCapability: (actor: Principal, sessionId: string) => Promise<unknown>;
@@ -46,6 +49,18 @@ export function createChatApp(options: {
     const actors = new WeakMap<object, Principal>();
     routes.addHook("onRequest", async req => { actors.set(req, await options.authenticate(req.headers.authorization)); });
     const actor = (req: object) => actors.get(req)!;
+    routes.get("/attachments/config",async()=>options.attachments?.config()??{enabled:false,maxFileBytes:4*1024*1024,maxPerMessage:4,mediaTypes:["image/png","image/jpeg","image/webp","image/gif"]});
+    routes.post("/attachments",{bodyLimit:UPLOAD_JSON_MAX_BYTES},async(req,reply)=>{
+      z.object({}).strict().parse(req.query);if(!options.attachments)throw new ChatError(503,"DEPENDENCY_UNAVAILABLE");
+      return reply.code(201).send(await options.attachments.upload(actor(req),AttachmentUpload.parse(req.body),IdempotencyKey.parse(req.headers["idempotency-key"])));
+    });
+    routes.get("/attachments/:attachmentId",async req=>{
+      z.object({}).strict().parse(req.query);if(!options.attachments)throw new ChatError(503,"DEPENDENCY_UNAVAILABLE");
+      return options.attachments.download(actor(req),ResourceId.parse((req.params as {attachmentId:string}).attachmentId));
+    });
+    routes.get("/sessions/:sessionId/attachments",async req=>{
+      const query=PageQuery.parse(req.query);return options.repository.attachments(actor(req),ResourceId.parse((req.params as {sessionId:string}).sessionId),query.limit,query.after);
+    });
     routes.get("/projects", async req => {
       const page = PageQuery.parse(req.query); return options.repository.projects.list(actor(req), page.limit, page.after);
     });
@@ -82,7 +97,7 @@ export function createChatApp(options: {
       const id = ResourceId.parse((req.params as { sessionId: string }).sessionId);
       const body = SendMessage.parse(req.body);
       const key = IdempotencyKey.parse(req.headers["idempotency-key"]);
-      return reply.code(202).send(await options.repository.send(actor(req), id, body.content, key, req.id));
+      return reply.code(202).send(await options.repository.send(actor(req), id, body.content, key, req.id,body.attachmentIds));
     });
     routes.get("/sessions/:sessionId/history", async req => {
       const id = ResourceId.parse((req.params as { sessionId: string }).sessionId);
@@ -105,6 +120,10 @@ export function createChatApp(options: {
     routes.get("/sessions/:sessionId/messages/:messageId/context", async req => {
       const params = z.object({ sessionId: ResourceId, messageId: ResourceId }).strict().parse(req.params);
       return options.repository.executionContext(actors.get(req)!, params.sessionId, params.messageId);
+    });
+    routes.get("/sessions/:sessionId/messages/:messageId/context/native",async req=>{
+      const params=z.object({sessionId:ResourceId,messageId:ResourceId}).strict().parse(req.params);
+      return options.repository.executionContext(actors.get(req)!,params.sessionId,params.messageId,"native");
     });
     routes.post("/sessions/:sessionId/assistant-results", { bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES }, async req => {
       const params = z.object({ sessionId: ResourceId }).strict().parse(req.params);

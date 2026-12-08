@@ -1,0 +1,3924 @@
+{
+  "format": "ppt-layout-analyzer/v1",
+  "taxonomy": [
+    "其他类型",
+    "图文页",
+    "多图展示页",
+    "多栏内容页",
+    "对比分析页",
+    "封面页",
+    "总结页",
+    "数据图表页",
+    "时间轴页",
+    "核心观点页",
+    "案例展示页",
+    "流程图页",
+    "目录页",
+    "章节页",
+    "纯文字页",
+    "结束页",
+    "逻辑关系页",
+    "问答页"
+  ],
+  "layout_count": 245,
+  "layouts": [
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0004",
+      "name": "中央圆形主图与双侧圆注",
+      "primary_type": "图文页",
+      "tags": [
+        "中央圆形主图",
+        "双侧圆注"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 90,
+      "composition": "中央圆形人物图压在双侧说明组内缘，形成三圆横向构图。",
+      "spec": "03_版式规范库/图文页/LAY-53aa704d758c3f60934b-p0004.json",
+      "prompt": "03_版式规范库/图文页/LAY-53aa704d758c3f60934b-p0004.prompt.md",
+      "reference_image": "02_页面参考图/图文页/53aa704d758c3f60934b-p0004.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0003",
+      "name": "右通高窄图与左错位长文",
+      "primary_type": "图文页",
+      "tags": [
+        "右通高图",
+        "错位文本",
+        "纵向分割"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 145,
+      "composition": "标题与导语（在左区上方左齐），错位正文（右移起点，分成两段），通高图片（沿右侧全高裁切）。",
+      "spec": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0003.json",
+      "prompt": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0003.prompt.md",
+      "reference_image": "02_页面参考图/图文页/04e2874dc3e3de9799a0-p0003.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0009",
+      "name": "左侧三条要点与右矩形照片",
+      "primary_type": "图文页",
+      "tags": [
+        "左侧三条要点与右矩形照片"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 140,
+      "composition": "左侧三条要点与右矩形照片。页面主要槽位为左三组图标标题短文，右单图。",
+      "spec": "03_版式规范库/图文页/LAY-37a97842b2c95a370505-p0009.json",
+      "prompt": "03_版式规范库/图文页/LAY-37a97842b2c95a370505-p0009.prompt.md",
+      "reference_image": "02_页面参考图/图文页/37a97842b2c95a370505-p0009.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0007",
+      "name": "左侧主张板与右三要点及底图",
+      "primary_type": "图文页",
+      "tags": [
+        "左主右分",
+        "三项要点",
+        "底图"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 145,
+      "composition": "左侧主张板（上端放标题导语，下端补充概要），右侧三要点（编号和短文形成竖列），右下配图（贴底右放一张横图）。",
+      "spec": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0007.json",
+      "prompt": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0007.prompt.md",
+      "reference_image": "02_页面参考图/图文页/04e2874dc3e3de9799a0-p0007.png"
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0014",
+      "name": "左侧宽圆角说明与右矩形配图",
+      "primary_type": "图文页",
+      "tags": [
+        "左文右图",
+        "独立容器",
+        "主副对照"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 120,
+      "composition": "圆角说明（左宽区居中放标题和短段），右矩形图（铺一张与说明区等量级的图）。",
+      "spec": "03_版式规范库/图文页/LAY-aaca566281fcabcdedaf-p0014.json",
+      "prompt": "03_版式规范库/图文页/LAY-aaca566281fcabcdedaf-p0014.prompt.md",
+      "reference_image": "02_页面参考图/图文页/aaca566281fcabcdedaf-p0014.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0016",
+      "name": "左侧导读与三图标条目配右图",
+      "primary_type": "图文页",
+      "tags": [
+        "左文右图",
+        "图标列表",
+        "通高长图"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 150,
+      "composition": "左题与导语（题名和一短段），三图标条目（每行图标、短标题及补注），右侧主图（铺一张长幅图）。",
+      "spec": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0016.json",
+      "prompt": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0016.prompt.md",
+      "reference_image": "02_页面参考图/图文页/04e2874dc3e3de9799a0-p0016.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0016",
+      "name": "左侧方图与右侧双分组说明",
+      "primary_type": "图文页",
+      "tags": [
+        "左图右文",
+        "双小标题",
+        "分组要点"
+      ],
+      "density": "高",
+      "image_count": 1,
+      "suggested_max_chars": 145,
+      "composition": "左侧中部放单张方图，右列上下叠放两组标题条和项目符号正文。",
+      "spec": "03_版式规范库/图文页/LAY-dd6ba708765449126df5-p0016.json",
+      "prompt": "03_版式规范库/图文页/LAY-dd6ba708765449126df5-p0016.prompt.md",
+      "reference_image": "02_页面参考图/图文页/dd6ba708765449126df5-p0016.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0017",
+      "name": "左侧设备屏幕与右栏分级叙述",
+      "primary_type": "图文页",
+      "tags": [
+        "左设备样机",
+        "右侧文字",
+        "三处副注"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 125,
+      "composition": "设备主图（留出画面外壳和屏幕主体），介绍组（主标题和短导语），三段副注（按顺序放三个独立短段）。",
+      "spec": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0017.json",
+      "prompt": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0017.prompt.md",
+      "reference_image": "02_页面参考图/图文页/04e2874dc3e3de9799a0-p0017.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0014",
+      "name": "左侧说明与右侧叠注主图",
+      "primary_type": "图文页",
+      "tags": [
+        "左侧说明与右侧叠注主图"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 140,
+      "composition": "左侧说明与右侧叠注主图。页面主要槽位为左图标标题短文，右横图与叠加注释框。",
+      "spec": "03_版式规范库/图文页/LAY-9240195ea213f1e669de-p0014.json",
+      "prompt": "03_版式规范库/图文页/LAY-9240195ea213f1e669de-p0014.prompt.md",
+      "reference_image": "02_页面参考图/图文页/9240195ea213f1e669de-p0014.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0012",
+      "name": "左单图与右侧说明列表",
+      "primary_type": "图文页",
+      "tags": [
+        "左图右文",
+        "独立图栏",
+        "项目符号"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 130,
+      "composition": "左侧通过一个集中裁切的主图建立情境，右侧独立的项目符号列给出正文。",
+      "spec": "03_版式规范库/图文页/LAY-dd6ba708765449126df5-p0012.json",
+      "prompt": "03_版式规范库/图文页/LAY-dd6ba708765449126df5-p0012.prompt.md",
+      "reference_image": "02_页面参考图/图文页/dd6ba708765449126df5-p0012.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0013",
+      "name": "左双图错位叠压与右三条要点",
+      "primary_type": "图文页",
+      "tags": [
+        "双图叠压",
+        "主辅图",
+        "右侧三项"
+      ],
+      "density": "中",
+      "image_count": 2,
+      "suggested_max_chars": 130,
+      "composition": "双图叠组（大图靠右上，小图靠左下，局部相交），右题与导语（先短题名再释义），三要点（每组一小标和短说明）。",
+      "spec": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0013.json",
+      "prompt": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0013.prompt.md",
+      "reference_image": "02_页面参考图/图文页/04e2874dc3e3de9799a0-p0013.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0017",
+      "name": "左四条图标清单与右圆形主图",
+      "primary_type": "图文页",
+      "tags": [
+        "左四条图标清单",
+        "右圆形主图"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 154,
+      "composition": "左侧四条清单纵排，右圆形主图辅以外弧。",
+      "spec": "03_版式规范库/图文页/LAY-53aa704d758c3f60934b-p0017.json",
+      "prompt": "03_版式规范库/图文页/LAY-53aa704d758c3f60934b-p0017.prompt.md",
+      "reference_image": "02_页面参考图/图文页/53aa704d758c3f60934b-p0017.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0015",
+      "name": "左圆形照片与右两张编号说明框",
+      "primary_type": "图文页",
+      "tags": [
+        "左圆形照片与右两张编号说明框"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 140,
+      "composition": "左圆形照片与右两张编号说明框。页面主要槽位为一张圆图、两个数字标记、两张标题短文卡。",
+      "spec": "03_版式规范库/图文页/LAY-37a97842b2c95a370505-p0015.json",
+      "prompt": "03_版式规范库/图文页/LAY-37a97842b2c95a370505-p0015.prompt.md",
+      "reference_image": "02_页面参考图/图文页/37a97842b2c95a370505-p0015.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0004",
+      "name": "左满高主图与右侧三条图标卡",
+      "primary_type": "图文页",
+      "tags": [
+        "通高竖图",
+        "叠缘图标",
+        "三条说明"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 120,
+      "composition": "一张竖图沿左侧满高铺开，右边三层横卡在同一列等距展开，卡左端叠一枚图标。",
+      "spec": "03_版式规范库/图文页/LAY-6b653f327da2c96192d6-p0004.json",
+      "prompt": "03_版式规范库/图文页/LAY-6b653f327da2c96192d6-p0004.prompt.md",
+      "reference_image": "02_页面参考图/图文页/6b653f327da2c96192d6-p0004.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0008",
+      "name": "左窄文栏与右侧斜裁满高图",
+      "primary_type": "图文页",
+      "tags": [
+        "斜切边缘",
+        "右侧满高图",
+        "标签收束"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 95,
+      "composition": "左文组（按标题、正文、关键词摆放），右侧斜裁图（将主体图裁为斜边并通高贴边）。",
+      "spec": "03_版式规范库/图文页/LAY-73b2494d03e1bd3f27e7-p0008.json",
+      "prompt": "03_版式规范库/图文页/LAY-73b2494d03e1bd3f27e7-p0008.prompt.md",
+      "reference_image": "02_页面参考图/图文页/73b2494d03e1bd3f27e7-p0008.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0012",
+      "name": "左竖幅图与右导语双例证",
+      "primary_type": "图文页",
+      "tags": [
+        "窄竖图",
+        "三段正文",
+        "左图右文"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 130,
+      "composition": "左竖图（留边放单张竖图），右主题导语（标题和引言上下排），两个例证（每组放独立小标题和短段）。",
+      "spec": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0012.json",
+      "prompt": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0012.prompt.md",
+      "reference_image": "02_页面参考图/图文页/04e2874dc3e3de9799a0-p0012.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0009",
+      "name": "左竖幅照片压角与右两段短文",
+      "primary_type": "图文页",
+      "tags": [
+        "左竖图",
+        "压角叠层",
+        "右侧叙述"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 115,
+      "composition": "左竖图（照片跨过底部衬块），右标题导语（标题和短引言），右下段落（两段沿同一左轴排）。",
+      "spec": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0009.json",
+      "prompt": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0009.prompt.md",
+      "reference_image": "02_页面参考图/图文页/04e2874dc3e3de9799a0-p0009.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0004",
+      "name": "左设备主图与右侧三枚关键词",
+      "primary_type": "图文页",
+      "tags": [
+        "设备图",
+        "三关键词",
+        "左图右文"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 95,
+      "composition": "设备主图（放主体图和可选背板），右侧说明（小标题和一段文字），三枚关键词（等距放短标签或图标）。",
+      "spec": "03_版式规范库/图文页/LAY-73b2494d03e1bd3f27e7-p0004.json",
+      "prompt": "03_版式规范库/图文页/LAY-73b2494d03e1bd3f27e7-p0004.prompt.md",
+      "reference_image": "02_页面参考图/图文页/73b2494d03e1bd3f27e7-p0004.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0005",
+      "name": "左长标题与双段说明右通边图",
+      "primary_type": "图文页",
+      "tags": [
+        "左密文",
+        "右宽图",
+        "大小层级"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 120,
+      "composition": "多行主标题（用二至三行短题词），双段说明（两组短题加正文），右宽主图（沿右边贴边安放）。",
+      "spec": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0005.json",
+      "prompt": "03_版式规范库/图文页/LAY-04e2874dc3e3de9799a0-p0005.prompt.md",
+      "reference_image": "02_页面参考图/图文页/04e2874dc3e3de9799a0-p0005.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0008",
+      "name": "跨带方图与右侧双图标说明",
+      "primary_type": "图文页",
+      "tags": [
+        "跨带叠图",
+        "右双要点",
+        "导语带"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 110,
+      "composition": "通栏横带承载右侧导语，左边图片横跨横带与下方区域，右下另放两行图标说明。",
+      "spec": "03_版式规范库/图文页/LAY-6b653f327da2c96192d6-p0008.json",
+      "prompt": "03_版式规范库/图文页/LAY-6b653f327da2c96192d6-p0008.prompt.md",
+      "reference_image": "02_页面参考图/图文页/6b653f327da2c96192d6-p0008.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0031",
+      "name": "跨框左图与右侧单段说明",
+      "primary_type": "图文页",
+      "tags": [
+        "部分重叠",
+        "横向共享框",
+        "左图右文"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 85,
+      "composition": "一道横向框串起左右两区，左图叠在框前并上下探出，右文留在框内。",
+      "spec": "03_版式规范库/图文页/LAY-dd6ba708765449126df5-p0031.json",
+      "prompt": "03_版式规范库/图文页/LAY-dd6ba708765449126df5-p0031.prompt.md",
+      "reference_image": "02_页面参考图/图文页/dd6ba708765449126df5-p0031.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0005",
+      "name": "三乘二棋盘图文网格",
+      "primary_type": "多图展示页",
+      "tags": [
+        "棋盘格",
+        "三图三文",
+        "无缝拼接"
+      ],
+      "density": "中",
+      "image_count": 3,
+      "suggested_max_chars": 125,
+      "composition": "六格内容网（两行三列，图与说明交替落格），说明格内文（三格各自居中排标题和短说明）。",
+      "spec": "03_版式规范库/多图展示页/LAY-73b2494d03e1bd3f27e7-p0005.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-73b2494d03e1bd3f27e7-p0005.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/73b2494d03e1bd3f27e7-p0005.png"
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0007",
+      "name": "三列图片图标与分项说明",
+      "primary_type": "多图展示页",
+      "tags": [
+        "三图并列",
+        "层级分组",
+        "图上文下"
+      ],
+      "density": "中",
+      "image_count": 3,
+      "suggested_max_chars": 140,
+      "composition": "三张图（同裁切比例并排），三枚图标（分别对齐各图中轴），三段说明（ 每列有小标题和短文）。",
+      "spec": "03_版式规范库/多图展示页/LAY-aaca566281fcabcdedaf-p0007.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-aaca566281fcabcdedaf-p0007.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/aaca566281fcabcdedaf-p0007.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0005",
+      "name": "三图下缘叠标签与通栏说明",
+      "primary_type": "多图展示页",
+      "tags": [
+        "三等宽图",
+        "贴边标签",
+        "通栏说明"
+      ],
+      "density": "低",
+      "image_count": 3,
+      "suggested_max_chars": 70,
+      "composition": "上半区用三张近方形图并排，三枚短标题跨下图边，中央下部放共用说明。",
+      "spec": "03_版式规范库/多图展示页/LAY-6b653f327da2c96192d6-p0005.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-6b653f327da2c96192d6-p0005.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/6b653f327da2c96192d6-p0005.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0020",
+      "name": "上层左导语右照片与下层双列要点",
+      "primary_type": "多图展示页",
+      "tags": [
+        "上层左导语右照片与下层双列要点"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 137,
+      "composition": "上层左导语右照片与下层双列要点。页面主要槽位为左上引言、右上横图、底层两个图文清单。",
+      "spec": "03_版式规范库/多图展示页/LAY-37a97842b2c95a370505-p0020.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-37a97842b2c95a370505-p0020.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/37a97842b2c95a370505-p0020.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0018",
+      "name": "上部大横幅与下方三项并列摘要",
+      "primary_type": "多图展示页",
+      "tags": [
+        "横幅主图",
+        "三栏摘要",
+        "无顺序箭头"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 130,
+      "composition": "横幅图（保持宽幅，靠画面顶端），三项摘要（每栏先标识，其后短题和说明）。",
+      "spec": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0018.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0018.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/04e2874dc3e3de9799a0-p0018.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0004",
+      "name": "两图错层与居中叠放重点块",
+      "primary_type": "多图展示页",
+      "tags": [
+        "两图错层与居中叠放重点块"
+      ],
+      "density": "中",
+      "image_count": 2,
+      "suggested_max_chars": 137,
+      "composition": "两图错层与居中叠放重点块。页面主要槽位为左上导语、左下图、中间结论板、右上图和下方题注。",
+      "spec": "03_版式规范库/多图展示页/LAY-f0ef71f9b4da0370dddd-p0004.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-f0ef71f9b4da0370dddd-p0004.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/f0ef71f9b4da0370dddd-p0004.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0006",
+      "name": "中央横图与双六边形说明区",
+      "primary_type": "多图展示页",
+      "tags": [
+        "中央横图与双六边形说明区"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 137,
+      "composition": "中央横图与双六边形说明区。页面主要槽位为中央图片，左右各两段短文及外侧标签。",
+      "spec": "03_版式规范库/多图展示页/LAY-37a97842b2c95a370505-p0006.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-37a97842b2c95a370505-p0006.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/37a97842b2c95a370505-p0006.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0021",
+      "name": "右侧四格及跨行主图配左两注",
+      "primary_type": "多图展示页",
+      "tags": [
+        "四格拼图",
+        "通高主图",
+        "两段注释"
+      ],
+      "density": "中",
+      "image_count": 4,
+      "suggested_max_chars": 100,
+      "composition": "左侧双注（上、下各一组短文），中部四格（两行两列分配三图和一留空块），右侧通高主图（独立主体纵向跨两行）。",
+      "spec": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0021.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0021.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/04e2874dc3e3de9799a0-p0021.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0004",
+      "name": "左侧一大两小拼图与右侧说明",
+      "primary_type": "多图展示页",
+      "tags": [
+        "左侧一大两小拼图与右侧说明"
+      ],
+      "density": "中",
+      "image_count": 3,
+      "suggested_max_chars": 137,
+      "composition": "左侧一大两小拼图与右侧说明。页面主要槽位为左竖图一张、等高小图两张，右标题与多段短文。",
+      "spec": "03_版式规范库/多图展示页/LAY-9240195ea213f1e669de-p0004.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-9240195ea213f1e669de-p0004.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/9240195ea213f1e669de-p0004.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0020",
+      "name": "左侧二乘二图文拼块与右描述列",
+      "primary_type": "多图展示页",
+      "tags": [
+        "三图一文",
+        "拼块网格",
+        "右侧说明"
+      ],
+      "density": "中",
+      "image_count": 3,
+      "suggested_max_chars": 150,
+      "composition": "左四格拼块（三个图槽和一个文字槽），右栏总体说明（放标题和导语），三个右栏短注（由上到下各一段）。",
+      "spec": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0020.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0020.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/04e2874dc3e3de9799a0-p0020.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0006",
+      "name": "左侧图文三行与右通高摘要面板",
+      "primary_type": "多图展示页",
+      "tags": [
+        "左侧图文三行与右通高摘要面板"
+      ],
+      "density": "中",
+      "image_count": 3,
+      "suggested_max_chars": 137,
+      "composition": "左侧图文三行与右通高摘要面板。页面主要槽位为左三张并列行图及说明，右侧通高标题与短文。",
+      "spec": "03_版式规范库/多图展示页/LAY-f0ef71f9b4da0370dddd-p0006.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-f0ef71f9b4da0370dddd-p0006.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/f0ef71f9b4da0370dddd-p0006.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0007",
+      "name": "左宽文字列与右双图题注列",
+      "primary_type": "多图展示页",
+      "tags": [
+        "左宽文字列",
+        "右双图题注列"
+      ],
+      "density": "中",
+      "image_count": 2,
+      "suggested_max_chars": 150,
+      "composition": "左栏两条上下说明，右侧两张等尺寸图片并列，逐图配短说明。",
+      "spec": "03_版式规范库/多图展示页/LAY-53aa704d758c3f60934b-p0007.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-53aa704d758c3f60934b-p0007.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/53aa704d758c3f60934b-p0007.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0004",
+      "name": "左题下图与右双样本阶梯排布",
+      "primary_type": "多图展示页",
+      "tags": [
+        "三图",
+        "参差布局",
+        "两列样本"
+      ],
+      "density": "中",
+      "image_count": 3,
+      "suggested_max_chars": 135,
+      "composition": "主标题组（左上放主题和导语），主样本（放一横图和图注），两个补充样本（中部两图上下排列，各图右侧加注）。",
+      "spec": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0004.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0004.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/04e2874dc3e3de9799a0-p0004.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0019",
+      "name": "通栏题组与交替双图双文字卡",
+      "primary_type": "多图展示页",
+      "tags": [
+        "四等宽卡",
+        "图文交替",
+        "双组"
+      ],
+      "density": "中",
+      "image_count": 2,
+      "suggested_max_chars": 105,
+      "composition": "中轴标题组（放眉标、标题和导语），四列交替卡（每组先文字卡再配图）。",
+      "spec": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0019.json",
+      "prompt": "03_版式规范库/多图展示页/LAY-04e2874dc3e3de9799a0-p0019.prompt.md",
+      "reference_image": "02_页面参考图/多图展示页/04e2874dc3e3de9799a0-p0019.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0011",
+      "name": "三列两行垂旗编号说明",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "三列两行垂旗编号说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "三列两行垂旗编号说明。页面主要槽位为六枚垂旗编号、六组小标题与短释。",
+      "spec": "03_版式规范库/多栏内容页/LAY-f0ef71f9b4da0370dddd-p0011.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-f0ef71f9b4da0370dddd-p0011.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/f0ef71f9b4da0370dddd-p0011.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0005",
+      "name": "三列圆图标与下方短段",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "三列圆图标与下方短段"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "三列圆图标与下方短段。页面主要槽位为三枚圆图标、三组标题正文。",
+      "spec": "03_版式规范库/多栏内容页/LAY-9240195ea213f1e669de-p0005.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-9240195ea213f1e669de-p0005.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/9240195ea213f1e669de-p0005.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0014",
+      "name": "三张引述卡与底部人物署名",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "人物引述",
+        "中卡突出",
+        "区域叠层"
+      ],
+      "density": "中",
+      "image_count": 3,
+      "suggested_max_chars": 150,
+      "composition": "标题组（在上部居中），三卡引述（中卡稍上提，侧卡等高），三组头像和署名（头像跨过卡底再跟身份）。",
+      "spec": "03_版式规范库/多栏内容页/LAY-04e2874dc3e3de9799a0-p0014.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-04e2874dc3e3de9799a0-p0014.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/04e2874dc3e3de9799a0-p0014.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0012",
+      "name": "三竖卡内置图标和说明",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "三竖卡",
+        "居中图文",
+        "宽沟槽"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 135,
+      "composition": "三竖卡（每张竖卡按图标、短标题、简述叠排），内容内区（分别落在各卡内部中央）。",
+      "spec": "03_版式规范库/多栏内容页/LAY-73b2494d03e1bd3f27e7-p0012.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-73b2494d03e1bd3f27e7-p0012.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/73b2494d03e1bd3f27e7-p0012.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0020",
+      "name": "三等栏标题带与底部编号签",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "三等栏标题带",
+        "底部编号签"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 120,
+      "composition": "三张矩形信息卡并排，各卡上方图标、顶部标题带、下方独立编号签。",
+      "spec": "03_版式规范库/多栏内容页/LAY-53aa704d758c3f60934b-p0020.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-53aa704d758c3f60934b-p0020.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/53aa704d758c3f60934b-p0020.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0009",
+      "name": "上编号下正文的三等栏",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "三等分",
+        "编号引导",
+        "无框正文"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 150,
+      "composition": "在页眉下排三段无框正文，列顶的居中编号给出扫描次序，正文各自左对齐。",
+      "spec": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0009.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0009.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/dd6ba708765449126df5-p0009.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0016",
+      "name": "两列三行带编号说明框",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "两列三行带编号说明框"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "两列三行带编号说明框。页面主要槽位为六枚编号标记、六组文字。",
+      "spec": "03_版式规范库/多栏内容页/LAY-37a97842b2c95a370505-p0016.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-37a97842b2c95a370505-p0016.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/37a97842b2c95a370505-p0016.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0025",
+      "name": "中轴双编号列与外侧短文",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "两组各三条",
+        "镜像对齐",
+        "编号靠内"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 190,
+      "composition": "在中部分置两列编号，左侧正文向左展开并右齐，右侧正文向右展开并左齐。",
+      "spec": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0025.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0025.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/dd6ba708765449126df5-p0025.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0015",
+      "name": "中高两低的三组图标说明",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "中高两低的三组图标说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "三组围绕中轴组成拱形，两翼的图标面板向外旋转，中央说明居中且更高。",
+      "spec": "03_版式规范库/多栏内容页/LAY-53aa704d758c3f60934b-p0015.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-53aa704d758c3f60934b-p0015.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/53aa704d758c3f60934b-p0015.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0010",
+      "name": "五列短行动卡与底部图标",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "五等分",
+        "图标下置",
+        "建议列表"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五张窄卡沿中上部同高横排，短文在卡内，图标离开卡面并置于各列底部。",
+      "spec": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0010.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0010.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/dd6ba708765449126df5-p0010.png"
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0013",
+      "name": "五等宽圆章压顶内容卡",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "五列",
+        "突出编号",
+        "贴合卡片"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 115,
+      "composition": "五枚编号（编号在卡顶中央半叠），五张内容卡（各放短标题和不超过三行正文）。",
+      "spec": "03_版式规范库/多栏内容页/LAY-aaca566281fcabcdedaf-p0013.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-aaca566281fcabcdedaf-p0013.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/aaca566281fcabcdedaf-p0013.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0017",
+      "name": "内侧图标与两栏六项胶囊卡",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "两列三行",
+        "成对短卡",
+        "图标靠内"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 215,
+      "composition": "正文区是两列三行的同尺寸横卡，左右两列在靠中轴的一端放图标，文字在外侧。",
+      "spec": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0017.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0017.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/dd6ba708765449126df5-p0017.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0030",
+      "name": "双卡要点与底部结论条",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "双等宽",
+        "结论条下置",
+        "阶段归纳"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 100,
+      "composition": "两张卡并排，各自的上半放短清单，下方固定一条醒目的行动或归纳。",
+      "spec": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0030.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-dd6ba708765449126df5-p0030.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/dd6ba708765449126df5-p0030.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0009",
+      "name": "双通栏卡与图标左右交替",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "双横卡",
+        "图标交替",
+        "镜像层次"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 135,
+      "composition": "上层横卡（图标方块靠左，说明靠右），下层横卡（说明靠左，图标方块靠右）。",
+      "spec": "03_版式规范库/多栏内容页/LAY-73b2494d03e1bd3f27e7-p0009.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-73b2494d03e1bd3f27e7-p0009.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/73b2494d03e1bd3f27e7-p0009.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0019",
+      "name": "四个圆图标与底部编号轴",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "四个圆图标与底部编号轴"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "四个圆图标与底部编号轴。页面主要槽位为四枚图标、四块正文、四个线上的编号节点。",
+      "spec": "03_版式规范库/多栏内容页/LAY-f0ef71f9b4da0370dddd-p0019.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-f0ef71f9b4da0370dddd-p0019.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/f0ef71f9b4da0370dddd-p0019.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0006",
+      "name": "四列下指徽记与底部短释",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "四等分",
+        "下指标记",
+        "编号图标"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "编号与徽记（四列同高，编号在图标上方），四组底部短释（每列中心对齐标题与短段）。",
+      "spec": "03_版式规范库/多栏内容页/LAY-73b2494d03e1bd3f27e7-p0006.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-73b2494d03e1bd3f27e7-p0006.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/73b2494d03e1bd3f27e7-p0006.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0014",
+      "name": "四栏圆形图示与纵分隔",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "四栏圆形图示",
+        "纵分隔"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 140,
+      "composition": "四个等宽栏，栏内依次为圆形图示、小标题、短释。",
+      "spec": "03_版式规范库/多栏内容页/LAY-53aa704d758c3f60934b-p0014.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-53aa704d758c3f60934b-p0014.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/53aa704d758c3f60934b-p0014.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0019",
+      "name": "四等宽竖卡内置圆图标",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "四等宽竖卡内置圆图标"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "四等宽竖卡内置圆图标。页面主要槽位为四枚图标、四组小标题及正文。",
+      "spec": "03_版式规范库/多栏内容页/LAY-37a97842b2c95a370505-p0019.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-37a97842b2c95a370505-p0019.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/37a97842b2c95a370505-p0019.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0011",
+      "name": "四项图标卡与底部行动长条",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "四等宽卡",
+        "底部提示",
+        "图标上置"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 120,
+      "composition": "顶部题组（居中标题和描述），四张图标卡（同高并列每张含图标和短文），通栏行动条（可放一枚指示图标及一条行动建议）。",
+      "spec": "03_版式规范库/多栏内容页/LAY-04e2874dc3e3de9799a0-p0011.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-04e2874dc3e3de9799a0-p0011.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/04e2874dc3e3de9799a0-p0011.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0007",
+      "name": "左三条小流程与右二列三行要点",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "左三条小流程与右二列三行要点"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "左三条小流程与右二列三行要点。页面主要槽位为三组条题和双端标签，右侧六条简释。",
+      "spec": "03_版式规范库/多栏内容页/LAY-f0ef71f9b4da0370dddd-p0007.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-f0ef71f9b4da0370dddd-p0007.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/f0ef71f9b4da0370dddd-p0007.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0013",
+      "name": "左侧导语与右二乘二短文矩阵",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "左侧导语与右二乘二短文矩阵"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "左侧导语与右二乘二短文矩阵。页面主要槽位为左主标题短段，右四个等宽短文框。",
+      "spec": "03_版式规范库/多栏内容页/LAY-9240195ea213f1e669de-p0013.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-9240195ea213f1e669de-p0013.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/9240195ea213f1e669de-p0013.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0019",
+      "name": "左导语与右二乘三图标矩阵",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "左导语与右二乘三图标矩阵"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "左导语与右二乘三图标矩阵。页面主要槽位为左标题短段，右六组图标和解释。",
+      "spec": "03_版式规范库/多栏内容页/LAY-9240195ea213f1e669de-p0019.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-9240195ea213f1e669de-p0019.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/9240195ea213f1e669de-p0019.png"
+    },
+    {
+      "layout_id": "LAY-04648dc66883fcfd6a4b-p0004",
+      "name": "通栏导读与五窄栏分项文字",
+      "primary_type": "多栏内容页",
+      "tags": [
+        "通栏导读与五窄栏分项文字"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "通栏导读与五窄栏分项文字。页面主要槽位为上方带标签导读，下方五组正文卡。",
+      "spec": "03_版式规范库/多栏内容页/LAY-04648dc66883fcfd6a4b-p0004.json",
+      "prompt": "03_版式规范库/多栏内容页/LAY-04648dc66883fcfd6a4b-p0004.prompt.md",
+      "reference_image": "02_页面参考图/多栏内容页/04648dc66883fcfd6a4b-p0004.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0101",
+      "name": "上下两组相对手势条与交替旁注",
+      "primary_type": "对比分析页",
+      "tags": [
+        "上下两组相对手势条与交替旁注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "上下两组相对手势条与交替旁注。页面主要槽位为四条手势形横条、四个选项签、四组外注。",
+      "spec": "03_版式规范库/对比分析页/LAY-05f538cba85815a46203-p0101.json",
+      "prompt": "03_版式规范库/对比分析页/LAY-05f538cba85815a46203-p0101.prompt.md",
+      "reference_image": "02_页面参考图/对比分析页/05f538cba85815a46203-p0101.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0004",
+      "name": "双等宽切角框与分组要点",
+      "primary_type": "对比分析页",
+      "tags": [
+        "双等宽切角框与分组要点"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "双等宽切角框与分组要点。页面主要槽位为两枚图标、两组标题、各三条项目符号。",
+      "spec": "03_版式规范库/对比分析页/LAY-37a97842b2c95a370505-p0004.json",
+      "prompt": "03_版式规范库/对比分析页/LAY-37a97842b2c95a370505-p0004.prompt.md",
+      "reference_image": "02_页面参考图/对比分析页/37a97842b2c95a370505-p0004.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0029",
+      "name": "双等宽对比卡与顶部栏名",
+      "primary_type": "对比分析页",
+      "tags": [
+        "双等宽",
+        "标题条上置",
+        "对照清单"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 105,
+      "composition": "居中放两个等高列表框，共同使用上置栏名条和下置正文。",
+      "spec": "03_版式规范库/对比分析页/LAY-dd6ba708765449126df5-p0029.json",
+      "prompt": "03_版式规范库/对比分析页/LAY-dd6ba708765449126df5-p0029.prompt.md",
+      "reference_image": "02_页面参考图/对比分析页/dd6ba708765449126df5-p0029.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0012",
+      "name": "双组百分比与下排柱群对比",
+      "primary_type": "对比分析页",
+      "tags": [
+        "双组百分比与下排柱群对比"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "双组百分比与下排柱群对比。页面主要槽位为两组大数字及解读、左右两组堆叠柱、中间比较标记。",
+      "spec": "03_版式规范库/对比分析页/LAY-37a97842b2c95a370505-p0012.json",
+      "prompt": "03_版式规范库/对比分析页/LAY-37a97842b2c95a370505-p0012.prompt.md",
+      "reference_image": "02_页面参考图/对比分析页/37a97842b2c95a370505-p0012.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0001",
+      "name": "中轴主标题与下方双落款",
+      "primary_type": "封面页",
+      "tags": [
+        "中轴排版",
+        "双落款",
+        "对角框景",
+        "首尾呼应"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 60,
+      "composition": "中心留空带容纳中轴眉标和主标题，下方的一行说明从自己的左锚点起排，再接居中的并排落款。",
+      "spec": "03_版式规范库/封面页/LAY-dd6ba708765449126df5-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-dd6ba708765449126df5-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/dd6ba708765449126df5-p0001.png",
+      "secondary_types": [
+        "结束页"
+      ]
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0001",
+      "name": "中轴主标题与双角色署名",
+      "primary_type": "封面页",
+      "tags": [
+        "中心题名",
+        "任务说明",
+        "双署名",
+        "首尾呼应"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 80,
+      "composition": "四个内容层沿中轴排列，主标题下接单行主题说明和一至两行补充，底部悬置两组横排署名。",
+      "spec": "03_版式规范库/封面页/LAY-73b2494d03e1bd3f27e7-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-73b2494d03e1bd3f27e7-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/73b2494d03e1bd3f27e7-p0001.png",
+      "secondary_types": [
+        "结束页"
+      ]
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0001",
+      "name": "四层中轴标题与补充说明",
+      "primary_type": "封面页",
+      "tags": [
+        "中轴",
+        "文字封面",
+        "双说明",
+        "首尾呼应"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 65,
+      "composition": "四层文字集中在画面中段，从单行眉标进入核心标题，再到短副题与可选的第二层说明。",
+      "spec": "03_版式规范库/封面页/LAY-6b653f327da2c96192d6-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-6b653f327da2c96192d6-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/6b653f327da2c96192d6-p0001.png",
+      "secondary_types": [
+        "结束页"
+      ]
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0001",
+      "name": "左侧圆角主图与右叠层封面",
+      "primary_type": "封面页",
+      "tags": [
+        "左图右题",
+        "双栏",
+        "封面落款"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 65,
+      "composition": "封面图（用一张带内在方向的主图），右侧标题组（主标题下接短导语），右下标签（一行元信息）。",
+      "spec": "03_版式规范库/封面页/LAY-04e2874dc3e3de9799a0-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-04e2874dc3e3de9799a0-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/04e2874dc3e3de9799a0-p0001.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0001",
+      "name": "左侧标题组与右侧通高斜裁图",
+      "primary_type": "封面页",
+      "tags": [
+        "左侧标题组与右侧通高斜裁图"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 45,
+      "composition": "左侧标题组与右侧通高斜裁图。页面主要槽位为左眉标、主副题、两枚署名签，右通高图。",
+      "spec": "03_版式规范库/封面页/LAY-9240195ea213f1e669de-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-9240195ea213f1e669de-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/9240195ea213f1e669de-p0001.png",
+      "secondary_types": [
+        "结束页"
+      ]
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0001",
+      "name": "横向中带与主副题分隔线",
+      "primary_type": "封面页",
+      "tags": [
+        "通栏内容带",
+        "中轴大字",
+        "双侧细线"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 60,
+      "composition": "内容带（横向通栏提供稳定底面），主标题（一行大字），副题和细线（居中副题，横线各在一侧），底部说明（放一至两行小字）。",
+      "spec": "03_版式规范库/封面页/LAY-aaca566281fcabcdedaf-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-aaca566281fcabcdedaf-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/aaca566281fcabcdedaf-p0001.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0001",
+      "name": "满版主图与错位大字封面",
+      "primary_type": "封面页",
+      "tags": [
+        "满版主图",
+        "错位大字封面"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 68,
+      "composition": "满版图承托左上错位大标题，右半保留图像主体，左下并排两组署名。",
+      "spec": "03_版式规范库/封面页/LAY-53aa704d758c3f60934b-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-53aa704d758c3f60934b-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/53aa704d758c3f60934b-p0001.png",
+      "secondary_types": [
+        "结束页"
+      ]
+    },
+    {
+      "layout_id": "LAY-04648dc66883fcfd6a4b-p0001",
+      "name": "满版场景与居中双行标题及标签列",
+      "primary_type": "封面页",
+      "tags": [
+        "满版场景与居中双行标题及标签列"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 45,
+      "composition": "满版场景与居中双行标题及标签列。页面主要槽位为满版图、两行主标题、一条副签、四枚标签、署名。",
+      "spec": "03_版式规范库/封面页/LAY-04648dc66883fcfd6a4b-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-04648dc66883fcfd6a4b-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/04648dc66883fcfd6a4b-p0001.png",
+      "secondary_types": [
+        "结束页"
+      ]
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0001",
+      "name": "满版场景中央大字与下置单签",
+      "primary_type": "封面页",
+      "tags": [
+        "满版场景中央大字与下置单签"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 45,
+      "composition": "满版场景中央大字与下置单签。页面主要槽位为满版图、上方眉标、主标题、导语、单条副签。",
+      "spec": "03_版式规范库/封面页/LAY-f0ef71f9b4da0370dddd-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-f0ef71f9b4da0370dddd-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/f0ef71f9b4da0370dddd-p0001.png",
+      "secondary_types": [
+        "结束页"
+      ]
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0001",
+      "name": "满版场景中的中心题组与双署名",
+      "primary_type": "封面页",
+      "tags": [
+        "满版场景中的中心题组与双署名"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 45,
+      "composition": "满版场景中的中心题组与双署名。页面主要槽位为满版主图、主副标题、短导语、双署名签。",
+      "spec": "03_版式规范库/封面页/LAY-37a97842b2c95a370505-p0001.json",
+      "prompt": "03_版式规范库/封面页/LAY-37a97842b2c95a370505-p0001.prompt.md",
+      "reference_image": "02_页面参考图/封面页/37a97842b2c95a370505-p0001.png",
+      "secondary_types": [
+        "结束页"
+      ]
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0014",
+      "name": "三进度环与右侧四行解读",
+      "primary_type": "数据图表页",
+      "tags": [
+        "三进度环与右侧四行解读"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 128,
+      "composition": "三进度环与右侧四行解读。页面主要槽位为三个环形数值、三条小标题短释，右四行编号注释。",
+      "spec": "03_版式规范库/数据图表页/LAY-f0ef71f9b4da0370dddd-p0014.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-f0ef71f9b4da0370dddd-p0014.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/f0ef71f9b4da0370dddd-p0014.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0016",
+      "name": "上层解读与趋势图、下层通栏明细",
+      "primary_type": "数据图表页",
+      "tags": [
+        "上层解读",
+        "趋势图",
+        "下层通栏明细"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 230,
+      "composition": "上层左叠短解读、右放折线图，下半为通栏数据表。",
+      "spec": "03_版式规范库/数据图表页/LAY-53aa704d758c3f60934b-p0016.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-53aa704d758c3f60934b-p0016.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/53aa704d758c3f60934b-p0016.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0013",
+      "name": "上部指标与双图横排下接两条解读",
+      "primary_type": "数据图表页",
+      "tags": [
+        "单一指标",
+        "双图证据",
+        "下方双栏"
+      ],
+      "density": "中",
+      "image_count": 2,
+      "suggested_max_chars": 120,
+      "composition": "上部三个并列块依次放数字卡和两图，下部用两个编号区承载解读。",
+      "spec": "03_版式规范库/数据图表页/LAY-6b653f327da2c96192d6-p0013.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-6b653f327da2c96192d6-p0013.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/6b653f327da2c96192d6-p0013.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0014",
+      "name": "中央四数值气泡与四周解读",
+      "primary_type": "数据图表页",
+      "tags": [
+        "气泡聚组",
+        "四处注释",
+        "体量层级"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 140,
+      "composition": "以中央四枚错落气泡承载短数值，四条说明向左右分列并避开气泡边缘。",
+      "spec": "03_版式规范库/数据图表页/LAY-6b653f327da2c96192d6-p0014.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-6b653f327da2c96192d6-p0014.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/6b653f327da2c96192d6-p0014.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0012",
+      "name": "中央圆图与双百分比对角标注",
+      "primary_type": "数据图表页",
+      "tags": [
+        "中央圆图",
+        "双百分比对角标注"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 88,
+      "composition": "中央圆图套环，两组百分比短注分别位于左上和右下。",
+      "spec": "03_版式规范库/数据图表页/LAY-53aa704d758c3f60934b-p0012.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-53aa704d758c3f60934b-p0012.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/53aa704d758c3f60934b-p0012.png",
+      "secondary_types": [
+        "对比分析页"
+      ]
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0010",
+      "name": "右宽图与左导语和双数字",
+      "primary_type": "数据图表页",
+      "tags": [
+        "图片主区",
+        "双数值",
+        "左文右图"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 125,
+      "composition": "主张与导语（小题和简短说明分开），双指标（数值左对齐，每项数值右接短释），主图（铺填右侧大图）。",
+      "spec": "03_版式规范库/数据图表页/LAY-04e2874dc3e3de9799a0-p0010.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-04e2874dc3e3de9799a0-p0010.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/04e2874dc3e3de9799a0-p0010.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0103",
+      "name": "四个交错指标箭签与外注",
+      "primary_type": "数据图表页",
+      "tags": [
+        "四个交错指标箭签与外注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 128,
+      "composition": "四个交错指标箭签与外注。页面主要槽位为四个指标箭签、四枚内嵌图标、四组短释。",
+      "spec": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0103.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0103.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/05f538cba85815a46203-p0103.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0081",
+      "name": "四个百分比与圆节点连线",
+      "primary_type": "数据图表页",
+      "tags": [
+        "四个百分比与圆节点连线"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 128,
+      "composition": "四个百分比与圆节点连线。页面主要槽位为四百分比、四枚圆图标、四段说明、水平连线。",
+      "spec": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0081.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0081.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/05f538cba85815a46203-p0081.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0105",
+      "name": "四条对向箭杆与反向数字",
+      "primary_type": "数据图表页",
+      "tags": [
+        "四条对向箭杆与反向数字"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 128,
+      "composition": "四条对向箭杆与反向数字。页面主要槽位为四个圆图标、四个百分比、四向箭头与短释。",
+      "spec": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0105.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0105.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/05f538cba85815a46203-p0105.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0097",
+      "name": "四段指标箭带与下方日期图标",
+      "primary_type": "数据图表页",
+      "tags": [
+        "四段指标箭带与下方日期图标"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 128,
+      "composition": "四段指标箭带与下方日期图标。页面主要槽位为四个百分比、四个图标箭段、四组短注及日期定位点。",
+      "spec": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0097.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0097.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/05f538cba85815a46203-p0097.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0104",
+      "name": "四行右指箭条与右侧数字说明",
+      "primary_type": "数据图表页",
+      "tags": [
+        "四行右指箭条与右侧数字说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 128,
+      "composition": "四行右指箭条与右侧数字说明。页面主要槽位为四个编号条、四个右箭、四个百分比与短释。",
+      "spec": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0104.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0104.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/05f538cba85815a46203-p0104.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0094",
+      "name": "四行百分比与箭头形分栏数据条",
+      "primary_type": "数据图表页",
+      "tags": [
+        "四行百分比与箭头形分栏数据条"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 128,
+      "composition": "四行百分比与箭头形分栏数据条。页面主要槽位为四个百分比、编号、图标、箭条及旁注。",
+      "spec": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0094.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-05f538cba85815a46203-p0094.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/05f538cba85815a46203-p0094.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0011",
+      "name": "左五条圆角柱与右侧解读",
+      "primary_type": "数据图表页",
+      "tags": [
+        "左五条圆角柱与右侧解读"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 128,
+      "composition": "左五条圆角柱与右侧解读。页面主要槽位为五柱、对应刻度和数值，右图标及结论段。",
+      "spec": "03_版式规范库/数据图表页/LAY-9240195ea213f1e669de-p0011.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-9240195ea213f1e669de-p0011.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/9240195ea213f1e669de-p0011.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0006",
+      "name": "左侧双图标解读与右横向条形图",
+      "primary_type": "数据图表页",
+      "tags": [
+        "左侧双图标解读",
+        "右横向条形图"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 142,
+      "composition": "左面两条独立图文短注，右面一张横向条形图。",
+      "spec": "03_版式规范库/数据图表页/LAY-53aa704d758c3f60934b-p0006.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-53aa704d758c3f60934b-p0006.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/53aa704d758c3f60934b-p0006.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0015",
+      "name": "左侧解读与右侧百分比堆叠柱图",
+      "primary_type": "数据图表页",
+      "tags": [
+        "百分比堆叠",
+        "组成变化",
+        "图表右置"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 130,
+      "composition": "左题与摘要（先题名后简短结论），左下三说明（用三个短标题解释主要发现），百分比柱图（画等高堆叠柱，留纵轴、分类和图例）。",
+      "spec": "03_版式规范库/数据图表页/LAY-04e2874dc3e3de9799a0-p0015.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-04e2874dc3e3de9799a0-p0015.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/04e2874dc3e3de9799a0-p0015.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0017",
+      "name": "左双小指标环与右主指标环",
+      "primary_type": "数据图表页",
+      "tags": [
+        "左双小指标环与右主指标环"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 128,
+      "composition": "左双小指标环与右主指标环。页面主要槽位为左上导语、两个小环、一个大环、三个数字。",
+      "spec": "03_版式规范库/数据图表页/LAY-37a97842b2c95a370505-p0017.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-37a97842b2c95a370505-p0017.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/37a97842b2c95a370505-p0017.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0012",
+      "name": "左双指标块与右栏通高配图",
+      "primary_type": "数据图表页",
+      "tags": [
+        "双指标",
+        "右满高图",
+        "合并图栏"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 115,
+      "composition": "左侧两个等尺寸数据块上下排列，每块有大数值、小标题和短描述；右侧一张竖图贯穿两块。",
+      "spec": "03_版式规范库/数据图表页/LAY-6b653f327da2c96192d6-p0012.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-6b653f327da2c96192d6-p0012.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/6b653f327da2c96192d6-p0012.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0006",
+      "name": "左形象图与右侧双小表格",
+      "primary_type": "数据图表页",
+      "tags": [
+        "双表对照",
+        "图片证据",
+        "右上数据带"
+      ],
+      "density": "高",
+      "image_count": 1,
+      "suggested_max_chars": 140,
+      "composition": "标题与左图（先题名导语，后放支撑图），右上双表区（表头和行标签沿同一水平排列），右下说明（另写简短解释或判断）。",
+      "spec": "03_版式规范库/数据图表页/LAY-04e2874dc3e3de9799a0-p0006.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-04e2874dc3e3de9799a0-p0006.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/04e2874dc3e3de9799a0-p0006.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0018",
+      "name": "左箭头摘要与右分组柱状图",
+      "primary_type": "数据图表页",
+      "tags": [
+        "分组柱状图",
+        "左摘要",
+        "双色系列"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 100,
+      "composition": "右宽栏放分组柱状图，左窄栏上下叠两组箭形标题和说明。",
+      "spec": "03_版式规范库/数据图表页/LAY-6b653f327da2c96192d6-p0018.json",
+      "prompt": "03_版式规范库/数据图表页/LAY-6b653f327da2c96192d6-p0018.prompt.md",
+      "reference_image": "02_页面参考图/数据图表页/6b653f327da2c96192d6-p0018.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0038",
+      "name": "三条递升短文卡与弯箭转场",
+      "primary_type": "时间轴页",
+      "tags": [
+        "三条递升短文卡与弯箭转场"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "三条递升短文卡与弯箭转场。页面主要槽位为三个日期签及列表、两枚上指弯箭。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0038.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0038.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0038.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0010",
+      "name": "三节点横线与上下卡注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "三节点横线与上下卡注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "三节点横线与上下卡注。页面主要槽位为水平线、三节点、三个题签与短段。",
+      "spec": "03_版式规范库/时间轴页/LAY-9240195ea213f1e669de-p0010.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-9240195ea213f1e669de-p0010.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/9240195ea213f1e669de-p0010.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0093",
+      "name": "上下交错长短竖杆与圆编号",
+      "primary_type": "时间轴页",
+      "tags": [
+        "上下交错长短竖杆与圆编号"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "上下交错长短竖杆与圆编号。页面主要槽位为五个编号圆、五根杆、五枚图标及短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0093.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0093.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0093.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0090",
+      "name": "上下错列划线日期块与侧注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "上下错列划线日期块与侧注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "上下错列划线日期块与侧注。页面主要槽位为三枚日期块、三组旁注、顶部标志。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0090.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0090.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0090.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0079",
+      "name": "上下锯齿连线与六个带图标节点",
+      "primary_type": "时间轴页",
+      "tags": [
+        "上下锯齿连线与六个带图标节点"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "上下锯齿连线与六个带图标节点。页面主要槽位为六枚圆图标、折角线、六组小标题与段落。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0079.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0079.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0079.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0009",
+      "name": "上升阶梯线与三段事件说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "上升阶梯线与三段事件说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "上升阶梯线与三段事件说明。页面主要槽位为阶梯线、三个日期和图标短释、终点人物标识。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0009.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0009.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0009.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0014",
+      "name": "上方分段时间条与交替长度引线",
+      "primary_type": "时间轴页",
+      "tags": [
+        "上方分段时间条与交替长度引线"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "上方分段时间条与交替长度引线。页面主要槽位为顶端时间条、五条引线、五枚图标说明。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0014.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0014.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0014.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0004",
+      "name": "上行折线节点与末端趋势箭头",
+      "primary_type": "时间轴页",
+      "tags": [
+        "上行折线节点与末端趋势箭头"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "上行折线节点与末端趋势箭头。页面主要槽位为五枚圆图标节点、年份与短注、末端箭头。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0004.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0004.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0004.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0018",
+      "name": "上部折线节点与下部四栏解读",
+      "primary_type": "时间轴页",
+      "tags": [
+        "上部折线节点与下部四栏解读"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "上部折线节点与下部四栏解读。页面主要槽位为上五节点及标签、下四组标题与列表。",
+      "spec": "03_版式规范库/时间轴页/LAY-f0ef71f9b4da0370dddd-p0018.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-f0ef71f9b4da0370dddd-p0018.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/f0ef71f9b4da0370dddd-p0018.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0066",
+      "name": "下凹弧线路径与五个日期图标",
+      "primary_type": "时间轴页",
+      "tags": [
+        "下凹弧线路径与五个日期图标"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "下凹弧线路径与五个日期图标。页面主要槽位为弧形路径、五枚圆图标、五组年份短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0066.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0066.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0066.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0002",
+      "name": "下弯曲线四节点与上置引注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "下弯曲线四节点与上置引注"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 125,
+      "composition": "下弯曲线四节点与上置引注。页面主要槽位为通栏标题、弧形时间线、四个圆节点、日期短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0002.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0002.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0002.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0011",
+      "name": "两高交替定位图标与底部日期列",
+      "primary_type": "时间轴页",
+      "tags": [
+        "两高交替定位图标与底部日期列"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "两高交替定位图标与底部日期列。页面主要槽位为六枚定位图标、六组年份及短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0011.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0011.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0011.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0003",
+      "name": "中轴交替折面与五个圆日期",
+      "primary_type": "时间轴页",
+      "tags": [
+        "中轴交替折面与五个圆日期"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "中轴交替折面与五个圆日期。页面主要槽位为通栏水平折面、五个圆日期、五组短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0003.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0003.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0003.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0061",
+      "name": "中轴交错旗形年份与外侧说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "中轴交错旗形年份与外侧说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "中轴交错旗形年份与外侧说明。页面主要槽位为竖直时间轴、五枚日期旗、五组短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0061.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0061.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0061.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0023",
+      "name": "中部竖向堆叠箭标与右栏四注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "中部竖向堆叠箭标与右栏四注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "中部竖向堆叠箭标与右栏四注。页面主要槽位为左上导语、中央四个箭形图标、右四日期与说明。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0023.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0023.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0023.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0099",
+      "name": "五个接力环与同侧上方短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五个接力环与同侧上方短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五个接力环与同侧上方短注。页面主要槽位为五个圆环图标、五组顶部短注及引线。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0099.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0099.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0099.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0007",
+      "name": "五个波浪节点与交替五组短文",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五个波浪节点与交替五组短文"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五个波浪节点与交替五组短文。页面主要槽位为五个圆形图标、连续波线、五组标题短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-37a97842b2c95a370505-p0007.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-37a97842b2c95a370505-p0007.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/37a97842b2c95a370505-p0007.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0024",
+      "name": "五个错高年份圆与独立短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五个错高年份圆与独立短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五个错高年份圆与独立短注。页面主要槽位为五个年份圆、五组标题及说明。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0024.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0024.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0024.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0051",
+      "name": "五列斜角图标牌与正下方日期说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五列斜角图标牌与正下方日期说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五列斜角图标牌与正下方日期说明。页面主要槽位为五张图标牌、五个日期和说明。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0051.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0051.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0051.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0067",
+      "name": "五圆链与交替弧线引注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五圆链与交替弧线引注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五圆链与交替弧线引注。页面主要槽位为五枚圆图标、上下交接的弧线、五则标题短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0067.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0067.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0067.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0048",
+      "name": "五张日期卡与底部混合符号轴",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五张日期卡与底部混合符号轴"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五张日期卡与底部混合符号轴。页面主要槽位为五张带小正文的卡、五个年份标记、两组线点。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0048.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0048.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0048.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0029",
+      "name": "五枚交错圆照片及日期短释",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五枚交错圆照片及日期短释"
+      ],
+      "density": "中",
+      "image_count": 5,
+      "suggested_max_chars": 125,
+      "composition": "五枚交错圆照片及日期短释。页面主要槽位为五张小圆图、五个标记、五组年份短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0029.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0029.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0029.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0049",
+      "name": "五枚定位点与反向外注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五枚定位点与反向外注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五枚定位点与反向外注。页面主要槽位为五个图标定位点、五组日期和短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0049.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0049.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0049.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0062",
+      "name": "五段递升方块与上下交错注释",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五段递升方块与上下交错注释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五段递升方块与上下交错注释。页面主要槽位为阶梯图标块、五个年份与短文、终点箭段。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0062.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0062.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0062.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0050",
+      "name": "五点折线与沿线日期说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五点折线与沿线日期说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五点折线与沿线日期说明。页面主要槽位为五个圆图标、五组日期短文、细点线。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0050.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0050.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0050.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0076",
+      "name": "五点水平轴与不对称上下签",
+      "primary_type": "时间轴页",
+      "tags": [
+        "五点水平轴与不对称上下签"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "五点水平轴与不对称上下签。页面主要槽位为五个轴点、上侧序号方牌、下侧题签和小图标。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0076.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0076.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0076.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0056",
+      "name": "六个大小圆图与波动时间路径",
+      "primary_type": "时间轴页",
+      "tags": [
+        "六个大小圆图与波动时间路径"
+      ],
+      "density": "中",
+      "image_count": 6,
+      "suggested_max_chars": 125,
+      "composition": "六个大小圆图与波动时间路径。页面主要槽位为六张圆裁图、六组日期及短释、细连线。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0056.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0056.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0056.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0025",
+      "name": "六个等距圆点与交替年份说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "六个等距圆点与交替年份说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "六个等距圆点与交替年份说明。页面主要槽位为圆点列、六组带日期的短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0025.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0025.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0025.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0033",
+      "name": "六段上拱图标与高低错列说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "六段上拱图标与高低错列说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "六段上拱图标与高低错列说明。页面主要槽位为六个圆形图标、连续上拱线、六组日期短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0033.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0033.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0033.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0059",
+      "name": "六段盒形箭带及上下编号注释",
+      "primary_type": "时间轴页",
+      "tags": [
+        "六段盒形箭带及上下编号注释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "六段盒形箭带及上下编号注释。页面主要槽位为六个图标方格、六个圆编号、六组短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0059.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0059.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0059.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0054",
+      "name": "六节点名目与轴下分列短文",
+      "primary_type": "时间轴页",
+      "tags": [
+        "六节点名目与轴下分列短文"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "六节点名目与轴下分列短文。页面主要槽位为六枚图标、六个日期、六段正文、水平箭轴。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0054.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0054.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0054.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0068",
+      "name": "分段直箭与每段同列图文",
+      "primary_type": "时间轴页",
+      "tags": [
+        "分段直箭与每段同列图文"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "分段直箭与每段同列图文。页面主要槽位为四个箭段、四枚图标、日期及短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0068.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0068.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0068.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0032",
+      "name": "单条蛇形波带与六段交替注释",
+      "primary_type": "时间轴页",
+      "tags": [
+        "单条蛇形波带与六段交替注释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "单条蛇形波带与六段交替注释。页面主要槽位为连续上下折弯路径、六个年号、六组短注。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0032.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0032.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0032.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0017",
+      "name": "双层路线与三日期四里程碑",
+      "primary_type": "时间轴页",
+      "tags": [
+        "双层路线与三日期四里程碑"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "双层路线与三日期四里程碑。页面主要槽位为上六标签、三日期、下方四阶段箭带。",
+      "spec": "03_版式规范库/时间轴页/LAY-f0ef71f9b4da0370dddd-p0017.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-f0ef71f9b4da0370dddd-p0017.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/f0ef71f9b4da0370dddd-p0017.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0017",
+      "name": "双折返三横道与外侧事件短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "双折返三横道与外侧事件短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "双折返三横道与外侧事件短注。页面主要槽位为三条相连横道、时间节点、沿道回折的短注。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0017.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0017.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0017.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0039",
+      "name": "双排四列折箭与八段短释",
+      "primary_type": "时间轴页",
+      "tags": [
+        "双排四列折箭与八段短释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "双排四列折箭与八段短释。页面主要槽位为八个日期箭签、八组说明、两行衔接标记。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0039.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0039.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0039.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0085",
+      "name": "四个纵向圆图标与交替日期短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "四个纵向圆图标与交替日期短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "四个纵向圆图标与交替日期短注。页面主要槽位为垂直四个图标、四个日期及短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0085.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0085.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0085.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0021",
+      "name": "四圆照片与底部折箭带",
+      "primary_type": "时间轴页",
+      "tags": [
+        "四圆照片与底部折箭带"
+      ],
+      "density": "中",
+      "image_count": 4,
+      "suggested_max_chars": 125,
+      "composition": "四圆照片与底部折箭带。页面主要槽位为四张圆图、四组上置日期短释、底部四段箭带。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0021.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0021.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0021.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0084",
+      "name": "四段斜日期带与交替线标短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "四段斜日期带与交替线标短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "四段斜日期带与交替线标短注。页面主要槽位为四个箭斜签、图标、五组标题及短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0084.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0084.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0084.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0006",
+      "name": "四等宽日期标题卡",
+      "primary_type": "时间轴页",
+      "tags": [
+        "四等宽日期标题卡"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "四等宽日期标题卡。页面主要槽位为四个日期标题带、四个列表正文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0006.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0006.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0006.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0055",
+      "name": "四级递升图形与阶梯解读",
+      "primary_type": "时间轴页",
+      "tags": [
+        "四级递升图形与阶梯解读"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "四级递升图形与阶梯解读。页面主要槽位为四个逐步抬高的人物图形、四组年份短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0055.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0055.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0055.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0036",
+      "name": "四阶箭带导读与下横幅编号",
+      "primary_type": "时间轴页",
+      "tags": [
+        "四阶箭带导读与下横幅编号"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 125,
+      "composition": "四阶箭带导读与下横幅编号。页面主要槽位为四个日期箭头及短文、四个编号、一张底部宽图。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0036.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0036.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0036.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0053",
+      "name": "圆形日期牌与上方五张图像",
+      "primary_type": "时间轴页",
+      "tags": [
+        "圆形日期牌与上方五张图像"
+      ],
+      "density": "中",
+      "image_count": 5,
+      "suggested_max_chars": 125,
+      "composition": "圆形日期牌与上方五张图像。页面主要槽位为五张小图、五个圆日期、同圆内简释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0053.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0053.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0053.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0083",
+      "name": "圆端日期线与上下短杆图签",
+      "primary_type": "时间轴页",
+      "tags": [
+        "圆端日期线与上下短杆图签"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "圆端日期线与上下短杆图签。页面主要槽位为粗圆端轴、五个连线节点、图标和日期。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0083.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0083.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0083.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0095",
+      "name": "垂直中轴七枚年份旗与双侧说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "垂直中轴七枚年份旗与双侧说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "垂直中轴七枚年份旗与双侧说明。页面主要槽位为中轴、七个年份旗、七组图标或文字注释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0095.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0095.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0095.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0030",
+      "name": "垂直中轴与交替胶囊说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "垂直中轴与交替胶囊说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "垂直中轴与交替胶囊说明。页面主要槽位为中轴连线、五个点、五个带日期文字的胶囊。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0030.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0030.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0030.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0010",
+      "name": "山峰图形与顶部年份索引",
+      "primary_type": "时间轴页",
+      "tags": [
+        "山峰图形与顶部年份索引"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "山峰图形与顶部年份索引。页面主要槽位为锯齿山峰、顶部五年份、纵引线、五组短注。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0010.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0010.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0010.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0001",
+      "name": "山形轮廓上四节点与竖引注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "山形轮廓上四节点与竖引注"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 125,
+      "composition": "山形轮廓上四节点与竖引注。页面主要槽位为通栏标题、山形轮廓、四个圆节点与上方日期短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0001.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0001.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0001.png",
+      "secondary_types": [
+        "封面页"
+      ]
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0057",
+      "name": "左主圆图与四个交替图文竖胶囊",
+      "primary_type": "时间轴页",
+      "tags": [
+        "左主圆图与四个交替图文竖胶囊"
+      ],
+      "density": "中",
+      "image_count": 5,
+      "suggested_max_chars": 125,
+      "composition": "左主圆图与四个交替图文竖胶囊。页面主要槽位为一张起始图、四个胶囊图槽及年份、短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0057.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0057.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0057.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0018",
+      "name": "左侧攀登图与右递升三节点",
+      "primary_type": "时间轴页",
+      "tags": [
+        "左侧攀登图与右递升三节点"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "左侧攀登图与右递升三节点。页面主要槽位为左图形、右侧三组日期签及说明。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0018.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0018.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0018.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0016",
+      "name": "左图中导读与右侧三节点计划",
+      "primary_type": "时间轴页",
+      "tags": [
+        "三分区",
+        "竖向节点",
+        "图片导读"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 150,
+      "composition": "左侧竖图与中间题签形成连排双块，右边用细竖线和三枚节点排列步骤。",
+      "spec": "03_版式规范库/时间轴页/LAY-6b653f327da2c96192d6-p0016.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-6b653f327da2c96192d6-p0016.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/6b653f327da2c96192d6-p0016.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0015",
+      "name": "左图叠题签与右侧三段计划",
+      "primary_type": "时间轴页",
+      "tags": [
+        "跨栏叠层",
+        "三段计划",
+        "左辅右主"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 155,
+      "composition": "左通高图（让图片铺满侧栏），叠加题签（横跨图边、承载标题和导语），阶段列表（三组由上至下排列）。",
+      "spec": "03_版式规范库/时间轴页/LAY-73b2494d03e1bd3f27e7-p0015.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-73b2494d03e1bd3f27e7-p0015.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/73b2494d03e1bd3f27e7-p0015.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0041",
+      "name": "左圆图与右侧三段日期箭头",
+      "primary_type": "时间轴页",
+      "tags": [
+        "左圆图与右侧三段日期箭头"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 125,
+      "composition": "左圆图与右侧三段日期箭头。页面主要槽位为左单圆图，右三段日期箭头及短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0041.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0041.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0041.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0022",
+      "name": "左总节点与六个交错横向分项",
+      "primary_type": "时间轴页",
+      "tags": [
+        "左总节点与六个交错横向分项"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "左总节点与六个交错横向分项。页面主要槽位为左圆图标、右三对图标日期及短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0022.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0022.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0022.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0046",
+      "name": "左端主圆图与蛇形连接的六个图标",
+      "primary_type": "时间轴页",
+      "tags": [
+        "左端主圆图与蛇形连接的六个图标"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 125,
+      "composition": "左端主圆图与蛇形连接的六个图标。页面主要槽位为一张起始照片、蛇形路径、六个图标和注释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0046.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0046.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0046.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0007",
+      "name": "巨幅波浪线与交替年份圆",
+      "primary_type": "时间轴页",
+      "tags": [
+        "巨幅波浪线与交替年份圆"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "巨幅波浪线与交替年份圆。页面主要槽位为波浪线、五个年份圆、五组外侧短释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0007.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0007.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0007.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0071",
+      "name": "底线五支高低杆文本牌",
+      "primary_type": "时间轴页",
+      "tags": [
+        "底线五支高低杆文本牌"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "底线五支高低杆文本牌。页面主要槽位为五个带序号的竖文牌、五根杆、一条底线。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0071.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0071.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0071.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0019",
+      "name": "底部四段连拱与上置时间节点说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "底部四段连拱",
+        "上置时间节点说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "四个时间节点横排，底部时间标签叠成连续拱形，上方逐节点对接解释。",
+      "spec": "03_版式规范库/时间轴页/LAY-53aa704d758c3f60934b-p0019.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-53aa704d758c3f60934b-p0019.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/53aa704d758c3f60934b-p0019.png",
+      "secondary_types": [
+        "流程图页"
+      ]
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0028",
+      "name": "底部基线与上下错落的五个环形图文点",
+      "primary_type": "时间轴页",
+      "tags": [
+        "底部基线与上下错落的五个环形图文点"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "底部基线与上下错落的五个环形图文点。页面主要槽位为底线、五个联接点、五个内嵌短文的年份圆。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0028.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0028.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0028.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0072",
+      "name": "底部引期的上阶梯四节点",
+      "primary_type": "时间轴页",
+      "tags": [
+        "底部引期的上阶梯四节点"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "底部引期的上阶梯四节点。页面主要槽位为四阶平顶路径、四个图标、四条上置短注、底部日期。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0072.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0072.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0072.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0020",
+      "name": "底部进度线与三条斜引线",
+      "primary_type": "时间轴页",
+      "tags": [
+        "底部进度线与三条斜引线"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "底部进度线与三条斜引线。页面主要槽位为上方导语、三组节点注释、终点标签。",
+      "spec": "03_版式规范库/时间轴页/LAY-9240195ea213f1e669de-p0020.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-9240195ea213f1e669de-p0020.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/9240195ea213f1e669de-p0020.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0012",
+      "name": "弯道上的五个异径定位点",
+      "primary_type": "时间轴页",
+      "tags": [
+        "弯道上的五个异径定位点"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "弯道上的五个异径定位点。页面主要槽位为曲线路径、五个日期定位点、五组外侧注释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0012.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0012.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0012.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0096",
+      "name": "斜升圆节点群与两侧短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "斜升圆节点群与两侧短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "斜升圆节点群与两侧短注。页面主要槽位为七枚大小圆图标、分段斜线、四组外侧短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0096.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0096.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0096.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0047",
+      "name": "斜向增长折线与四个圈内年份",
+      "primary_type": "时间轴页",
+      "tags": [
+        "斜向增长折线与四个圈内年份"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "斜向增长折线与四个圈内年份。页面主要槽位为粗折线、四个年份圆、四组短注、右上终点。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0047.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0047.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0047.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0043",
+      "name": "斜线串联六张小圆图与交错短文",
+      "primary_type": "时间轴页",
+      "tags": [
+        "斜线串联六张小圆图与交错短文"
+      ],
+      "density": "中",
+      "image_count": 6,
+      "suggested_max_chars": 125,
+      "composition": "斜线串联六张小圆图与交错短文。页面主要槽位为六张小圆图、六个年份和短段、斜向路径。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0043.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0043.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0043.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0027",
+      "name": "方角折返箭带与五个进度注释",
+      "primary_type": "时间轴页",
+      "tags": [
+        "方角折返箭带与五个进度注释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "方角折返箭带与五个进度注释。页面主要槽位为多段直角路径、五个日期圆、五组短注。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0027.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0027.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0027.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0008",
+      "name": "日期胶囊带与上下交错图标说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "日期胶囊带与上下交错图标说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "日期胶囊带与上下交错图标说明。页面主要槽位为六个日期胶囊、相应图标、短标题及正文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0008.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0008.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0008.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0016",
+      "name": "柔性升阶路径与四组浮动短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "柔性升阶路径与四组浮动短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "柔性升阶路径与四组浮动短注。页面主要槽位为弯曲上升线、四个日期签、四段说明。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0016.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0016.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0016.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0074",
+      "name": "横向开口圆节点与折角注释",
+      "primary_type": "时间轴页",
+      "tags": [
+        "横向开口圆节点与折角注释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "横向开口圆节点与折角注释。页面主要槽位为五个开口圆图标、五组折角线及短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0074.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0074.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0074.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0073",
+      "name": "横排圆标的反向伸杆注释",
+      "primary_type": "时间轴页",
+      "tags": [
+        "横排圆标的反向伸杆注释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "横排圆标的反向伸杆注释。页面主要槽位为六枚同轴圆图标、六支引杆、六组短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0073.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0073.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0073.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0063",
+      "name": "横轴五个方形日期卡与旁注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "横轴五个方形日期卡与旁注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "横轴五个方形日期卡与旁注。页面主要槽位为水平轴、五个方卡和五组说明。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0063.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0063.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0063.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0064",
+      "name": "气泡时间轴与五段上下短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "气泡时间轴与五段上下短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "气泡时间轴与五段上下短注。页面主要槽位为水平时间线、五个短文气泡、五个日期。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0064.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0064.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0064.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0044",
+      "name": "水平基线与五支高低棒棒糖年份",
+      "primary_type": "时间轴页",
+      "tags": [
+        "水平基线与五支高低棒棒糖年份"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "水平基线与五支高低棒棒糖年份。页面主要槽位为底轴、五根竖杆、五个圆形年份和旁注。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0044.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0044.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0044.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0069",
+      "name": "水平日期条与上下交替细杆图标注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "水平日期条与上下交替细杆图标注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "水平日期条与上下交替细杆图标注。页面主要槽位为长日期条、五个图标、五组说明。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0069.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0069.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0069.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0005",
+      "name": "水平虚实轴与八条交替长注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "水平虚实轴与八条交替长注"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "水平虚实轴与八条交替长注。页面主要槽位为横线、两侧起止短标签、八组上下注释。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0005.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0005.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0005.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0075",
+      "name": "波谷波峰内嵌编号图标",
+      "primary_type": "时间轴页",
+      "tags": [
+        "波谷波峰内嵌编号图标"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "波谷波峰内嵌编号图标。页面主要槽位为折返波形、六个图标、六则高低交替说明。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0075.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0075.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0075.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0086",
+      "name": "竖轴双分区与左侧双卡说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "竖轴双分区与左侧双卡说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "竖轴双分区与左侧双卡说明。页面主要槽位为中轴两点、左侧两块日期图文卡、右侧补充。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0086.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0086.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0086.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0088",
+      "name": "竖轴对侧圆标与交替题卡",
+      "primary_type": "时间轴页",
+      "tags": [
+        "竖轴对侧圆标与交替题卡"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "竖轴对侧圆标与交替题卡。页面主要槽位为垂直节点、两至三组标题卡、对侧圆图标、日期。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0088.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0088.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0088.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0077",
+      "name": "虚实横轴与五个交替图标短段",
+      "primary_type": "时间轴页",
+      "tags": [
+        "虚实横轴与五个交替图标短段"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "虚实横轴与五个交替图标短段。页面主要槽位为五枚圆图标、五条引线、五个日期与短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0077.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0077.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0077.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0020",
+      "name": "起伏顶线与五段落地柱卡",
+      "primary_type": "时间轴页",
+      "tags": [
+        "起伏顶线与五段落地柱卡"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "起伏顶线与五段落地柱卡。页面主要槽位为五枚顶端图标、五组柱内年份说明、趋势箭头。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0020.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0020.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0020.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0065",
+      "name": "连锁圆环节点与下方高低说明",
+      "primary_type": "时间轴页",
+      "tags": [
+        "连锁圆环节点与下方高低说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "连锁圆环节点与下方高低说明。页面主要槽位为五个圆环节点、五个日期与短注。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0065.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0065.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0065.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0082",
+      "name": "通长日期条与交错图标及短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "通长日期条与交错图标及短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "通长日期条与交错图标及短注。页面主要槽位为日期轴、六枚交替图标、六组文字及竖线。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0082.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0082.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0082.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0045",
+      "name": "铅笔形上轴与五组高低图标解释",
+      "primary_type": "时间轴页",
+      "tags": [
+        "铅笔形上轴与五组高低图标解释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "铅笔形上轴与五组高低图标解释。页面主要槽位为铅笔分段日期、五枚图标和短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0045.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0045.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0045.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0015",
+      "name": "错高的三张定位照片与短注",
+      "primary_type": "时间轴页",
+      "tags": [
+        "错高的三张定位照片与短注"
+      ],
+      "density": "中",
+      "image_count": 3,
+      "suggested_max_chars": 125,
+      "composition": "错高的三张定位照片与短注。页面主要槽位为三张位置图、三个日期及正文、边角路径图形。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0015.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0015.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0015.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0026",
+      "name": "长红线两侧交替竖旗年份",
+      "primary_type": "时间轴页",
+      "tags": [
+        "长红线两侧交替竖旗年份"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "长红线两侧交替竖旗年份。页面主要槽位为中央横线、五支竖旗、年份与标题短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0026.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0026.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0026.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0042",
+      "name": "顶端箭带与五个交错下接短段",
+      "primary_type": "时间轴页",
+      "tags": [
+        "顶端箭带与五个交错下接短段"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "顶端箭带与五个交错下接短段。页面主要槽位为上部时间箭带、五个日期、下方五条短文。",
+      "spec": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0042.json",
+      "prompt": "03_版式规范库/时间轴页/LAY-05f538cba85815a46203-p0042.prompt.md",
+      "reference_image": "02_页面参考图/时间轴页/05f538cba85815a46203-p0042.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0009",
+      "name": "三层叠置对话框",
+      "primary_type": "核心观点页",
+      "tags": [
+        "三层叠置对话框"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 100,
+      "composition": "三层叠置对话框。页面主要槽位为提示图标、问题题签、主对话正文。",
+      "spec": "03_版式规范库/核心观点页/LAY-9240195ea213f1e669de-p0009.json",
+      "prompt": "03_版式规范库/核心观点页/LAY-9240195ea213f1e669de-p0009.prompt.md",
+      "reference_image": "02_页面参考图/核心观点页/9240195ea213f1e669de-p0009.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0010",
+      "name": "上方三个荣誉标签与下方指标证据",
+      "primary_type": "案例展示页",
+      "tags": [
+        "上方三个荣誉标签与下方指标证据"
+      ],
+      "density": "高",
+      "image_count": 5,
+      "suggested_max_chars": 155,
+      "composition": "上方三个荣誉标签与下方指标证据。页面主要槽位为上方标题三签，下左四指标、下右叠放证书。",
+      "spec": "03_版式规范库/案例展示页/LAY-f0ef71f9b4da0370dddd-p0010.json",
+      "prompt": "03_版式规范库/案例展示页/LAY-f0ef71f9b4da0370dddd-p0010.prompt.md",
+      "reference_image": "02_页面参考图/案例展示页/f0ef71f9b4da0370dddd-p0010.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0002",
+      "name": "宽幅证据图与右双段侧栏",
+      "primary_type": "案例展示页",
+      "tags": [
+        "横幅证据",
+        "右侧栏",
+        "图下说明"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 130,
+      "composition": "页标题组（放主体与一行导语），横幅图与图注（横图贴左，上图下说明），右侧双说明（两组短标题和摘要垂直分布）。",
+      "spec": "03_版式规范库/案例展示页/LAY-04e2874dc3e3de9799a0-p0002.json",
+      "prompt": "03_版式规范库/案例展示页/LAY-04e2874dc3e3de9799a0-p0002.prompt.md",
+      "reference_image": "02_页面参考图/案例展示页/04e2874dc3e3de9799a0-p0002.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0024",
+      "name": "左双层案例与右侧等高配图",
+      "primary_type": "案例展示页",
+      "tags": [
+        "左文右图",
+        "上下双框",
+        "行动提示"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 118,
+      "composition": "左栏上下并置案例说明与行动提示，右侧一张图从上框顶线附近贯穿两框总高度。",
+      "spec": "03_版式规范库/案例展示页/LAY-dd6ba708765449126df5-p0024.json",
+      "prompt": "03_版式规范库/案例展示页/LAY-dd6ba708765449126df5-p0024.prompt.md",
+      "reference_image": "02_页面参考图/案例展示页/dd6ba708765449126df5-p0024.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0007",
+      "name": "左短文与右上下证据组",
+      "primary_type": "案例展示页",
+      "tags": [
+        "左短文与右上下证据组"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 155,
+      "composition": "左短文与右上下证据组。页面主要槽位为左标题短文，右编号引线、重点框、次级标题短文。",
+      "spec": "03_版式规范库/案例展示页/LAY-9240195ea213f1e669de-p0007.json",
+      "prompt": "03_版式规范库/案例展示页/LAY-9240195ea213f1e669de-p0007.prompt.md",
+      "reference_image": "02_页面参考图/案例展示页/9240195ea213f1e669de-p0007.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0022",
+      "name": "案例上框内嵌小图与下方行动条",
+      "primary_type": "案例展示页",
+      "tags": [
+        "嵌入配图",
+        "上下双区",
+        "案例与行动"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 125,
+      "composition": "横向上框共享案例内容与小图，下框是独立的行动提示。上框正文占主要宽度，小图在右侧。",
+      "spec": "03_版式规范库/案例展示页/LAY-dd6ba708765449126df5-p0022.json",
+      "prompt": "03_版式规范库/案例展示页/LAY-dd6ba708765449126df5-p0022.prompt.md",
+      "reference_image": "02_页面参考图/案例展示页/dd6ba708765449126df5-p0022.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0023",
+      "name": "通栏案例说明与独立行动框",
+      "primary_type": "案例展示页",
+      "tags": [
+        "上下双框",
+        "全文案例",
+        "行动提示"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 160,
+      "composition": "标题下垂直堆叠两张通栏文本框，上框含案例小标题与正文，下框只呈现可执行建议。",
+      "spec": "03_版式规范库/案例展示页/LAY-dd6ba708765449126df5-p0023.json",
+      "prompt": "03_版式规范库/案例展示页/LAY-dd6ba708765449126df5-p0023.prompt.md",
+      "reference_image": "02_页面参考图/案例展示页/dd6ba708765449126df5-p0023.png"
+    },
+    {
+      "layout_id": "LAY-04648dc66883fcfd6a4b-p0018",
+      "name": "通栏题签与单栏条文要点",
+      "primary_type": "案例展示页",
+      "tags": [
+        "通栏题签与单栏条文要点"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 155,
+      "composition": "通栏题签与单栏条文要点。页面主要槽位为通栏标题、单栏列表。",
+      "spec": "03_版式规范库/案例展示页/LAY-04648dc66883fcfd6a4b-p0018.json",
+      "prompt": "03_版式规范库/案例展示页/LAY-04648dc66883fcfd6a4b-p0018.prompt.md",
+      "reference_image": "02_页面参考图/案例展示页/04648dc66883fcfd6a4b-p0018.png"
+    },
+    {
+      "layout_id": "LAY-04648dc66883fcfd6a4b-p0010",
+      "name": "通栏题签与左要点右配图",
+      "primary_type": "案例展示页",
+      "tags": [
+        "通栏题签与左要点右配图"
+      ],
+      "density": "高",
+      "image_count": 1,
+      "suggested_max_chars": 155,
+      "composition": "通栏题签与左要点右配图。页面主要槽位为通栏标题、左列表、右单图。",
+      "spec": "03_版式规范库/案例展示页/LAY-04648dc66883fcfd6a4b-p0010.json",
+      "prompt": "03_版式规范库/案例展示页/LAY-04648dc66883fcfd6a4b-p0010.prompt.md",
+      "reference_image": "02_页面参考图/案例展示页/04648dc66883fcfd6a4b-p0010.png",
+      "secondary_types": [
+        "图文页"
+      ]
+    },
+    {
+      "layout_id": "LAY-04648dc66883fcfd6a4b-p0011",
+      "name": "通栏题签与左配图右要点",
+      "primary_type": "案例展示页",
+      "tags": [
+        "通栏题签与左配图右要点"
+      ],
+      "density": "高",
+      "image_count": 1,
+      "suggested_max_chars": 155,
+      "composition": "通栏题签与左配图右要点。页面主要槽位为通栏标题、左单图、右列表。",
+      "spec": "03_版式规范库/案例展示页/LAY-04648dc66883fcfd6a4b-p0011.json",
+      "prompt": "03_版式规范库/案例展示页/LAY-04648dc66883fcfd6a4b-p0011.prompt.md",
+      "reference_image": "02_页面参考图/案例展示页/04648dc66883fcfd6a4b-p0011.png",
+      "secondary_types": [
+        "图文页"
+      ]
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0010",
+      "name": "上箭头短注与下部三图流程",
+      "primary_type": "流程图页",
+      "tags": [
+        "三组步骤",
+        "底部连排图",
+        "双带"
+      ],
+      "density": "中",
+      "image_count": 3,
+      "suggested_max_chars": 138,
+      "composition": "步骤标题条（短箭头与步名交错，说明贴近步名），三步配图（底带内放三张接近等幅配图）。",
+      "spec": "03_版式规范库/流程图页/LAY-aaca566281fcabcdedaf-p0010.json",
+      "prompt": "03_版式规范库/流程图页/LAY-aaca566281fcabcdedaf-p0010.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/aaca566281fcabcdedaf-p0010.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0098",
+      "name": "五枚交错六边形图标与下垂说明",
+      "primary_type": "流程图页",
+      "tags": [
+        "五枚交错六边形图标与下垂说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 120,
+      "composition": "五枚交错六边形图标与下垂说明。页面主要槽位为五枚六边形图标、五条短说明及竖引线。",
+      "spec": "03_版式规范库/流程图页/LAY-05f538cba85815a46203-p0098.json",
+      "prompt": "03_版式规范库/流程图页/LAY-05f538cba85815a46203-p0098.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/05f538cba85815a46203-p0098.png"
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0004",
+      "name": "五节点折线与上下交替注解",
+      "primary_type": "流程图页",
+      "tags": [
+        "五步折线",
+        "五枚编号",
+        "交替注解"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 175,
+      "composition": "页标题（在正文结构上方居中），五节点折线（五个同尺寸节点沿折线错高排开），交替短注（奇数节点说明在下，偶数在上）。",
+      "spec": "03_版式规范库/流程图页/LAY-aaca566281fcabcdedaf-p0004.json",
+      "prompt": "03_版式规范库/流程图页/LAY-aaca566281fcabcdedaf-p0004.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/aaca566281fcabcdedaf-p0004.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0005",
+      "name": "四个悬挂图钉与共用通栏说明框",
+      "primary_type": "流程图页",
+      "tags": [
+        "四个悬挂图钉与共用通栏说明框"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 120,
+      "composition": "四个悬挂图钉与共用通栏说明框。页面主要槽位为四枚图标、四步编号和短释、一个通栏外框。",
+      "spec": "03_版式规范库/流程图页/LAY-37a97842b2c95a370505-p0005.json",
+      "prompt": "03_版式规范库/流程图页/LAY-37a97842b2c95a370505-p0005.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/37a97842b2c95a370505-p0005.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0080",
+      "name": "四个短矩形图标卡与下接点注",
+      "primary_type": "流程图页",
+      "tags": [
+        "四个短矩形图标卡与下接点注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 120,
+      "composition": "四个短矩形图标卡与下接点注。页面主要槽位为四图标卡、四段短文、四个点及连线。",
+      "spec": "03_版式规范库/流程图页/LAY-05f538cba85815a46203-p0080.json",
+      "prompt": "03_版式规范库/流程图页/LAY-05f538cba85815a46203-p0080.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/05f538cba85815a46203-p0080.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0013",
+      "name": "四段圆弧箭带与底部短注",
+      "primary_type": "流程图页",
+      "tags": [
+        "四段圆弧箭带与底部短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 120,
+      "composition": "四段圆弧箭带与底部短注。页面主要槽位为四段图标日期、连续箭头、四个短释。",
+      "spec": "03_版式规范库/流程图页/LAY-05f538cba85815a46203-p0013.json",
+      "prompt": "03_版式规范库/流程图页/LAY-05f538cba85815a46203-p0013.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/05f538cba85815a46203-p0013.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0010",
+      "name": "四段箭带与上下交替注释",
+      "primary_type": "流程图页",
+      "tags": [
+        "四步箭带",
+        "交替注释",
+        "线性顺序"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 140,
+      "composition": "中央用四枚连续箭头形成主轴，阶段详情从第一段开始按下、上、下、上的顺序交替布置。",
+      "spec": "03_版式规范库/流程图页/LAY-6b653f327da2c96192d6-p0010.json",
+      "prompt": "03_版式规范库/流程图页/LAY-6b653f327da2c96192d6-p0010.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/6b653f327da2c96192d6-p0010.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0013",
+      "name": "四竖框与三箭头横向流程",
+      "primary_type": "流程图页",
+      "tags": [
+        "四步",
+        "等宽节点",
+        "箭头串联"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 72,
+      "composition": "画面中段横排四个同形纵向框，三枚箭头位于相邻节点间，文字垂直居中。",
+      "spec": "03_版式规范库/流程图页/LAY-dd6ba708765449126df5-p0013.json",
+      "prompt": "03_版式规范库/流程图页/LAY-dd6ba708765449126df5-p0013.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/dd6ba708765449126df5-p0013.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0005",
+      "name": "四节点左右交替叙述",
+      "primary_type": "流程图页",
+      "tags": [
+        "交替节点",
+        "曲线接续",
+        "双侧注释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 120,
+      "composition": "四枚小节点按高低位置左右错落，成对的弧线给出连续方向，外侧分接四条短注释。",
+      "spec": "03_版式规范库/流程图页/LAY-dd6ba708765449126df5-p0005.json",
+      "prompt": "03_版式规范库/流程图页/LAY-dd6ba708765449126df5-p0005.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/dd6ba708765449126df5-p0005.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0021",
+      "name": "四节点折箭与末项强调",
+      "primary_type": "流程图页",
+      "tags": [
+        "四节点折箭",
+        "末项强调"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "横向并列四个折箭节点，内嵌编号、图标、标题、短释，末项加重。",
+      "spec": "03_版式规范库/流程图页/LAY-53aa704d758c3f60934b-p0021.json",
+      "prompt": "03_版式规范库/流程图页/LAY-53aa704d758c3f60934b-p0021.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/53aa704d758c3f60934b-p0021.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0019",
+      "name": "错位拼片箭带与单段导语",
+      "primary_type": "流程图页",
+      "tags": [
+        "错位拼片箭带与单段导语"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 120,
+      "composition": "错位拼片箭带与单段导语。页面主要槽位为两层错起箭带、六组图标日期、右上短文。",
+      "spec": "03_版式规范库/流程图页/LAY-05f538cba85815a46203-p0019.json",
+      "prompt": "03_版式规范库/流程图页/LAY-05f538cba85815a46203-p0019.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/05f538cba85815a46203-p0019.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0017",
+      "name": "长轮廓箭头内四项与下接短注",
+      "primary_type": "流程图页",
+      "tags": [
+        "长轮廓箭头内四项与下接短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 120,
+      "composition": "长轮廓箭头内四项与下接短注。页面主要槽位为一条箭头、四枚图标题签、四组下方说明。",
+      "spec": "03_版式规范库/流程图页/LAY-9240195ea213f1e669de-p0017.json",
+      "prompt": "03_版式规范库/流程图页/LAY-9240195ea213f1e669de-p0017.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/9240195ea213f1e669de-p0017.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0028",
+      "name": "顶栏横幅图与下方三阶段说明",
+      "primary_type": "流程图页",
+      "tags": [
+        "全宽横幅",
+        "三阶段",
+        "图上文下"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 95,
+      "composition": "页眉之下用一张近全宽图片确定视觉主轴，图片下方横排三个编号说明区，箭头穿过列间。",
+      "spec": "03_版式规范库/流程图页/LAY-dd6ba708765449126df5-p0028.json",
+      "prompt": "03_版式规范库/流程图页/LAY-dd6ba708765449126df5-p0028.prompt.md",
+      "reference_image": "02_页面参考图/流程图页/dd6ba708765449126df5-p0028.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0002",
+      "name": "中轴标题与二乘二目录胶囊",
+      "primary_type": "目录页",
+      "tags": [
+        "中轴标题与二乘二目录胶囊"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 88,
+      "composition": "中轴标题与二乘二目录胶囊。页面主要槽位为背景图、目录题签、四组编号条目。",
+      "spec": "03_版式规范库/目录页/LAY-37a97842b2c95a370505-p0002.json",
+      "prompt": "03_版式规范库/目录页/LAY-37a97842b2c95a370505-p0002.prompt.md",
+      "reference_image": "02_页面参考图/目录页/37a97842b2c95a370505-p0002.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0002",
+      "name": "中轴标题与五等宽目录卡",
+      "primary_type": "目录页",
+      "tags": [
+        "五等宽栏",
+        "编号导航",
+        "单排卡片"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 65,
+      "composition": "上方居中放总标题，下方用五张同构卡片横排，每卡把编号、章节名和可选副标上下叠放。",
+      "spec": "03_版式规范库/目录页/LAY-dd6ba708765449126df5-p0002.json",
+      "prompt": "03_版式规范库/目录页/LAY-dd6ba708765449126df5-p0002.prompt.md",
+      "reference_image": "02_页面参考图/目录页/dd6ba708765449126df5-p0002.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0002",
+      "name": "左上目录题签与二乘二编号索引",
+      "primary_type": "目录页",
+      "tags": [
+        "左上目录题签与二乘二编号索引"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 88,
+      "composition": "左上目录题签与二乘二编号索引。页面主要槽位为上方目录题签，四组圆形编号、标题、短释。",
+      "spec": "03_版式规范库/目录页/LAY-9240195ea213f1e669de-p0002.json",
+      "prompt": "03_版式规范库/目录页/LAY-9240195ea213f1e669de-p0002.prompt.md",
+      "reference_image": "02_页面参考图/目录页/9240195ea213f1e669de-p0002.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0002",
+      "name": "左上目录题签与四张横排目录卡",
+      "primary_type": "目录页",
+      "tags": [
+        "左上目录题签与四张横排目录卡"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 88,
+      "composition": "左上目录题签与四张横排目录卡。页面主要槽位为背景图、左上题签、四个序号和标题短释卡。",
+      "spec": "03_版式规范库/目录页/LAY-f0ef71f9b4da0370dddd-p0002.json",
+      "prompt": "03_版式规范库/目录页/LAY-f0ef71f9b4da0370dddd-p0002.prompt.md",
+      "reference_image": "02_页面参考图/目录页/f0ef71f9b4da0370dddd-p0002.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0002",
+      "name": "左上题签与四张跨界目录卡",
+      "primary_type": "目录页",
+      "tags": [
+        "左上题签",
+        "四张跨界目录卡"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 110,
+      "composition": "上部背景图、下部净色底，四张卡跨越上下分界。",
+      "spec": "03_版式规范库/目录页/LAY-53aa704d758c3f60934b-p0002.json",
+      "prompt": "03_版式规范库/目录页/LAY-53aa704d758c3f60934b-p0002.prompt.md",
+      "reference_image": "02_页面参考图/目录页/53aa704d758c3f60934b-p0002.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0002",
+      "name": "左侧目录标签与四行编号索引",
+      "primary_type": "目录页",
+      "tags": [
+        "编号列",
+        "双行条目",
+        "左题右目"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 85,
+      "composition": "左区大字只承担目录标识，右区四行并排编号和双行章节名称。",
+      "spec": "03_版式规范库/目录页/LAY-6b653f327da2c96192d6-p0002.json",
+      "prompt": "03_版式规范库/目录页/LAY-6b653f327da2c96192d6-p0002.prompt.md",
+      "reference_image": "02_页面参考图/目录页/6b653f327da2c96192d6-p0002.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0002",
+      "name": "左目录题签与四行大号索引",
+      "primary_type": "目录页",
+      "tags": [
+        "左题右目",
+        "符号编号",
+        "双行索引"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 80,
+      "composition": "目录题签（独立标题和小副标），四行编号（大数字加一枚细分隔符），四组章节名（主名下接一行辅助）。",
+      "spec": "03_版式规范库/目录页/LAY-73b2494d03e1bd3f27e7-p0002.json",
+      "prompt": "03_版式规范库/目录页/LAY-73b2494d03e1bd3f27e7-p0002.prompt.md",
+      "reference_image": "02_页面参考图/目录页/73b2494d03e1bd3f27e7-p0002.png"
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0003",
+      "name": "上置圆章号与居中导读组",
+      "primary_type": "章节页",
+      "tags": [
+        "圆形编号",
+        "中带",
+        "导读段落"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 80,
+      "composition": "序号圆章（放两位编号），中部主副题（各自独立一行），居中导读（正文控制三行）。",
+      "spec": "03_版式规范库/章节页/LAY-aaca566281fcabcdedaf-p0003.json",
+      "prompt": "03_版式规范库/章节页/LAY-aaca566281fcabcdedaf-p0003.prompt.md",
+      "reference_image": "02_页面参考图/章节页/aaca566281fcabcdedaf-p0003.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0003",
+      "name": "上置横幅与中轴章节题组",
+      "primary_type": "章节页",
+      "tags": [
+        "上置横幅",
+        "中轴章节题组"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 65,
+      "composition": "近通栏横图在上，下面沿中轴依次排章节号、标题、导语。",
+      "spec": "03_版式规范库/章节页/LAY-53aa704d758c3f60934b-p0003.json",
+      "prompt": "03_版式规范库/章节页/LAY-53aa704d758c3f60934b-p0003.prompt.md",
+      "reference_image": "02_页面参考图/章节页/53aa704d758c3f60934b-p0003.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0003",
+      "name": "宽留白中轴编号章节页",
+      "primary_type": "章节页",
+      "tags": [
+        "居中编号",
+        "三级标题",
+        "对角框景"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 35,
+      "composition": "上下三层形成中心标题组，编号居中并位于主标题上方，小型辅助说明靠标题框左边线。",
+      "spec": "03_版式规范库/章节页/LAY-dd6ba708765449126df5-p0003.json",
+      "prompt": "03_版式规范库/章节页/LAY-dd6ba708765449126df5-p0003.prompt.md",
+      "reference_image": "02_页面参考图/章节页/dd6ba708765449126df5-p0003.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0003",
+      "name": "居中章节编号与双行导读",
+      "primary_type": "章节页",
+      "tags": [
+        "上置编号",
+        "中心留白",
+        "章节导读"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 55,
+      "composition": "把章节标识、主标题和居中导读上下组织在中央。",
+      "spec": "03_版式规范库/章节页/LAY-6b653f327da2c96192d6-p0003.json",
+      "prompt": "03_版式规范库/章节页/LAY-6b653f327da2c96192d6-p0003.prompt.md",
+      "reference_image": "02_页面参考图/章节页/6b653f327da2c96192d6-p0003.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0003",
+      "name": "左侧斜裁图与右侧章节题组",
+      "primary_type": "章节页",
+      "tags": [
+        "左侧斜裁图与右侧章节题组"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 55,
+      "composition": "左侧斜裁图与右侧章节题组。页面主要槽位为左竖幅图，右章节号签、标题、短导语。",
+      "spec": "03_版式规范库/章节页/LAY-9240195ea213f1e669de-p0003.json",
+      "prompt": "03_版式规范库/章节页/LAY-9240195ea213f1e669de-p0003.prompt.md",
+      "reference_image": "02_页面参考图/章节页/9240195ea213f1e669de-p0003.png"
+    },
+    {
+      "layout_id": "LAY-04e2874dc3e3de9799a0-p0008",
+      "name": "满版图景与中央章节面板",
+      "primary_type": "章节页",
+      "tags": [
+        "全幅背景图",
+        "中心面板",
+        "分级导读"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 60,
+      "composition": "全幅图像（选构图可承受中央大面板遮挡的图片），中心题名区（标题、副题、短题签和导语四层居中）。",
+      "spec": "03_版式规范库/章节页/LAY-04e2874dc3e3de9799a0-p0008.json",
+      "prompt": "03_版式规范库/章节页/LAY-04e2874dc3e3de9799a0-p0008.prompt.md",
+      "reference_image": "02_页面参考图/章节页/04e2874dc3e3de9799a0-p0008.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0003",
+      "name": "满版场景与上置章节签及中轴题组",
+      "primary_type": "章节页",
+      "tags": [
+        "满版场景与上置章节签及中轴题组"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 55,
+      "composition": "满版场景与上置章节签及中轴题组。页面主要槽位为背景图、上置章节签、居中标题与副句。",
+      "spec": "03_版式规范库/章节页/LAY-37a97842b2c95a370505-p0003.json",
+      "prompt": "03_版式规范库/章节页/LAY-37a97842b2c95a370505-p0003.prompt.md",
+      "reference_image": "02_页面参考图/章节页/37a97842b2c95a370505-p0003.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0003",
+      "name": "满版景图中左侧大号与右侧章节题组",
+      "primary_type": "章节页",
+      "tags": [
+        "满版景图中左侧大号与右侧章节题组"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 55,
+      "composition": "满版景图中左侧大号与右侧章节题组。页面主要槽位为背景图、左侧数字和小签、右主标题导语。",
+      "spec": "03_版式规范库/章节页/LAY-f0ef71f9b4da0370dddd-p0003.json",
+      "prompt": "03_版式规范库/章节页/LAY-f0ef71f9b4da0370dddd-p0003.prompt.md",
+      "reference_image": "02_页面参考图/章节页/f0ef71f9b4da0370dddd-p0003.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0003",
+      "name": "题名居中与底部胶囊章节号",
+      "primary_type": "章节页",
+      "tags": [
+        "下置编号",
+        "中轴",
+        "章节副题"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 35,
+      "composition": "主标题（居中放一行章节名），章节副题（紧贴下方放短副题），编号条（填一个简短章节号）。",
+      "spec": "03_版式规范库/章节页/LAY-73b2494d03e1bd3f27e7-p0003.json",
+      "prompt": "03_版式规范库/章节页/LAY-73b2494d03e1bd3f27e7-p0003.prompt.md",
+      "reference_image": "02_页面参考图/章节页/73b2494d03e1bd3f27e7-p0003.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0007",
+      "name": "双段证据框与底部结论",
+      "primary_type": "纯文字页",
+      "tags": [
+        "等宽堆叠",
+        "文本框",
+        "独立结论"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 135,
+      "composition": "在统一页眉下垂直摆放两个等宽说明框，再于底部另起一句结论。",
+      "spec": "03_版式规范库/纯文字页/LAY-dd6ba708765449126df5-p0007.json",
+      "prompt": "03_版式规范库/纯文字页/LAY-dd6ba708765449126df5-p0007.prompt.md",
+      "reference_image": "02_页面参考图/纯文字页/dd6ba708765449126df5-p0007.png"
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0015",
+      "name": "内容横带中的致谢与线间副题",
+      "primary_type": "结束页",
+      "tags": [
+        "致谢横带",
+        "中轴结束语",
+        "双侧细线"
+      ],
+      "density": "低",
+      "image_count": 0,
+      "suggested_max_chars": 55,
+      "composition": "结束语（中央单行大字），线间副题（左右用小线段夹住短副题），补充信息（保留一至两行低权重说明）。",
+      "spec": "03_版式规范库/结束页/LAY-aaca566281fcabcdedaf-p0015.json",
+      "prompt": "03_版式规范库/结束页/LAY-aaca566281fcabcdedaf-p0015.prompt.md",
+      "reference_image": "02_页面参考图/结束页/aaca566281fcabcdedaf-p0015.png"
+    },
+    {
+      "layout_id": "LAY-04648dc66883fcfd6a4b-p0006",
+      "name": "上部要点与下方星形分组示意",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "上部要点与下方星形分组示意"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "上部要点与下方星形分组示意。页面主要槽位为上方题签与要点，下方中央主题、五圆节点及侧注。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-04648dc66883fcfd6a4b-p0006.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-04648dc66883fcfd6a4b-p0006.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/04648dc66883fcfd6a4b-p0006.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0021",
+      "name": "中央六边形环与两侧六项说明",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "中央六边形环与两侧六项说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "中央六边形环与两侧六项说明。页面主要槽位为中央主题、环上六编号、左右各三条短释。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-37a97842b2c95a370505-p0021.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-37a97842b2c95a370505-p0021.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/37a97842b2c95a370505-p0021.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0017",
+      "name": "中央叠层图与四角简注",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "叠层关系",
+        "四处说明",
+        "中部焦点"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "中央斜向堆叠四层，左右各两组短说明，形成上、下两个对读水平带。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-6b653f327da2c96192d6-p0017.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-6b653f327da2c96192d6-p0017.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/6b653f327da2c96192d6-p0017.png"
+    },
+    {
+      "layout_id": "LAY-04648dc66883fcfd6a4b-p0008",
+      "name": "中央椭圆与左右下三向解读",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "中央椭圆与左右下三向解读"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "中央椭圆与左右下三向解读。页面主要槽位为中央论点、外环三点、三组说明。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-04648dc66883fcfd6a4b-p0008.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-04648dc66883fcfd6a4b-p0008.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/04648dc66883fcfd6a4b-p0008.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0005",
+      "name": "中心四层锥体与交错双侧解读",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "中心四层锥体",
+        "交错双侧解读"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 132,
+      "composition": "中心由窄到宽叠四层，四条说明分到左右两组。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0005.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0005.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/53aa704d758c3f60934b-p0005.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0018",
+      "name": "中心圆与左右各三枚环绕节点",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "中心圆与左右各三枚环绕节点"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "中心圆与左右各三枚环绕节点。页面主要槽位为中央主题、六枚环绕图标、六组外侧短注。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-9240195ea213f1e669de-p0018.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-9240195ea213f1e669de-p0018.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/9240195ea213f1e669de-p0018.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0009",
+      "name": "中心大圆与四象限标签外注",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "中心大圆与四象限标签外注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "中心大圆与四象限标签外注。页面主要槽位为中央主题、四个横签、外侧四组文字。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-f0ef71f9b4da0370dddd-p0009.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-f0ef71f9b4da0370dddd-p0009.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/f0ef71f9b4da0370dddd-p0009.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0010",
+      "name": "中心示意图与两翼六条镜像注释",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "中心示意图",
+        "两翼六条镜像注释"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 168,
+      "composition": "中央图形居中，两翼各排三条编号说明。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0010.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0010.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/53aa704d758c3f60934b-p0010.png"
+    },
+    {
+      "layout_id": "LAY-9240195ea213f1e669de-p0006",
+      "name": "中间双弧与四角说明",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "中间双弧与四角说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "中间双弧与四角说明。页面主要槽位为两段独立弧形，四组小标题与短释。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-9240195ea213f1e669de-p0006.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-9240195ea213f1e669de-p0006.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/9240195ea213f1e669de-p0006.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0022",
+      "name": "双圆形父节点各接双子项",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "双圆形父节点各接双子项"
+      ],
+      "density": "中",
+      "image_count": 2,
+      "suggested_max_chars": 148,
+      "composition": "上排两张圆图作为父节点，各用分叉线接两个子项，下排共四组。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0022.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0022.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/53aa704d758c3f60934b-p0022.png",
+      "secondary_types": [
+        "图文页"
+      ]
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0015",
+      "name": "双核心并列与左右三叶分支",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "双核心并列与左右三叶分支"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "双核心并列与左右三叶分支。页面主要槽位为中心两个主节点、外围六标签、上方题签及下方注释。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-f0ef71f9b4da0370dddd-p0015.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-f0ef71f9b4da0370dddd-p0015.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/f0ef71f9b4da0370dddd-p0015.png"
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0011",
+      "name": "右主圆图与左四条汇聚说明",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "单图汇聚",
+        "四项说明",
+        "斜向连线"
+      ],
+      "density": "中",
+      "image_count": 1,
+      "suggested_max_chars": 150,
+      "composition": "右侧圆图（把主体裁入一张圆图），四枚侧图标（沿纵轴分行放标记并连向主图），四条特征（标题与短段向图标右齐）。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-aaca566281fcabcdedaf-p0011.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-aaca566281fcabcdedaf-p0011.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/aaca566281fcabcdedaf-p0011.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0014",
+      "name": "四瓣编号核心与同侧双解释",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "四瓣编号核心与同侧双解释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "四瓣编号核心与同侧双解释。页面主要槽位为中央题签、四个编号节点、左侧两组注释。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-37a97842b2c95a370505-p0014.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-37a97842b2c95a370505-p0014.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/37a97842b2c95a370505-p0014.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0006",
+      "name": "四节点中心矩阵与外侧注释",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "二乘二矩阵",
+        "四向注释",
+        "内外分区"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 145,
+      "composition": "中央二乘二方块放序号或图标，四条标题和短段分别放在其外侧。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-6b653f327da2c96192d6-p0006.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-6b653f327da2c96192d6-p0006.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/6b653f327da2c96192d6-p0006.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0106",
+      "name": "多向交错短箭与两侧说明",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "多向交错短箭与两侧说明"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "多向交错短箭与两侧说明。页面主要槽位为五枚相接箭块、图标、两侧五组短文。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-05f538cba85815a46203-p0106.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-05f538cba85815a46203-p0106.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/05f538cba85815a46203-p0106.png"
+    },
+    {
+      "layout_id": "LAY-aaca566281fcabcdedaf-p0008",
+      "name": "左主体题注与右侧三编号细节",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "左总右分",
+        "三条编号",
+        "框线分区"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 135,
+      "composition": "主体框（放中心标题和短段，右上角可引出标记），编号列表（三枚圆号与三组短文统一左对齐）。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-aaca566281fcabcdedaf-p0008.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-aaca566281fcabcdedaf-p0008.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/aaca566281fcabcdedaf-p0008.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0011",
+      "name": "左侧三层阶台与右侧引线短注",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "左侧三层阶台",
+        "右侧引线短注"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 110,
+      "composition": "左侧三层由宽到窄叠起，每层引线接右侧对应短注。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0011.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0011.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/53aa704d758c3f60934b-p0011.png"
+    },
+    {
+      "layout_id": "LAY-73b2494d03e1bd3f27e7-p0011",
+      "name": "左侧总节点与三行横向分支",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "一对三",
+        "分支连线",
+        "右侧解释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 170,
+      "composition": "总节点（总名置于圆心），三分支标题（三枚等宽标签从上往下排列），分支解释（为三条分支分别加一段短注）。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-73b2494d03e1bd3f27e7-p0011.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-73b2494d03e1bd3f27e7-p0011.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/73b2494d03e1bd3f27e7-p0011.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0070",
+      "name": "左右交替尖端胶囊与中心编号",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "左右交替尖端胶囊与中心编号"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "左右交替尖端胶囊与中心编号。页面主要槽位为四条尖端胶囊、四枚图标、中央竖向编号。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-05f538cba85815a46203-p0070.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-05f538cba85815a46203-p0070.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/05f538cba85815a46203-p0070.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0006",
+      "name": "左四关键词矩阵与右侧解释",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "二乘二矩阵",
+        "关键词",
+        "侧栏要点"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "页眉之下左右分区，左栏是四个同量级关键词，右栏是统一的项目符号说明。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-dd6ba708765449126df5-p0006.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-dd6ba708765449126df5-p0006.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/dd6ba708765449126df5-p0006.png"
+    },
+    {
+      "layout_id": "LAY-6b653f327da2c96192d6-p0009",
+      "name": "左大图串联三枚小图与注释",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "中心样本",
+        "三分支",
+        "图像连线"
+      ],
+      "density": "中",
+      "image_count": 4,
+      "suggested_max_chars": 130,
+      "composition": "左大圆图作为主体，中列用三枚小图和细连接引出右栏三条短注释。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-6b653f327da2c96192d6-p0009.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-6b653f327da2c96192d6-p0009.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/6b653f327da2c96192d6-p0009.png"
+    },
+    {
+      "layout_id": "LAY-37a97842b2c95a370505-p0010",
+      "name": "左大图形与右侧三条图标解释",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "左大图形与右侧三条图标解释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "左大图形与右侧三条图标解释。页面主要槽位为左主图形内标题，右三组图标标题短文。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-37a97842b2c95a370505-p0010.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-37a97842b2c95a370505-p0010.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/37a97842b2c95a370505-p0010.png"
+    },
+    {
+      "layout_id": "LAY-53aa704d758c3f60934b-p0009",
+      "name": "左导语与双组各三项分支",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "左导语",
+        "双组各三项分支"
+      ],
+      "density": "高",
+      "image_count": 0,
+      "suggested_max_chars": 160,
+      "composition": "左导语接中间两个编号节点，短箭头连接层级上下顺序，两个节点各向右分三条。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0009.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-53aa704d758c3f60934b-p0009.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/53aa704d758c3f60934b-p0009.png",
+      "secondary_types": [
+        "流程图页"
+      ]
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0107",
+      "name": "底部平行折箭向双侧发散",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "底部平行折箭向双侧发散"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "底部平行折箭向双侧发散。页面主要槽位为四条同起点的折箭、内嵌图标、外侧短注。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-05f538cba85815a46203-p0107.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-05f538cba85815a46203-p0107.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/05f538cba85815a46203-p0107.png"
+    },
+    {
+      "layout_id": "LAY-05f538cba85815a46203-p0100",
+      "name": "底部汇入的五向分岔箭路",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "底部汇入的五向分岔箭路"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "底部汇入的五向分岔箭路。页面主要槽位为共起点路径、五个转弯箭头、五组图标和短释。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-05f538cba85815a46203-p0100.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-05f538cba85815a46203-p0100.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/05f538cba85815a46203-p0100.png"
+    },
+    {
+      "layout_id": "LAY-f0ef71f9b4da0370dddd-p0013",
+      "name": "空心双环翼与两侧六项注释",
+      "primary_type": "逻辑关系页",
+      "tags": [
+        "空心双环翼与两侧六项注释"
+      ],
+      "density": "中",
+      "image_count": 0,
+      "suggested_max_chars": 125,
+      "composition": "空心双环翼与两侧六项注释。页面主要槽位为左右弧翼各三图标、六组外注、中轴两处标题。",
+      "spec": "03_版式规范库/逻辑关系页/LAY-f0ef71f9b4da0370dddd-p0013.json",
+      "prompt": "03_版式规范库/逻辑关系页/LAY-f0ef71f9b4da0370dddd-p0013.prompt.md",
+      "reference_image": "02_页面参考图/逻辑关系页/f0ef71f9b4da0370dddd-p0013.png"
+    },
+    {
+      "layout_id": "LAY-dd6ba708765449126df5-p0004",
+      "name": "横幅主图与右侧叠加提问框",
+      "primary_type": "问答页",
+      "tags": [
+        "提问引导",
+        "叠层",
+        "图文主次"
+      ],
+      "density": "低",
+      "image_count": 1,
+      "suggested_max_chars": 42,
+      "composition": "小页眉贴左上侧，宽图居左，右侧提问板覆盖主图外侧一小段并延伸到独立区域。",
+      "spec": "03_版式规范库/问答页/LAY-dd6ba708765449126df5-p0004.json",
+      "prompt": "03_版式规范库/问答页/LAY-dd6ba708765449126df5-p0004.prompt.md",
+      "reference_image": "02_页面参考图/问答页/dd6ba708765449126df5-p0004.png"
+    }
+  ],
+  "updated": "2026-11-28T15:34:42+00:00"
+}

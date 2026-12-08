@@ -1,16 +1,25 @@
 import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
+import sharp from "sharp";
+import { ImageReferences } from "@dsh-agent/contracts";
+import { pptWorkflowService } from "./ppt-workflow.js";
 import Fastify from "fastify";
 import { registerMetrics, type MetricsOptions } from "./metrics.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ResourceId, FileQuery, DeleteFileQuery, FileListQuery, WriteTextFile, WorkspaceToolCall, ArtifactDownloadQuery, PresentationOperation, PresentationProgress, PresentationScope, type WorkspaceAuthorization } from "@dsh-agent/contracts";
 import type { PresentationClient } from "./presentation.js";
-import { FileChangeQuery } from "@dsh-agent/contracts";
+import { FileChangeQuery, SessionFileQuery } from "@dsh-agent/contracts";
 import { WorkspaceError } from "./errors.js";
 import type { WorkspaceRepository } from "./repository.js";
 import type { Caller } from "./auth.js";
+import { registerSummaryApi } from "./summary-api.js";
+import type { FileSummaries } from "./summaries.js";
+import { pptCreator } from "./ppt.js";
+import { generatedImage } from "./generated-image.js";
 export function createWorkspaceApp(options: {
+  pptWorkflow?: {source:string;root:string;python:string;nodeModules?:string;attachmentRoot?:string};
   metrics?: MetricsOptions;
+  summaries?: {queue:FileSummaries;secret:string};
   repository: WorkspaceRepository; authenticate: (header?: string) => Promise<Caller>;
   authorizeExecution?: (header: string | undefined, tool: WorkspaceAuthorization["tool"]) => Promise<WorkspaceAuthorization>;
   presentation?: PresentationClient;
@@ -19,6 +28,27 @@ export function createWorkspaceApp(options: {
   const app = Fastify({ logController: requestLogging(), bodyLimit: 512 * 1024, genReqId: () => randomUUID(),
     logger: options.logger ? { redact: ["req.headers.authorization", "req.headers.cookie"] } : false });
   instrumentHttp(app, "dsh-agent-workspace");
+  const workflow=options.pptWorkflow?pptWorkflowService(options.pptWorkflow,options.repository):undefined;
+  if(workflow)app.addHook("onClose",async()=>workflow.close());
+  app.post("/execution/v1/ppt-workflow",{bodyLimit:2*1024*1024},async req=>{
+    if(!options.authorizeExecution)throw new WorkspaceError(401,"UNAUTHENTICATED");
+    const token=req.headers.authorization,scope=await options.authorizeExecution(token,"ppt.workflow");
+    if(!workflow)throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");
+    return workflow.exchange(req.body,scope,async()=>{
+      const current=await options.authorizeExecution!(token,"ppt.workflow");
+      if(JSON.stringify(current.actor)!==JSON.stringify(scope.actor)||current.sessionId!==scope.sessionId||current.workspaceId!==scope.workspaceId||current.runId!==scope.runId||current.leaseId!==scope.leaseId||current.attempt!==scope.attempt||current.workerId!==scope.workerId)throw new WorkspaceError(403,"FORBIDDEN");
+    });
+  });
+  app.post("/execution/v1/image-references",async req=>{
+    if(!options.authorizeExecution)throw new WorkspaceError(401,"UNAUTHENTICATED");
+    const scope=await options.authorizeExecution(req.headers.authorization,"image.generate");
+    const refs=ImageReferences.parse(req.body);
+    const images=[];
+    for(const ref of refs){const file=await options.repository.download(scope.actor,scope.workspaceId,ref.path,ref.version,"image/png");
+      images.push(file.dataBase64);}
+    await options.authorizeExecution(req.headers.authorization,"image.generate");
+    return {images};
+  });
   app.setErrorHandler((err, req, reply) => {
     const status = err instanceof WorkspaceError ? err.status : err instanceof z.ZodError ? 400 :
       err instanceof Error && "statusCode" in err && typeof err.statusCode === "number" ? err.statusCode : 500;
@@ -27,6 +57,7 @@ export function createWorkspaceApp(options: {
   });
   app.addHook("onSend", async (req, reply) => { reply.header("cache-control", "no-store").header("x-request-id", req.id); });
   registerMetrics(app, options.metrics);
+  if(options.summaries)registerSummaryApi(app,options.summaries.queue,options.summaries.secret);
   app.get("/health/live", async () => ({ status: "ok" }));
   app.get("/health/ready", async (_req, reply) => {
     try { await options.ready(); return { status: "ok" }; }
@@ -52,6 +83,8 @@ export function createWorkspaceApp(options: {
       return options.repository.ensure(caller.actor, ResourceId.parse((req.params as { projectId: string }).projectId));
     });
     routes.get("/workspaces/:workspaceId", async req => options.repository.get(apiActor(req), id(req.params)));
+    routes.get("/workspaces/:workspaceId/sessions/:sessionId/files",async req=>options.repository.sessionFiles(apiActor(req),id(req.params),
+      ResourceId.parse((req.params as {sessionId:string}).sessionId),SessionFileQuery.parse(req.query)));
     routes.get("/workspaces/:workspaceId/changes",async req=>options.repository.changes(apiActor(req),id(req.params),FileChangeQuery.parse(req.query)));
     routes.get("/workspaces/:workspaceId/changes/:changeId",async req=>{
       z.object({}).strict().parse(req.query);
@@ -84,7 +117,7 @@ export function createWorkspaceApp(options: {
     const guard = async () => {
       const current = await options.authorizeExecution!(req.headers.authorization,"presentation.export");
       if (current.actor.uid!==authorized.actor.uid || current.actor.tenantId!==authorized.actor.tenantId ||
-        current.workerId!==authorized.workerId || current.workspaceId!==scope.workspaceId || current.runId!==scope.runId ||
+        current.workerId!==authorized.workerId || current.sessionId!==authorized.sessionId || current.workspaceId!==scope.workspaceId || current.runId!==scope.runId ||
         current.attempt!==scope.attempt || current.leaseId!==scope.leaseId || current.tool!=="presentation.export") throw new WorkspaceError(403,"FORBIDDEN");
     };
     const success = (jobId:string,file:unknown) => PresentationProgress.parse({state:"succeeded",jobId,
@@ -116,7 +149,21 @@ export function createWorkspaceApp(options: {
       status.input.expectedVersion,Buffer.from(status.dataBase64,"base64"),status.jobId,runScope,guard,authorized);
     return success(status.jobId,file);
   });
-  app.post("/execution/v1/tools", async req => {
+  const createPpt=pptCreator(options.repository);
+  app.post("/execution/v1/image", {bodyLimit: 12 * 1024 * 1024}, async req => {
+    const authorize = options.authorizeExecution;
+    if (!authorize) throw new WorkspaceError(401, "UNAUTHENTICATED");
+    const token = req.headers.authorization;
+    const scope = await authorize(token, "image.generate");
+    return generatedImage(options.repository, req.body, scope, async () => {
+      const current = await authorize(token, "image.generate");
+      if (current.runId !== scope.runId || current.workspaceId !== scope.workspaceId ||
+          current.actor.uid !== scope.actor.uid || current.actor.tenantId !== scope.actor.tenantId ||
+          current.leaseId !== scope.leaseId || current.attempt !== scope.attempt || current.sessionId !== scope.sessionId ||
+          current.workerId !== scope.workerId) throw new WorkspaceError(403, "FORBIDDEN");
+    });
+  });
+  app.post("/execution/v1/tools", {bodyLimit:12*1024*1024}, async (req,reply) => {
     if (!options.authorizeExecution) throw new WorkspaceError(401, "UNAUTHENTICATED");
     z.object({}).strict().parse(req.query);
     const call = WorkspaceToolCall.parse(req.body);
@@ -124,12 +171,29 @@ export function createWorkspaceApp(options: {
     const guard = async () => {
       const current = await options.authorizeExecution!(req.headers.authorization, call.tool);
       if (current.workspaceId !== scope.workspaceId || current.actor.uid !== scope.actor.uid ||
-        current.actor.tenantId !== scope.actor.tenantId || current.runId !== scope.runId ||
+        current.actor.tenantId !== scope.actor.tenantId || current.sessionId !== scope.sessionId || current.runId !== scope.runId ||
         current.leaseId !== scope.leaseId || current.attempt !== scope.attempt || current.workerId !== scope.workerId || current.tool !== call.tool) {
         throw new WorkspaceError(403, "FORBIDDEN");
       }
     };
     switch (call.tool) {
+      case "ppt.workflow": throw new WorkspaceError(400,"INVALID_REQUEST"); // Use the long-running exchange endpoint.
+      case "image.inspect": {
+        const file = await options.repository.download(scope.actor, scope.workspaceId, call.arguments.path, call.arguments.version, "image/png");
+        const image=sharp(Buffer.from(file.dataBase64,"base64"),{limitInputPixels:16_777_216});
+        const {width,height}=await image.metadata();
+        const preview=await image.resize({width:896,height:896,fit:"inside",withoutEnlargement:true})
+          .flatten({background:"white"}).jpeg({quality:78}).toBuffer();
+        await guard();
+        return {width,height,jpeg:preview.toString("base64")};
+      }
+      case "presentation.create": {
+        const stopped=new AbortController();
+        const disconnected=()=>{if(!reply.raw.writableEnded)stopped.abort();};
+        reply.raw.once("close",disconnected);
+        try{return {tool:call.tool,result:await createPpt(call.arguments,scope,guard,AbortSignal.any([stopped.signal,AbortSignal.timeout(12_000)]))};}
+        finally{reply.raw.removeListener("close",disconnected);}
+      }
       case "workspace.list": return { tool: call.tool, result: await options.repository.list(scope.actor, scope.workspaceId, call.arguments, guard) };
       case "workspace.read": return { tool: call.tool, result: await options.repository.read(scope.actor, scope.workspaceId, call.arguments.path, guard) };
       case "workspace.write": return { tool: call.tool, result: await options.repository.write(scope.actor, scope.workspaceId, call.arguments, guard,scope) };

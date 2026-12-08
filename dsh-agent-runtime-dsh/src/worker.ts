@@ -6,7 +6,7 @@ import type { UsageReporter } from "./usage.js";
 import type { ProgressReporter } from "./progress.js";
 import { restrictKnowledge } from "./knowledge.js";
 import { MODEL_OUTPUT_MAX_CHARS } from "@dsh-agent/contracts";
-export type Executor = (input: ExecutionInput, tool: (call: AgentToolCall) => Promise<AgentToolResult>, signal: AbortSignal, reportUsage?: UsageReporter, reportProgress?: ProgressReporter) => Promise<string>;
+export type Executor = (input: ExecutionInput, tool: (call: AgentToolCall, toolSignal?: AbortSignal) => Promise<AgentToolResult>, signal: AbortSignal, reportUsage?: UsageReporter, reportProgress?: ProgressReporter) => Promise<string>;
 
 export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, execute: Executor, stopping: AbortSignal,
   config = { heartbeatMs: 5000, maxToolCalls: 100 }) {
@@ -25,28 +25,44 @@ async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execut
   const timer = setInterval(checkLimits, 50);
   const heartbeat = (async () => {
     while (!signal.aborted) {
+      let nextHeartbeatMs: number;
       try {
-        // 先续期，随后根据实际剩余租约调节间隔，兼容服务端短租约。
-        leaseEnd = Date.parse((await client.heartbeat(claim, signal)).leaseExpiresAt);
-        await pause(Math.max(50, Math.min(config.heartbeatMs, (leaseEnd - Date.now()) / 3)), undefined, { signal });
-      } catch (error) { if (!signal.aborted) { diagnostic("agent.heartbeat",error,{runId:claim.run.id}); lost = true; canceled.abort(); } return; }
+        const renewed = await client.heartbeat(claim, signal);
+        leaseEnd = Date.parse(renewed.leaseExpiresAt);
+        nextHeartbeatMs = Math.max(50, Math.min(config.heartbeatMs, (leaseEnd - Date.now()) / 3));
+      } catch (error) {
+        if (signal.aborted) return;
+        diagnostic("agent.heartbeat",error,{runId:claim.run.id});
+        const transient = error instanceof RuntimeError &&
+          (error.code === "DEPENDENCY_UNAVAILABLE" || [408,429,500,502,503,504].includes(error.status));
+        if (!transient || Date.now() >= leaseEnd) {
+          lost = true;
+          canceled.abort();
+          return;
+        }
+        // Only the server can extend the lease. Retry transport/service failures within its last confirmed window.
+        nextHeartbeatMs = Math.min(1000, Math.max(50,(leaseEnd-Date.now())/4));
+      }
+      try { await pause(nextHeartbeatMs, undefined, {signal}); }
+      catch { if (signal.aborted) return; throw new Error("Heartbeat timer failed"); }
     }
   })();
   let result: FinishRun;
   try {
-    let input = await client.input(claim, signal);
+    let input = await client.input(claim, signal,"native");
     if (input.runId !== claim.run.id || input.context.messageId !== claim.run.messageId || input.context.sessionId !== claim.run.sessionId) throw new Error("Input mismatch");
     deadline = Math.min(deadline, Date.now() + input.definition.execution.timeoutSeconds * 1000);
     checkLimits();
     signal.throwIfAborted();
-    let toolCalls = 0, toolActive = false;
-    const tool: Parameters<Executor>[1] = async call => {
+    let toolCalls = 0, toolActive = false,modelStarted=false;
+    const tool: Parameters<Executor>[1] = async (call, toolSignal) => {
       checkLimits();
       signal.throwIfAborted();
       if (toolActive || ++toolCalls > config.maxToolCalls || !input.definition.tools.includes(call.tool)) { canceled.abort(); throw new RuntimeError("TOOL_DENIED"); }
       toolActive = true;
       try {
-        const result = await observed("agent.tool",()=>client.tool(claim, call, signal),{"tool.name":call.tool});
+        const active = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal;
+        const result = await observed("agent.tool",()=>client.tool(claim, call, active),{"tool.name":call.tool});
         if (result.tool === "knowledge.search" && "error" in result.result)
           await reportProgress({ kind: "warning", code: result.result.error.code });
         return result;
@@ -55,6 +71,7 @@ async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execut
       finally { toolActive = false; }
     };
     const reportUsage: UsageReporter = async report => {
+      if(report.phase==="started")modelStarted=true;
       for (let attempt = 0; ; attempt++) {
         // 终态计量不使用执行取消信号；补记用量不会恢复执行权限。
         if (report.phase === "started") { checkLimits(); signal.throwIfAborted(); }
@@ -91,7 +108,15 @@ async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execut
         await reportProgress({ kind: "warning", code: "KNOWLEDGE_SOURCES_FILTERED" });
       input = restrictKnowledge(input, sources);
     }
-    const output = await execute(input, tool, signal, reportUsage, reportProgress);
+    let output:string;
+    try{output=await execute(input, tool, signal, reportUsage, reportProgress);}
+    catch(error){
+      if(!(error instanceof RuntimeError) || error.code!=="NATIVE_HISTORY_REQUIRED" || input.context.historyMode!=="native" || toolCalls || modelStarted)throw error;
+      const full=await client.input(claim,signal,"full");
+      if(full.context.historyMode==="native" || full.context.sessionId!==claim.run.sessionId || full.context.messageId!==claim.run.messageId)throw new Error("Invalid history bootstrap");
+      input={...input,context:full.context};
+      output=await execute(input,tool,signal,reportUsage,reportProgress);
+    }
     checkLimits();
     signal.throwIfAborted();
     if (!output || output.length > MODEL_OUTPUT_MAX_CHARS || !output.isWellFormed() || output.includes("\0")) throw new Error("Invalid output");

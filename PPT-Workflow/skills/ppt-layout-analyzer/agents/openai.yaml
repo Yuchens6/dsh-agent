@@ -1,0 +1,4 @@
+interface:
+  display_name: "PPT 版式分析与知识库管理"
+  short_description: "批量分析演示文稿、筛选可复用版式并增量维护 PPT 版式知识库"
+  default_prompt: "使用 $ppt-layout-analyzer 处理待处理文件夹中的新演示文稿并更新版式索引。"

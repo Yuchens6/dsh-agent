@@ -9,7 +9,13 @@ export async function* meterStream(source: () => AsyncIterable<StreamChunk>, cal
   try {
     for await (const chunk of source()) {
       if (chunk.type === "usage") {
-        const parsed = ModelTokens.safeParse(chunk.usage);
+        // DSH also emits totalTokens. Persist billing dimensions only; totals
+        // must not invalidate the strict contract or double-count cached input.
+        const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens } = chunk.usage;
+        const parsed = ModelTokens.safeParse({ inputTokens, outputTokens,
+          ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
+          ...(cacheWriteTokens === undefined ? {} : { cacheWriteTokens }),
+          ...(reasoningTokens === undefined ? {} : { reasoningTokens }) });
         tokens = parsed.success ? parsed.data : null;
       }
       // 消费方可能在 finish 后停止迭代，必须先等待持久化确认。

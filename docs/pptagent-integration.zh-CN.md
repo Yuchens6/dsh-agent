@@ -1,5 +1,59 @@
 # PPTAgent（演示文稿工具链）接入
 
+## DSH 插件入口
+
+预设 `presentation-draft-agent` 授权 `presentation.export` 后，执行器用
+`ctx.plugin(PptAgentPlugin, { exportSlides })` 加载 `@dsh-agent/ppt/pptagent`。
+普通智能体和工作流步骤都按各自获准的工具列表加载。模型调用
+`presentation_export`，传入有序的 HTML 源文件路径和版本，得到工作区 PPTX 文件元数据。
+宿主实现 `exportSlides(input, signal)`，负责执行授权、任务轮询和发布。
+Windows 本机由演示文稿服务调用 PPTAgent 1.1.37 的 HTML 转换器，使用 Edge 或 Chrome 的 Chromium（浏览器内核）沙箱排版。Linux 部署继续使用下文的隔离转换服务。
+`@dsh-agent/ppt` 的默认入口提供另一个工具 `presentation_create`，可直接在 Windows 上从结构化页面生成文件。
+
+### Windows 原生部署
+
+在平台根目录运行以下 PowerShell 命令。需要已安装平台依赖、Python 3.12 或更新版本，以及本机 Edge 或 Chrome。安装器校验官方 PPTAgent 和 Playwright（浏览器自动化工具）下载包，仅提取转换所需组件。私有配置写入 `.local/native/pptagent-windows.json`，其中可选的 `browser` 字段可指定浏览器可执行文件的绝对路径。原先配置了独立服务地址与密钥的部署须先选择要启用的后端。
+
+```powershell
+python dsh-agent-presentation/scripts/setup-windows.py
+npm run build
+./dsh-agent-deploy/native/platform.ps1 -Action Start
+./dsh-agent-deploy/native/platform.ps1 -Action Restart -Services workspace,runtime-dsh
+node dsh-agent-deploy/native/ppt-plugin.mjs --publish --pptagent
+```
+
+登录后选择 **PPT 草稿助手**。例如“给本科生做 3 页 KV Cache 课件，16:9，我接受草稿”。智能体写入静态 HTML，按页序导出到当前会话文件树。配置了 `.env.multimodal` 时，Windows 服务将每页截图提交给配置的模型做视觉审核，生成结果按草稿交付。当前接入覆盖 HTML/CSS 排版、可编辑 PPTX 导出与逐页视觉审核，整稿自动返修及导入既有 PPT 改版尚未接入。
+
+Windows 服务默认监听 127.0.0.1:8093，每次转换开启独立浏览器，每页使用临时浏览器上下文。页面通过内存返回，内容安全策略禁用脚本和外部资源，模型无法指定宿主文件路径。Windows 版本的隔离边界是 Chromium 沙箱，转换器本身以服务账号运行。下文有关 bubblewrap（Linux 沙箱工具）的说明仅适用于 Linux。
+
+## 2026-11-26：独立视觉模型配置接入
+
+演示文稿服务已新增 `.env.multimodal`（多模态环境变量文件）加载与逐页视觉审核。以下原始章节记录离线转换初版；其中“转换服务不持有模型密钥、不调用模型”已被本节更新。隔离渲染子进程仍然不持有密钥，也不能访问网络。
+
+- 启动时默认读取平台根目录 `.env.multimodal`，或用 `PPTAGENT_MULTIMODAL_CONFIG` 指定绝对路径。缺少默认文件时维持离线转换；指定文件不存在、文件存在但密钥为空或字段非法时拒绝启动，不静默忽略配置错误。
+- 当前接入 `deepseek-official`（DeepSeek 官方供应商）。`deepseek-messages`（DeepSeek 消息协议）的官方 `/anthropic` 地址会转换为 `https://api.deepseek.com/chat/completions`，因为固定版本 PPTAgent 的 `visual.review_images`（图片审核函数）原生使用 Chat Completions（聊天补全协议）。模型名和密钥使用文件中的值。
+- 每页 HTML（超文本标记语言）截图交给上游原生审核函数，复用其提示词、图片编码、结果解析和 `core.record_slide_review`（审核证据记录函数）。原生请求正文通过进程管道传给父服务；父服务固定目标地址、设置实际模型名称并添加认证头。子进程不能提供网络地址或认证头。
+- 保持无网络渲染沙箱。父服务取消任务或结束子进程时同步取消模型请求；同一任务最多逐页请求一次，不自动重试。沿用任务整体 180 秒截止时间，多页审核可能触发超时，尚未增加独立审核队列。
+- 密钥不进入 HTML、任务 JSON（数据交换格式）、命令行、子进程环境或审核响应；错误只记录固定描述，不回显供应商错误正文。
+- 逐页模型结论写入上游临时审核状态。没有自动返修、最终 PPTX（演示文稿文件）的整体视觉审核及持久审核报告展示，交付仍为 `unreviewed-draft`（未完成完整审核的草稿）。视觉 API（应用程序接口）费用由模型账户承担，尚未接入平台积分扣费与逐调用用量账本。
+
+本机已验证配置文件能够加载、API Key（接口密钥）存在，未打印密钥。当前 WSL（适用于 Linux 的 Windows 子系统）仍仅有 Docker Desktop 发行版；按先前要求未安装 Ubuntu，也未启动真实渲染服务。
+
+另完成一次真实视觉 API 调用：使用固定上游提交的原生 `visual.review_images` 和 `visual_settings`（视觉配置解析函数），通过本次新增管道与父服务提交合成图片。调用及原生 JSON（数据交换格式）结论校验成功，模型对合成图片返回 `fail`（视觉质量不通过）；这不是接口失败，也不是 PPT 成品验收。该测试使用模拟幻灯片列表及证据记录接收器，没有运行浏览器渲染、真实 `core.record_slide_review` 或导出 PPTX。结果保存在 `.local/native/test-reports/pptagent-visual-live.json`，密钥和模型原始正文没有写入报告。
+
+配置检查命令（不请求模型）：
+
+```powershell
+npm run build --workspace @dsh-agent/presentation
+npm run check:multimodal --workspace @dsh-agent/presentation
+```
+
+后续在独立 WSL 服务环境部署代码及配置后，仅需重启演示文稿服务加载修改。可设置 `PPTAGENT_MULTIMODAL_CONFIG=/etc/dsh-presentation.multimodal.env`；文件须可被 `dsh-presentation` 服务账号读取且不公开给其他用户。不要将密钥文件复制进 `/opt` 渲染运行时。首次安装使用已更新安装脚本；已有运行时需由管理员更新 `bridge.py` 和 `visual_bridge.py` 并创建 `.visual-broker-v1` 标记，否则开启视觉审核会拒绝启动，避免旧桥接器静默忽略配置。
+
+验证包含 TypeScript（类型化 JavaScript）类型检查、演示文稿构建、配置与审核通道测试及 Python（编程语言）管道测试。真实 Linux（操作系统）渲染测试仍按环境条件跳过，不能视为完整演示文稿端到端验收。
+
+本轮自动检查：Node.js（JavaScript 运行环境）测试 12 项，11 项通过、1 项真实 Linux 渲染跳过；Python 管道测试 1 项通过。命令为 `node --import tsx --test tests/presentation-visual.test.ts tests/presentation.test.ts` 和 `python -B tests/presentation-visual-bridge.test.py`。类型检查与服务构建通过。
+
 更新：2026-10-23。**本轮完成代码接入，默认关闭；未安装 Ubuntu（Linux 发行版），未运行真实转换或付费模型。** 按用户要求使用本机 WSL（适用于 Linux 的 Windows 子系统），不用 Docker（容器工具）或 Kubernetes（容器编排系统）。当前机器仅有 Docker Desktop 的 WSL 发行版，不将其用作本服务环境。
 
 自动化验证：258 项测试，255 项通过、3 项按环境条件跳过，详见[测试报告](testing/pptagent-report-2026-10-23.zh-CN.md)。
@@ -56,8 +110,8 @@ DSH（DeepSeek 智能体执行框架）继续管理模型、上下文、技能�
 - HTML 检查只缩小输入面，不代替操作系统隔离。不得因 WSL 命名空间或 AppArmor（应用访问控制）报错而关闭全局安全策略，禁止增加未隔离宿主执行回退。
 - 同时转换 1 项，最多保留 8 项任务（含完成待回收任务），满载拒绝。一个运行租约同时最多一项未完成转换。含排队最多 180 秒；30 秒无有效轮询取消；执行器每 2 秒查询，190 秒总保护仍受原运行截止时间约束。
 - 完成结果暂留 5 分钟。任务状态不持久化，进程重启后未发布任务丢失；不是持久任务系统，不宣称支持一万并发转换。多实例需按任务固定路由，当前配置只有一个实例。
-- PPTX 最大 8 MiB；检查包结构、页数/尺寸、重复/异常条目、解压总量，拒绝宏、嵌入对象、外部关联。不提供文件内容的绝对安全保证。
-- 复用不可变对象、预留额度、版本比较和事务发布。工作区默认总量仍为 16 MiB，暂存额度调整为 16 MiB；文本单文件仍为 64 KiB。
+- PPTX 按实际大小保存。检查包结构、页数/尺寸、重复/异常条目及非媒体条目的解压总量，拒绝宏、嵌入对象、外部关联。不提供文件内容的绝对安全保证。
+- 复用不可变对象、预留额度、版本比较和事务发布。工作区总容量及暂存容量由工作区服务的 WORKSPACE_STORAGE_QUOTA_BYTES 指定，默认 16 MiB。Windows 原生部署可在 .local/native/.env 中配置该值并重启 workspace 服务。文本单文件为 64 KiB。
 - `workspace.presentation_exports`（导出收据表）与文件元数据同事务写入。重复查询不重复写文件；已提交收据不依赖转换服务存活。收据不会恢复后来删除/覆盖的文件；下载仍要求当前路径和版本匹配。
 - 上传失败或最终授权失败保留不可见暂存对象，沿用一小时后垃圾回收。取消与跨服务提交不是原子事务：最终授权之后发生的取消可能晚于在途提交。
 - 开始任务的网络结果不确定时不自动再创建；缺少任务编号时核对工作区文件。无轮询任务到期取消。导出失败不自动重跑对话或覆盖产物。
@@ -127,3 +181,37 @@ GET /api/v1/workspaces/{workspaceId}/download?path=outputs/季度汇报.pptx&ver
 用系统日志及请求追踪中的 `jobId`（任务编号）/`runId`（运行编号）关联诊断。未配置、转换失败或连接不可用会让工具失败并终止当前执行，源文件保留，不伪造成功。外部只返回受控错误，不泄漏原始输出。
 
 后续验收包括：WSL 隔离、真实 PPTX 在办公软件打开与人工排版检查、真实模型对话、取消时子进程清理、崩溃残留清理和并发资源压力。强制结束服务可能遗留专用任务目录，应停机并核验目标后清理。视觉审核需另接图像模型、审核证据、返修循环和计费；当前草稿模式不是完整视觉审查版 PPTAgent。
+
+
+## 7. 通用 PPT 助手 v3 的 PPT Master 技能
+
+在网页选择「通用 PPT 助手」v3，新建对话即可使用。现有会话保留创建时绑定的助手版本。示例提问为「给初一学生做两页月相课件，画一张无字插图，根据实际构图安排文字，并保留可编辑的标题与正文。」
+
+助手通过 DSH 原生技能库加载 `ppt-master` 及其版式参考。在同一次运行中，它可调用 `image_generate` 生成主题插图或小图标，用 `image_inspect` 读取图片的确切路径和版本，随后调用 `presentation_create`。视觉模型获得经授权的 JPEG 缩略图，返回主体位置、可用留白和裁切建议。图表、标题、正文可使用原生 PowerPoint 元素。当前审图对象是插图素材；导出后的整页视觉效果仍需在 PowerPoint 中检查。 [PPT Master 上游版式资料](https://github.com/hugohe3/ppt-master/blob/5860bbe22076339160a73f200a0ea02b382fe6ef/skills/ppt-master/references/image-layout-patterns.md)
+
+租户管理员也可以将 [技能包](examples/ppt-master.zip) 上传到其他租户的技能库，并在有生图、看图和创建演示文稿权限的助手中选用。包中包含 MIT 许可证和固定上游版本的单图布局、版式选择及跨页连贯性资料。本集成使用平台已有的可编辑 PPTX 渲染器。Windows 本地部署使用已有的 `.env.qwen-image` 和 `.env.multimodal`；缺少视觉服务时助手可使用独立文本栏并提示审图状态。
+
+已启用 Studio 的本机可以从仓库根目录执行以下命令。发布命令复用同一技能版本，相同内容可重复执行。验收命令会实际调用配置的模型、创建一个会话并下载生成的演示文稿。
+
+```powershell
+node dsh-agent-deploy/native/build-skill-example.mjs ppt-master
+node dsh-agent-deploy/native/ppt-plugin.mjs --publish
+node dsh-agent-deploy/native/ppt-plugin.mjs --live-test
+```
+
+
+## 8. 通用 PPT 助手 v4 的整页设计稿
+
+新建会话时选择「通用 PPT 助手」v4。可直接说「给初中生讲《出师表》，先做完整页设计，再按图还原成可编辑课件」。运行时加载 [整页设计技能](examples/slide-art-direction/SKILL.md) 和配套的 [视觉设计指南](examples/slide-art-direction/references/art-direction.md)。
+
+每页先由 Qwen 按准确文案生成完整页面 PNG，画面包含标题、正文、插画和留白。助手以 `image_inspect` 的 `page-layout` 模式读取各页实际像素，获得相对于原图的坐标、文字层级、颜色和插画边界。整页读图沿用当前运行的截止时间，用户取消也会终止请求。每页写入其参考图路径和版本，再按图创建原生文字、形状、图表。对于复杂插画，`imageRef.sourceCrop` 在工作区读取指定版本，从原 PNG 提取局部像素，作为独立图片放到目标位置。原图保存在会话文件树中，便于对照。
+
+| 字段 | 含义 |
+| --- | --- |
+| `purpose: "slide-design"` | 请求生图模型绘制整张幻灯片设计稿，默认比例 16:9，支持显式指定 4:3。 |
+| `pageReference` | 该页所依照的完整设计稿路径和版本。v4 检查每页有独立、在本轮成功分析过的参考图。 |
+| `sourceCrop` | 原图上裁取的矩形，x、y、w、h 为原图宽高百分比；图片元素自身的同名字段描述裁出图层在幻灯片上的位置。 |
+
+生图模型绘制的汉字可能有误，重建使用原始定稿文字。插画保留为图片，可独立移动和缩放。字体度量、换行和复杂纹理会影响还原效果。运行时对源设计稿做视觉分析，整页导出效果可在 PowerPoint 中与原稿并排比较。
+
+其他租户可上传 [slide-art-direction.zip](examples/slide-art-direction.zip)。发布与验收使用上一节的 `ppt-plugin.mjs` 命令，当前默认发布 v4。修改本技能源文件后，使用 `node dsh-agent-deploy/native/build-skill-example.mjs slide-art-direction` 重建相应压缩包。部署时保持已发布的技能版本不可变。

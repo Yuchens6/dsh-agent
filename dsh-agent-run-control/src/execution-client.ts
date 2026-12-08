@@ -51,8 +51,8 @@ export function executionClient(config: { chatUrl: string; catalogUrl: string; c
     }
   }
   return {
-    async resolve(actor: Principal, run: Run): Promise<ExecutionInput> {
-      const context = await request("chat", actor, `/execution/v1/sessions/${run.sessionId}/messages/${run.messageId}/context`, ExecutionContext, undefined, EXECUTION_INPUT_MAX_BYTES);
+    async resolve(actor: Principal, run: Run,mode:"full"|"native"="full"): Promise<ExecutionInput> {
+      const context = await request("chat", actor, `/execution/v1/sessions/${run.sessionId}/messages/${run.messageId}/context${mode==="native"?"/native":""}`, ExecutionContext, undefined, EXECUTION_INPUT_MAX_BYTES);
       const definition = await request("catalog", actor,
         `/internal/v1/definitions/${context.binding.agentDefinitionId}/versions/${context.binding.agentDefinitionVersion}`, AgentDefinition);
       const skillLibrary = definition.skillLibrary?.mode === "off" ? [] : (await request("catalog", actor,

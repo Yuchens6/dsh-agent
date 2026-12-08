@@ -48,3 +48,11 @@ test("变更界面：没有已绑定工作区和运行时不发出未限定查�
   mountFileChanges(root,{$,button,sessionId:"session",api:async path=>{requests.push(path);return path.startsWith("/sessions/")?{workspaceId:null}:{items:[],nextCursor:null};}});await tick();
   assert.ok(requests.every(x=>!x.includes("/changes")));
 });
+
+test("变更界面：生成文件提供下载，删除记录不提供下载",async()=>{
+  const root=$("root");
+  mountFileChanges(root,{$,button,workspaceId:"workspace",api:async()=>({items:[item("created"),{...item("deleted"),kind:"deleted",afterVersion:null,afterBytes:0}],nextCursor:null})});
+  await tick();
+  assert.equal(find(root,x=>x.tag==="button"&&x.childNodes[0]==="下载此版本").length,1);
+  assert.equal(find(root,x=>x.tag==="span"&&x.childNodes[0]==="已删除，无文件可下载").length,1);
+});

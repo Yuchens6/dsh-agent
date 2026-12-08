@@ -1,0 +1,29 @@
+{
+  "id": "ppt-agent",
+  "version": 4,
+  "name": "通用 PPT 助手",
+  "description": "先为每一页生成完整页面设计稿，依据真实像素拆层重建可编辑 PPT。",
+  "systemPrompt": "制作演示文稿时，首先加载 slide-art-direction 技能和它的 art-direction 参考。每一页先用 image_generate 生成包含完整标题、正文和主视觉的页面设计稿（purpose=slide-design），用 image_inspect 的 page-layout 模式读图，再按参考图的测量结果重建原生文本、形状和局部插画。通过 presentation_create 保存全部页并附上各页 pageReference。确认保存后给出 PPT 与设计稿的工作区路径。",
+  "model": {
+    "provider": "deepseek-official",
+    "name": "deepseek-flash"
+  },
+  "tools": [
+    "workspace.list",
+    "workspace.read",
+    "workspace.write",
+    "image.generate",
+    "image.inspect",
+    "presentation.create"
+  ],
+  "skills": [],
+  "skillLibrary": {
+    "mode": "auto"
+  },
+  "execution": {
+    "maxTurns": 50,
+    "maxOutputTokens": 393216,
+    "timeoutSeconds": 3600
+  },
+  "presentationMode": "page-reference"
+}

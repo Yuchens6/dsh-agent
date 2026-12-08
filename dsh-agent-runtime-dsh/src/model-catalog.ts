@@ -3,10 +3,13 @@ import { z } from "zod";
 
 // Official /models metadata, verified 2026-10-17. No credentials or user content are cached here.
 export const ModelCatalog = z.array(z.object({ id: z.string().min(1), name: z.string().optional(),
-  contextWindow: z.number().int().positive(), maxTokens: z.number().int().positive() }).strict()).min(1).max(100);
+  contextWindow: z.number().int().positive(), maxTokens: z.number().int().positive(),
+  inputModalities: z.array(z.enum(["text","image"])).min(1).optional() }).strict()).min(1).max(100);
 export type ModelCatalog = z.infer<typeof ModelCatalog>;
 export const verifiedV4Catalog: ModelCatalog = ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro"].map(id =>
-  ({ id, contextWindow: 1_048_576, maxTokens: 393_216 }));
+  ({ id, contextWindow: 1_048_576, maxTokens: 393_216,
+    // DSH 0.1.1-rc.2 native catalog explicitly marks only this route as vision capable.
+    ...(id === "deepseek-v4-flash-vision-exp" ? {inputModalities:["text","image"] as Array<"text"|"image">} : {}) }));
 export async function discoverModelCatalog(apiKey: string, baseUrl: string): Promise<ModelCatalog> {
   const base = new URL(baseUrl);
   if (base.pathname === "/v1") base.pathname = "/v1/";
@@ -19,9 +22,11 @@ export async function discoverModelCatalog(apiKey: string, baseUrl: string): Pro
     if (size > 256 * 1024) throw new Error("Model metadata too large"); chunks.push(part.value); } }
   finally { await reader.cancel(); }
   const source = z.object({ data: z.array(z.object({ id: z.string(), name: z.string().optional(), context_window: z.number().int().positive(),
-    max_output_tokens: z.number().int().positive() })) }).parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
-  const models = source.data.map(m => ({ id: m.id, ...(m.name ? { name: m.name } : {}), contextWindow: m.context_window, maxTokens: m.max_output_tokens }));
+    max_output_tokens: z.number().int().positive(), input_modalities:z.array(z.enum(["text","image"])).min(1).optional() })) }).parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  const models:ModelCatalog = source.data.map(m => ({ id: m.id, ...(m.name ? { name: m.name } : {}), contextWindow: m.context_window, maxTokens: m.max_output_tokens,
+    ...(m.input_modalities?{inputModalities:m.input_modalities}:m.id==="deepseek-v4-flash-vision-exp"?{inputModalities:["text","image"]}:{}) }));
   const flash = models.find(m => m.id === "deepseek-flash");
-  if (flash) for (const id of ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]) if (!models.some(m => m.id === id)) models.push({ ...flash, id });
+  if (flash) for (const id of ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]) if (!models.some(m => m.id === id)) models.push({ ...flash, id,
+    ...(id==="deepseek-v4-flash-vision-exp"?{inputModalities:["text","image"]}:{}) });
   return ModelCatalog.parse(models);
 }

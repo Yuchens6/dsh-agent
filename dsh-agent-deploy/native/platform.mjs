@@ -23,6 +23,7 @@ export function systemEnvironment() {
   return result;
 }
 const grants = {
+  presentation: "",
   api: "API_CHAT_SECRET API_WORKSPACE_SECRET API_CATALOG_SECRET API_RUN_CONTROL_SECRET API_QUOTA_SECRET API_AUDIT_SECRET",
   stream: "CHAT_CAPABILITY_SECRET NATS_TOKEN",
   chat: "API_CHAT_SECRET CHAT_CAPABILITY_SECRET NATS_TOKEN CHAT_WORKSPACE_SECRET CHAT_CATALOG_SECRET RUN_CONTROL_CHAT_SECRET CHAT_AUDIT_SECRET CHAT_METRICS_SECRET",
@@ -73,17 +74,51 @@ export async function serviceEnvironment(name) {
   if (["api","stream"].includes(name)) Object.assign(env,{IAM_ISSUER:issuer,IAM_JWKS_URL:issuer+"/protocol/openid-connect/certs",IAM_AUDIENCE:"agent-platform"});
   if (["stream","chat","run-control"].includes(name)) env.NATS_URL = "nats://127.0.0.1:4222";
   if (name === "workspace") for(const key of ["S3_ENDPOINT","S3_REGION","S3_BUCKET","S3_ACCESS_KEY","S3_SECRET_KEY"]) env[key] = native[key];
-  // Optional WSL renderer: opt-in only; never pass model, database or S3 credentials to it.
+  if(name==="workspace" && await exists(resolve(root,".tools/ppt-workflow/venv/Scripts/python.exe"))){
+    env.PPT_WORKFLOW_SOURCE=native.PPT_WORKFLOW_SOURCE||resolve(root,"PPT-Workflow");
+    env.PPT_WORKFLOW_ROOT=native.PPT_WORKFLOW_ROOT||resolve(state,"ppt-workflow-sessions");
+    env.PPT_WORKFLOW_PYTHON=native.PPT_WORKFLOW_PYTHON||resolve(root,".tools/ppt-workflow/venv/Scripts/python.exe");
+    env.PPT_WORKFLOW_NODE_MODULES=native.PPT_WORKFLOW_NODE_MODULES||resolve(root,"PPT-Workflow/dependencies/r28/node_modules");
+  }
+  const windowsConfig = resolve(state, "pptagent-windows.json");
+  if (name === "presentation" || (name === "workspace" && await exists(windowsConfig))) {
+    const config = await json(windowsConfig);
+    if (native.PRESENTATION_URL || native.WORKSPACE_PRESENTATION_SECRET)
+      throw new Error("Select one presentation backend: native Windows or configured presentation URL");
+    env.WORKSPACE_PRESENTATION_SECRET = config.secret;
+    if (name === "presentation") {
+      env.PPTAGENT_RUNTIME = config.runtime;
+      if (config.browser) env.PPTAGENT_BROWSER = config.browser;
+    } else env.PRESENTATION_URL = origin("presentation");
+  }
   if (name === "workspace" && (native.PRESENTATION_URL || native.WORKSPACE_PRESENTATION_SECRET)) {
     assert.ok(native.PRESENTATION_URL && native.WORKSPACE_PRESENTATION_SECRET,"Presentation URL and secret must both be configured");
     env.PRESENTATION_URL=native.PRESENTATION_URL;env.WORKSPACE_PRESENTATION_SECRET=native.WORKSPACE_PRESENTATION_SECRET;
   }
+  if (name === "workspace" && native.WORKSPACE_STORAGE_QUOTA_BYTES) env.WORKSPACE_STORAGE_QUOTA_BYTES = native.WORKSPACE_STORAGE_QUOTA_BYTES;
   if (name === "chat") Object.assign(env,{DB_POOL_MAX:"4",DB_MAX_WAITING:"16",CHAT_PUBLISH_WORKERS:"1"});
-  if (name === "run-control") Object.assign(env,{RUN_MAX_ACTIVE:"4",RUN_USER_ACTIVE:"1",RUN_TENANT_ACTIVE:"4",RUN_DELIVERY_WORKERS:"1",DB_POOL_MAX:"4",DB_MAX_WAITING:"16",RUN_TIMEOUT_SECONDS:"3600"});
+  if (["chat","runtime-dsh","workspace"].includes(name)) env.DSH_ATTACHMENT_ROOT=native.DSH_ATTACHMENT_ROOT || resolve(state,"attachments");
+  if(name==="chat")for(const key of ["DSH_ATTACHMENT_TTL_SECONDS","DSH_ATTACHMENT_CLEANUP_INTERVAL_SECONDS","DSH_ATTACHMENT_CLEANUP_GRACE_SECONDS"])if(native[key]!==undefined)env[key]=native[key];
+  if (name === "run-control") Object.assign(env,{RUN_MAX_ACTIVE:"4",RUN_USER_ACTIVE:"1",RUN_TENANT_ACTIVE:"4",RUN_DELIVERY_WORKERS:"1",DB_POOL_MAX:"8",DB_MAX_WAITING:"16",RUN_LEASE_SECONDS:native.RUN_LEASE_SECONDS || "120",RUN_TIMEOUT_SECONDS:"3600"});
+  if (name === "run-control" && native.RUN_SESSION_AFFINITY_SECONDS !== undefined) env.RUN_SESSION_AFFINITY_SECONDS=native.RUN_SESSION_AFFINITY_SECONDS;
   if (name === "quota") Object.assign(env,{POINTS_BILLING_ENABLED:"false",QUOTA_ENFORCE_DAILY_TOKEN_LIMITS:"false"});
   if (name === "runtime-dsh") {
+    env.DSH_SESSION_ROOT=native.DSH_SESSION_ROOT || resolve(state,"sessions");
+    for(const key of ["RUNTIME_HOT_SESSIONS","RUNTIME_SESSION_IDLE_SECONDS","RUNTIME_SESSION_MAX_RSS_MB"])if(native[key]!==undefined)env[key]=native[key];
+    const visualConfig = resolve(root,".env.multimodal");
+    if (await exists(visualConfig)) env.DSH_PPT_VISUAL_CONFIG=visualConfig;
+    // Explicit general image configuration takes precedence over the legacy Qwen file.
+    for (const filename of [".env.image-generation", ".env.qwen-image"]) {
+      const imageFile = resolve(root, filename);
+      if (!await exists(imageFile)) continue;
+      const image = parseEnv(await readFile(imageFile, "utf8"));
+      if (image.IMAGE_GENERATION_ENABLED !== "true") continue;
+      for (const key of ["IMAGE_GENERATION_ENABLED", "IMAGE_GENERATION_URL", "IMAGE_GENERATION_MODEL", "IMAGE_GENERATION_API_KEY", "IMAGE_GENERATION_RESPONSE_FORMAT", "IMAGE_GENERATION_DNS_OVER_HTTPS", "IMAGE_GENERATION_TIMEOUT_MS", "IMAGE_GENERATION_ICON_SIZE"])
+        if (image[key] !== undefined) env[key] = image[key];
+      break;
+    }
     const provider = await model();
-    Object.assign(env,{DEEPSEEK_API_KEY:provider.key,DEEPSEEK_BASE_URL:provider.base,RUNTIME_ENABLED:"true",WORKER_ID:"native-local",RUNTIME_CONCURRENCY:"1",RUNTIME_MAX_TOOL_CALLS:"1000",RUNTIME_MODEL_MAX_RETRIES:"1"});
+    Object.assign(env,{DEEPSEEK_API_KEY:provider.key,DEEPSEEK_BASE_URL:provider.base,RUNTIME_ENABLED:"true",WORKER_ID:"native-local-"+randomUUID(),RUNTIME_CONCURRENCY:"1",RUNTIME_MAX_TOOL_CALLS:"1000",RUNTIME_MODEL_MAX_RETRIES:"1"});
   }
   if (name === "knowledge") Object.assign(env,{KNOWLEDGE_SOURCES_FILE:resolve(state,"knowledge-sources.json"),KNOWLEDGE_DATABASE_URL:native.KNOWLEDGE_READ_DATABASE_URL,KNOWLEDGE_DB_POOL_MAX:"2",KNOWLEDGE_DB_MAX_WAITING:"8",KNOWLEDGE_MAX_IN_FLIGHT:"8"});
   return env;
@@ -144,6 +179,14 @@ async function seed() {
     await runNode("dsh-agent-catalog/dist/publish.js",["--file",path,"--tenant","local-dev",...(name === "local-agent" ? ["--default"] : [])],{DATABASE_URL:native.CATALOG_DATABASE_URL});
   }
   await runNode("dsh-agent-knowledge/dist/import.js",["--file",resolve(root,"dsh-agent-knowledge/corpus.example.json")],{DATABASE_URL:native.KNOWLEDGE_DATABASE_URL});
+}
+async function publishPreset(filename) {
+  const native = await nativeEnv();
+  const definition = await json(resolve(root, "dsh-agent-catalog/definitions", filename));
+  definition.model.name = (await model()).name;
+  const file = resolve(state, definition.id + ".json");
+  await save(file, definition);
+  await runNode("dsh-agent-catalog/dist/publish.js", ["--file", file, "--tenant", "local-dev"], {DATABASE_URL:native.CATALOG_DATABASE_URL});
 }
 async function setDefault(name) {
   assert.ok(["local-agent","local-workflow"].includes(name),"Expected local-agent or local-workflow");
@@ -221,7 +264,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const [action,arg] = process.argv.slice(2);
     if(action === "configure") await configure(arg);
     else if(action === "migrate") await migrate();
-    else if(action === "seed") await seed();
+    else if(action === "seed") { await seed(); await publishPreset("illustrated-agent.v4.json"); if ((await settings()).studioEnabled) await runNode("dsh-agent-deploy/native/ppt-plugin.mjs",["--publish"]); else await publishPreset("ppt-agent.v2.json"); }
+    else if(action === "publish-illustrated") await publishPreset("illustrated-agent.v4.json");
     else if(action === "streams") await initStreams();
     else if(action === "default") await setDefault(arg);
     else if(action === "serve") await serve(arg);

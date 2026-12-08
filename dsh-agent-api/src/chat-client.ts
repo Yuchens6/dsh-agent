@@ -1,7 +1,9 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import type { z } from "zod";
-import { ErrorEnvelope, MODEL_OUTPUT_MAX_JSON_BYTES, BinaryFile, ARTIFACT_JSON_MAX_BYTES, type Principal, type ErrorCode } from "@dsh-agent/contracts";
+import { ErrorEnvelope, MODEL_OUTPUT_MAX_JSON_BYTES, BinaryFile, type Principal, type ErrorCode } from "@dsh-agent/contracts";
+import { DownloadFile } from "@dsh-agent/contracts";
+import { AttachmentBytes,UploadedAttachment } from "@dsh-agent/contracts";
 
 export class ApiError extends Error {
   constructor(public status: number, public code: ErrorCode, public retryAfter = 1) { super(code); }
@@ -31,18 +33,27 @@ export function serviceClient(baseUrl: string, secret: string,
       if (key) headers["idempotency-key"] = key;
       const response = await fetch(new URL("/internal/v1" + path, baseUrl), {
         method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(5000)]), redirect: "error",
+        signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(Object.is(schema,UploadedAttachment)?30000:5000)]), redirect: "error",
       });
       const readJson = async () => {
         const reader = response.body?.getReader(); if (!reader) throw new Error("Missing response");
         const chunks: Uint8Array[] = []; let size = 0;
         try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength;
           // 一页会话历史最多一百条、每条三万二千字符，需容纳最坏的 UTF-8 编码。
-          if (size > (response.ok ? Object.is(schema,BinaryFile) ? ARTIFACT_JSON_MAX_BYTES : MODEL_OUTPUT_MAX_JSON_BYTES * 2 : 16 * 1024)) throw new Error("Response too large"); chunks.push(part.value);
+          if (size > (response.ok ? Object.is(schema,AttachmentBytes) || Object.is(schema,BinaryFile) || Object.is(schema,DownloadFile) ? Number.MAX_SAFE_INTEGER : MODEL_OUTPUT_MAX_JSON_BYTES * 2 : 16 * 1024)) throw new Error("Response too large"); chunks.push(part.value);
         } } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
         return JSON.parse(Buffer.concat(chunks).toString("utf8"));
       };
       if (!response.ok) {
+        if(response.status===410){
+          const parsed=ErrorEnvelope.safeParse(await readJson());
+          throw new ApiError(parsed.success && parsed.data.error.code==="ATTACHMENT_EXPIRED"?410:503,parsed.success && parsed.data.error.code==="ATTACHMENT_EXPIRED"?"ATTACHMENT_EXPIRED":"DEPENDENCY_UNAVAILABLE");
+        }
+        if(response.status===507){
+          const parsed=ErrorEnvelope.safeParse(await readJson());
+          throw new ApiError(parsed.success && parsed.data.error.code==="STORAGE_FULL"?507:503,
+            parsed.success && parsed.data.error.code==="STORAGE_FULL"?"STORAGE_FULL":"DEPENDENCY_UNAVAILABLE");
+        }
         // 只放行明确的公开业务错误，内部消息与未知错误不向客户端透传。
         if (response.status === 409 || response.status === 429) {
           const parsed = ErrorEnvelope.safeParse(await readJson());

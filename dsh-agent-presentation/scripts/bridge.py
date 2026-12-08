@@ -1,6 +1,7 @@
 """Trusted PPTAgent adapter, invoked ONLY inside the mount/network/PID sandbox.
 
-No LLM calls or visual-review approvals. The artifact is always an unreviewed draft.
+Optional native visual review uses a parent-owned transport; no model keys/network here.
+Deck review and repair remain absent. The artifact is always an unreviewed draft.
 """
 import asyncio
 import json
@@ -13,7 +14,6 @@ from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-resource.setrlimit(resource.RLIMIT_FSIZE, (16 * 1024 * 1024, 16 * 1024 * 1024))
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 resource.setrlimit(resource.RLIMIT_NOFILE, (512, 512))
 resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
@@ -41,11 +41,11 @@ def check_slide(source):
 
 
 def check_pptx(path):
-    if not 0 < path.stat().st_size <= 8 * 1024 * 1024:
-        raise ValueError("Artifact exceeds size limit")
+    if not path.stat().st_size:
+        raise ValueError("Empty presentation")
     with zipfile.ZipFile(path) as archive:
         items = archive.infolist()
-        if len(items) > 2048 or sum(item.file_size for item in items) > 64 * 1024 * 1024:
+        if len(items) > 2048 or sum(item.file_size for item in items if not item.filename.startswith("ppt/media/")) > 64 * 1024 * 1024:
             raise ValueError("Oversized package")
         names = [item.filename for item in items]
         if len(names) != len(set(names)):
@@ -77,6 +77,12 @@ async def main():
         check_slide(slide.read_text(encoding="utf-8"))
     config = {"mode": "multimodal", "delivery": {"mode": "best-effort"}}
     await core.render_slides(workspace)
+    if json.loads(Path("/input/task.json").read_text(encoding="utf-8")).get("visual_review"):
+        # Python -I omits the script directory; only add our administrator-owned bridge tree.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from visual_bridge import review_slides
+        from pptagent_runtime import visual
+        review_slides(core, visual, workspace)
     await core.build(workspace, config)
     report = core.finalize(workspace, config)
     if not report["delivery_ready"] or report["complete"]:

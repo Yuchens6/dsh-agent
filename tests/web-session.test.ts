@@ -39,6 +39,10 @@ async function fixture(t: TestContext, publicOrigin = origin) {
   });
   iam.post("/realms/test/protocol/openid-connect/logout", async (req, reply) => { logouts++; assert.ok((req.body as URLSearchParams).get("refresh_token")?.startsWith("secret-refresh")); return reply.code(logoutStatus).send(); });
   iam.route({ method: ["GET", "POST"], url: "/api/v1/me", handler: async req => { seen.push(req.headers); return { uid: "alice" }; } });
+  iam.get("/api/v1/workspaces/fixture/download", async (req, reply) => {
+    seen.push(req.headers);
+    return reply.type("text/plain; charset=utf-8").header("content-disposition", "attachment; filename=report.md").send(Buffer.from("\uFEFF报告\r\n"));
+  });
   iam.get("/events/v1/sessions/fixture", async (_req, reply) => {
     reply.hijack(); reply.raw.writeHead(200, { "content-type": "text/event-stream" }); reply.raw.write(": connected\n\n");
     const timer = setInterval(() => reply.raw.write(": heartbeat\n\n"), 100); reply.raw.once("close", () => clearInterval(timer));
@@ -84,6 +88,16 @@ test("Web cookie: 安全头、会话旋转、加密令牌、服务重建后恢�
   assert.ok(!JSON.stringify(rows.rows).includes(user.cookie.split("=")[1]!));
   assert.equal((await restarted.inject({ url: "/.env", headers: host })).statusCode, 404);
 });
+test("Web 下载：Cookie 鉴权、附件头与原始字节穿透代理", async t => {
+  const f = await fixture(t), url = "/api/v1/workspaces/fixture/download";
+  assert.equal((await f.app.inject({ url, headers: host })).statusCode, 401);
+  const user = await f.login(), res = await f.app.inject({ url, headers: { ...host, cookie: user.cookie } });
+  assert.equal(res.statusCode, 200); assert.deepEqual(res.rawPayload, Buffer.from("\uFEFF报告\r\n"));
+  assert.equal(res.headers["content-disposition"], "attachment; filename=report.md");
+  assert.equal(res.headers["cache-control"], "no-store"); assert.equal(res.headers["x-content-type-options"], "nosniff");
+  assert.equal(f.seen[0]!.authorization, "Bearer secret-access"); assert.equal(f.seen[0]!.cookie, undefined);
+});
+
 test("Web cookie: HTTPS 安全 Cookie，拒绝公网明文部署", async t => {
   const f = await fixture(t, "https://agent.example"), user = await f.login();
   assert.match(user.setCookie, /^__Host-dsh_session=/); assert.match(user.setCookie, /; Secure$/); assert.doesNotMatch(user.setCookie, /Domain=/);

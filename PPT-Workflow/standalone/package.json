@@ -1,0 +1,8 @@
+{
+  "name":"ppt-workflow-standalone",
+  "private":true,
+  "type":"module",
+  "engines":{"node":">=24"},
+  "dependencies":{"sharp":"0.35.5","undici":"8.12.4","pptxgenjs":"4.0.1"},
+  "scripts":{"preview":"node preview.mjs","ppt":"node to-ppt.mjs","test":"node --test preview.test.mjs"}
+}

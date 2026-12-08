@@ -1,3 +1,4 @@
+import { messagesEncoder } from "./messages-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -16,7 +17,7 @@ import { createStreamApp } from "../dsh-agent-stream/src/app.js";
 import { serviceDatabase, definition } from "./workspace-catalog-helpers.js";
 import { alice, bob, secret } from "./helpers.js";
 
-async function fixture(preset: unknown = definition) {
+async function fixture(preset: unknown = definition, document = false) {
   const { db, pg } = await serviceDatabase("run_control"), repo = new RunRepository(db);
   const sessionId = randomUUID(), messageId = randomUUID();
   const request = { eventId: randomUUID(), eventType: "conversation.message.accepted.v1", producer: "dsh-agent-chat",
@@ -24,10 +25,29 @@ async function fixture(preset: unknown = definition) {
   const run = await repo.accept(request), claim = (await repo.claim("worker"))!;
   const input = ExecutionInput.parse({ runId: run.id, capturedAt: new Date().toISOString(), definition: preset,
     context: { sessionId, messageId, binding: { workspaceId: randomUUID(), agentDefinitionId: definition.id, agentDefinitionVersion: 1 }, truncated: false,
-      messages: [{ id: messageId, sessionId, role: "user", content: "Say hello", createdAt: new Date().toISOString() }] } });
+      ...(document ? { attachmentScope: "a".repeat(64) } : {}),
+      messages: [{ id: messageId, sessionId, role: "user", content: "Say hello", createdAt: new Date().toISOString(),
+        ...(document ? { attachments: [{ id: randomUUID(), file: { attachmentId: "sha256:" + "b".repeat(64), name: "PRIVATE_DOCUMENT.txt", bytes: 5 }, mediaType: "text/plain" }] } : {}) }] } });
   await repo.input("worker", run.id, claim.lease, async () => input);
   return { db, pg, repo, claim, run, input, request };
 }
+
+test("文档读取进度：冻结附件授权、幂等、公开信息及失效租约", async t => {
+  const denied = await fixture(); t.after(() => denied.pg.close());
+  await assert.rejects(denied.repo.reportProgress("worker", denied.run.id, {
+    lease: denied.claim.lease, sequence: 1, report: { kind: "tool", tool: "attachment.read" },
+  }), /FORBIDDEN/);
+  const f = await fixture(definition, true); t.after(() => f.pg.close());
+  const report = { lease: f.claim.lease, sequence: 1, report: { kind: "tool", tool: "attachment.read" } };
+  await f.repo.reportProgress("worker", f.run.id, report);
+  await f.repo.reportProgress("worker", f.run.id, report);
+  const events: Event[] = [];
+  await f.repo.publishBatch(async (_s, e) => { events.push(PublicEvent.parse(e)); });
+  assert.equal(events.filter(e => e.eventType === "run.status.v1" && e.payload.tool === "attachment.read").length, 1);
+  assert.doesNotMatch(JSON.stringify(events), /PRIVATE_DOCUMENT|attachmentScope|attachmentId/);
+  await f.repo.cancel(alice, f.run.id);
+  await assert.rejects(f.repo.reportProgress("worker", f.run.id, report), /LEASE_LOST/);
+});
 
 test("原生技能进度：冻结定义校验、幂等、租约检查及公开白名单", async t => {
   const denied = await fixture(); t.after(() => denied.pg.close());
@@ -179,7 +199,7 @@ test("真实 DSH 子进程→认证 HTTP→持久事件：模型完成前已收�
   let ended = false, sequence = 0;
   const model = createServer(async (req, res) => {
     for await (const _ of req) { /* discard test prompt */ }
-    res.writeHead(200, { "content-type": "text/event-stream" });
+    const encode=messagesEncoder();const write=res.write.bind(res),end=res.end.bind(res);res.write=((chunk:string)=>write(encode(chunk))) as typeof res.write;res.end=((chunk?:string)=>end(chunk?encode(chunk):undefined)) as typeof res.end; res.writeHead(200, { "content-type": "text/event-stream" });
     res.write('data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"实时"},"finish_reason":null}]}\n\n');
     await release.promise;
     res.end('data: {"choices":[{"index":0,"delta":{"content":"回答"},"finish_reason":null}]}\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}\n\ndata: [DONE]\n\n');

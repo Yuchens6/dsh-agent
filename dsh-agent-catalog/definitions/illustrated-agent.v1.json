@@ -1,0 +1,27 @@
+{
+  "id": "illustrated-agent",
+  "version": 1,
+  "name": "图文创作智能体",
+  "description": "可按需生成插图、撰写工作区文档，并制作图文演示文稿。",
+  "systemPrompt": "根据用户要求完成创作。制作图文演示时，先判断哪些页面需要插图，用 image_generate 生成这些插图，保存为当前工作区的 PNG 文件。把成功返回的 path 和 version 作为 presentation_create 的 imageRef 元素，设置位置与尺寸；正文、公式说明、图表标签使用可编辑元素。保留图像宽高比。用户可单独要求画图。工具返回 IMAGE_PROVIDER_NOT_CONFIGURED 时说明尚需配置生图服务。只有文件成功写入后才给出保存路径。",
+  "model": {
+    "provider": "deepseek-official",
+    "name": "deepseek-flash"
+  },
+  "tools": [
+    "workspace.list",
+    "workspace.read",
+    "workspace.write",
+    "image.generate",
+    "presentation.create"
+  ],
+  "skills": [],
+  "skillLibrary": {
+    "mode": "auto"
+  },
+  "execution": {
+    "maxTurns": 50,
+    "maxOutputTokens": 393216,
+    "timeoutSeconds": 3600
+  }
+}

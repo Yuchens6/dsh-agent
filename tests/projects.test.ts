@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { AgentDefinition, StartConversation, UpdateSession } from "@dsh-agent/contracts";
+import { AgentDefinition, StartConversation, UpdateSession, type WorkspaceAuthorization } from "@dsh-agent/contracts";
 import { WorkspaceRepository } from "../dsh-agent-workspace/src/repository.js";
 import { createWorkspaceApp } from "../dsh-agent-workspace/src/app.js";
 import { WorkspaceError } from "../dsh-agent-workspace/src/errors.js";
@@ -108,7 +108,7 @@ test("项目运行：能力只绑定该运行的项目工作区，同用户其�
   const claim = (await runs.claim("project-worker"))!;
   await runs.input("project-worker", run.id, claim.lease, async () => ({ runId: run.id, capturedAt: new Date().toISOString(), definition: AgentDefinition.parse(definition), context: await f.chat.executionContext(alice, first.session.id, first.message.id) }));
   const reference = { runId: run.id, workerId: "project-worker", ...claim.lease };
-  const authorize = async (_header: string | undefined, tool: "workspace.list" | "workspace.read" | "workspace.write" | "presentation.export") => {
+  const authorize = async (_header: string | undefined, tool: WorkspaceAuthorization["tool"]) => {
     try { return await runs.authorizeWorkspace({ ...reference, tool }); }
     catch { throw new WorkspaceError(409, "LEASE_LOST"); }
   };

@@ -3,10 +3,12 @@ import SkillRegistry from "@deepseek-ai/dsh-skill";
 import * as ToolSkill from "@deepseek-ai/dsh-tool-skill";
 import { AgentDefinition, LibrarySkill, SkillResourcePath } from "@dsh-agent/contracts";
 import { z } from "zod";
+import { trackSkills } from "./skill-tracking.js";
+import type { ProgressReporter } from "./progress.js";
 
 // Catalog supplies an authorized immutable snapshot, not a host directory or user plugin.
 // Discovery, invocation policy, /name gestures, rendering and loading belong to DSH.
-export async function installSkills(ctx: Context, skills: AgentDefinition["skills"], library: z.infer<typeof LibrarySkill>[] = []) {
+export async function installSkills(ctx: Context, skills: AgentDefinition["skills"], library: z.infer<typeof LibrarySkill>[] = [], report:ProgressReporter=async()=>{}) {
   if (!skills.length && !library.length) return;
   // Validate even direct in-process callers before DSH's first-wins registration.
   const approved = AgentDefinition.shape.skills.parse(skills);
@@ -16,6 +18,7 @@ export async function installSkills(ctx: Context, skills: AgentDefinition["skill
     throw new Error("Duplicate approved skill");
   }
   await ctx.plugin(SkillRegistry);
+  trackSkills(ctx,report);
   for (const skill of approved) {
     ctx.effect(() => ctx.skills.register({
       name: skill.name ?? skill.id,
@@ -47,9 +50,10 @@ export async function installSkills(ctx: Context, skills: AgentDefinition["skill
       parameters: z.toJSONSchema(args), output: { schema: { type: "string" }, render: (_args, value) => [{ type: "text", text: String(value) }] },
       async execute(value) {
         const { name, path } = args.parse(value), skill = packages.find(item => item.name === name);
-        if (!skill || !loaded.has(name)) return "Skill must be loaded first; resource access denied.";
+        if (!skill || !loaded.has(name)) throw new Error("Skill must be loaded first; resource access denied.");
         const resource = skill.resources.find(item => item.path === path);
-        return resource ? JSON.stringify({ name, path, content: resource.content }) : "Resource not found in this skill package.";
+        if(!resource)throw new Error("Resource not found in this skill package.");
+        return JSON.stringify({ name, path, content: resource.content });
       },
     }));
   }

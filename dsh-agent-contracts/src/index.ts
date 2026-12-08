@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { PptWorkflow, PptWorkflowResult } from "./ppt-workflow.js";
+export * from "./ppt-workflow.js";
 
 // Protocol transport protections, not model context/output token limits.
 export const MODEL_OUTPUT_MAX_CHARS = 4 * 1024 * 1024;
@@ -92,10 +94,41 @@ export const CreateSession = z.object({
 }).strict();
 export const UpdateSession = z.object({ expectedRevision: z.number().int().positive(), title: z.string().trim().min(1).max(200).optional(), archived: z.boolean().optional() }).strict()
   .refine(value => value.title !== undefined || value.archived !== undefined, "At least one change required");
+export const NativeImageRef = z.object({attachmentId:z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  mediaType:z.enum(["image/png","image/jpeg","image/webp","image/gif"]),bytes:z.number().int().positive().max(4*1024*1024),
+  width:z.number().int().positive(),height:z.number().int().positive(),name:z.string().max(255).optional(),
+  originalDimensions:z.object({width:z.number().int().positive(),height:z.number().int().positive()}).strict().optional()}).strict();
+
+export const DocumentTypes={
+  pdf:"application/pdf",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt:"text/plain",md:"text/markdown",csv:"text/csv",json:"application/json",
+} as const;
+export const NativeFileRef=z.object({attachmentId:z.string().regex(/^sha256:[a-f0-9]{64}$/),
+  name:z.string().min(1).max(255),bytes:z.number().int().positive()}).strict();
+const attachmentShape={id:ResourceId,image:NativeImageRef.optional(),file:NativeFileRef.optional(),
+  mediaType:z.enum(Object.values(DocumentTypes)).optional(),expiresAt:z.iso.datetime().nullable().optional()};
+const validAttachment=(a:{image?:unknown;file?:unknown;mediaType?:unknown})=>
+  !!a.image!==!!a.file && (!!a.file===!!a.mediaType);
+export const UploadedAttachment=z.object(attachmentShape).strict().refine(validAttachment,"Exactly one image or document is required");
+export const AttachmentIds=z.array(ResourceId).max(4).refine(ids=>new Set(ids).size===ids.length);
+export const ImageUpload=z.object({mediaType:NativeImageRef.shape.mediaType,name:z.string().min(1).max(255),
+  data:z.string().min(4).max(Math.ceil(4*1024*1024/3)*4)}).strict();
+export const AttachmentUpload=z.object({mediaType:z.string().max(150).default(""),
+  name:z.string().min(1).max(255).refine(name=>!/[\\/\u0000-\u001f\u007f]/.test(name)),
+  data:z.string().min(4)}).strict();
+export const AttachmentPage=z.object({items:z.array(UploadedAttachment).max(100),nextCursor:ResourceId.nullable()}).strict();
+export const AttachmentConfig=z.object({enabled:z.boolean(),maxFileBytes:z.number().int(),maxPerMessage:z.number().int(),mediaTypes:z.array(z.string()),
+  retentionSeconds:z.number().int().nonnegative().optional(),
+  maxDocumentBytes:z.number().int().positive().nullable().optional(),documentExtensions:z.array(z.string()).optional()}).strict();
+export const AttachmentBytes=z.object({...attachmentShape,dataBase64:z.string()}).strict().refine(validAttachment);
+// Fastify requires a positive bodyLimit; no platform document-size ceiling.
+export const UPLOAD_JSON_MAX_BYTES=Number.MAX_SAFE_INTEGER;
 export const SendMessage = z.object({
   content: z.string().trim().min(1).max(MODEL_OUTPUT_MAX_CHARS),
+  attachmentIds:AttachmentIds.optional(),
 }).strict();
-export const StartConversation = CreateSession.extend({ content: SendMessage.shape.content }).strict();
+export const StartConversation = CreateSession.extend({ content: SendMessage.shape.content,attachmentIds:AttachmentIds.optional() }).strict();
 export type StartConversation = z.infer<typeof StartConversation>;
 export const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{8,128}$/);
 export const Session = z.object({
@@ -110,6 +143,7 @@ export const Session = z.object({
 }).strict();
 export type Session = z.infer<typeof Session>;
 export const Message = z.object({
+  attachments:z.array(UploadedAttachment).max(4).optional(),
   id: ResourceId,
   sessionId: ResourceId,
   role: z.enum(["user", "assistant"]),
@@ -138,7 +172,7 @@ export const Subscription = z.object({
 });
 export const ErrorCode = z.enum([
   "UNAUTHENTICATED", "NOT_FOUND", "INVALID_REQUEST", "IDEMPOTENCY_CONFLICT",
-  "DEPENDENCY_UNAVAILABLE", "INTERNAL_ERROR", "TOO_MANY_CONNECTIONS", "CURSOR_EXPIRED",
+  "DEPENDENCY_UNAVAILABLE", "STORAGE_FULL", "ATTACHMENT_EXPIRED", "INTERNAL_ERROR", "TOO_MANY_CONNECTIONS", "CURSOR_EXPIRED",
   "VERSION_CONFLICT", "QUOTA_EXCEEDED", "FORBIDDEN", "LEASE_LOST", "INVALID_STATE", "SKILL_NAME_CONFLICT",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
@@ -156,9 +190,9 @@ const eventBase = {
   traceId: z.string(),
   traceparent: z.string().regex(/^00-(?!0{32})[a-f0-9]{32}-(?!0{16})[a-f0-9]{16}-0[01]$/).optional(),
 };
-export const AgentTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "knowledge.search", "presentation.export"]);
+export const AgentTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "knowledge.search", "presentation.export", "presentation.create", "image.generate", "image.inspect", "ppt.workflow"]);
 // 原生内存技能加载器仅用于进度展示，不授予远程工具调用权限。
-export const RuntimeTool = z.union([AgentTool, z.literal("skill"), z.literal("skill.resource")]);
+export const RuntimeTool = z.union([AgentTool, z.literal("skill"), z.literal("skill.resource"),z.literal("attachment.read")]);
 export const KnowledgeWarning = z.enum(["KNOWLEDGE_SOURCES_FILTERED", "KNOWLEDGE_FORBIDDEN", "KNOWLEDGE_UNAVAILABLE", "KNOWLEDGE_INVALID_REQUEST"]);
 // 公共事件使用白名单字段；上游额外字段（工具参数、内部路径、密钥等）会被剔除。
 export const PublicEvent = z.discriminatedUnion("eventType", [
@@ -192,9 +226,8 @@ export const PublicEvent = z.discriminatedUnion("eventType", [
 export type PublicEvent = z.infer<typeof PublicEvent>;
 
 // 路径是虚拟键，不是宿主路径；拒绝点段、编码分隔符、盘符及控制字符。
-export const WorkspacePath = z.string().min(1).max(512).regex(
-  /^(?!\.{1,2}(?:\/|$))(?!.*\/\.{1,2}(?:\/|$))[^/\\%:\u0000-\u001f\u007f]+(?:\/[^/\\%:\u0000-\u001f\u007f]+)*$/u,
-);
+export { WorkspacePath } from "./workspace-path.js";
+import { WorkspacePath } from "./workspace-path.js";
 export const Workspace = z.object({
   id: ResourceId, directoryName: IdentityId, usedBytes: z.number().int().nonnegative(),
   fileCount: z.number().int().nonnegative(), createdAt: z.string(),
@@ -203,7 +236,7 @@ export const Workspace = z.object({
 export type Workspace = z.infer<typeof Workspace>;
 export const FileMetadata = z.object({
   path: WorkspacePath, version: ResourceId, sizeBytes: z.number().int().nonnegative(),
-  updatedAt: z.string(), mediaType: z.literal("application/vnd.openxmlformats-officedocument.presentationml.presentation").optional(),
+  updatedAt: z.string(), mediaType: z.enum(["application/vnd.openxmlformats-officedocument.presentationml.presentation", "image/png"]).optional(),
 }).strict();
 export type FileMetadata = z.infer<typeof FileMetadata>;
 export const TextFile = FileMetadata.extend({ content: z.string() });
@@ -218,6 +251,19 @@ export const FileListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 }).strict();
 export const FilePage = z.object({ items: z.array(FileMetadata), nextCursor: WorkspacePath.nullable() }).strict();
+export const SessionFileQuery = FileListQuery.omit({ prefix: true }).strict();
+export const FileSummaryView = z.object({state:z.enum(["pending","running","ready","failed","unsupported"]),
+  text:z.string().max(600).nullable(),partial:z.boolean()}).strict();
+export const SessionFile = z.object({path:WorkspacePath,lastVersion:ResourceId,lastRunId:ResourceId,
+  updatedAt:z.iso.datetime(),state:z.enum(["current","changed","deleted"]),current:FileMetadata.nullable(),summary:FileSummaryView.nullable()}).strict();
+export const FileSummaryJob = z.object({workspaceId:ResourceId,path:WorkspacePath,version:ResourceId,leaseId:ResourceId,
+  content:z.string().max(65_536),partial:z.boolean()}).strict();
+export const FileSummaryClaim = z.object({job:FileSummaryJob.nullable()}).strict();
+export const FileSummaryFinish = z.object({workspaceId:ResourceId,path:WorkspacePath,version:ResourceId,leaseId:ResourceId,
+  state:z.enum(["ready","failed"]),text:z.string().trim().min(1).max(600).optional(),model:IdentityId,
+  usage:z.array(ModelCallReport).max(32)}).strict().refine(v=>v.state!=="ready" || Boolean(v.text));
+export const SessionFilePage = z.object({sessionId:ResourceId,workspaceId:ResourceId.nullable(),
+  items:z.array(SessionFile).max(100),nextCursor:WorkspacePath.nullable()}).strict();
 export const FileChangeQuery = z.object({ runId:ResourceId.optional(), after:ResourceId.optional(),
   limit:z.coerce.number().int().min(1).max(100).default(20) }).strict();
 export const FileChange = z.object({ id:ResourceId,workspaceId:ResourceId,path:WorkspacePath,
@@ -239,10 +285,45 @@ export const FileDiff = z.object({change:FileChange,lines:z.array(DiffLine).max(
 export type FileDiff = z.infer<typeof FileDiff>;
 export const PPTX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation" as const;
 export const ARTIFACT_MAX_BYTES = 8 * 1024 * 1024;
+// Transport budget for image writes. PPTX downloads use the saved file length.
 export const ARTIFACT_JSON_MAX_BYTES = 12 * 1024 * 1024;
+const artifactBase64 = z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/).refine(v=>v.length%4===0);
+export const GeneratedImageBase64 = artifactBase64.min(8).max(Math.ceil(ARTIFACT_MAX_BYTES / 3) * 4);
 export const ArtifactDownloadQuery = FileQuery.extend({ version: ResourceId }).strict();
 export const BinaryFile = FileMetadata.extend({ mediaType: z.literal(PPTX_MEDIA_TYPE),
-  dataBase64: z.string().min(8).max(Math.ceil(ARTIFACT_MAX_BYTES / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(v=>v.length%4===0) }).strict();
+  dataBase64: artifactBase64.min(8) }).strict();
+// General downloads are distinct from the renderer's strictly PPTX-only protocol.
+export const DownloadFile = FileMetadata.extend({mediaType:z.enum(["text/plain; charset=utf-8",PPTX_MEDIA_TYPE,"image/png"]),
+  dataBase64:artifactBase64}).strict().refine(file=>file.mediaType===PPTX_MEDIA_TYPE || (file.sizeBytes<=ARTIFACT_MAX_BYTES && file.dataBase64.length<=Math.ceil(ARTIFACT_MAX_BYTES/3)*4));
+export const ImageGenerate = z.object({
+  references:z.array(z.object({path:WorkspacePath,version:z.uuid()}).strict()).max(8).optional().describe("Actual reference images from the authorized workspace, in order."),
+  prompt: z.string().trim().min(1).max(16000),
+  slideVisual: z.object({
+    deckPath: WorkspacePath.refine(path => path.endsWith(".pptx")).describe("Output path of the presentation these visuals belong to."),
+    style: z.string().trim().min(1).max(2000).optional().describe("Shared art direction: topic, visual medium, palette, background and recurring motifs. Set on the first image of a deck in this run; omit to reuse."),
+    composition: z.string().trim().min(1).max(2000).describe("This slide's message, subject placement, viewpoint and negative space for the intended image slot."),
+  }).strict().optional(),
+  purpose: z.enum(["illustration", "icon", "slide-design", "slide-background"]).optional().describe("Use slide-background for an edge-to-edge text-free slide backdrop with reserved typography regions and actual style/layout references. Use slide-design for a complete slide with text. Use icon for a compact symbol."),
+  aspectRatio: z.enum(["square", "landscape", "portrait", "16:9", "4:3"]).optional().describe("Generation canvas. Defaults to square for icons and landscape for illustrations."),
+  outputPath: WorkspacePath.refine(path => path.endsWith(".png")),
+  expectedVersion: ResourceId.nullable(),
+}).strict();
+export type ImageGenerate = z.infer<typeof ImageGenerate>;
+export const ImageReferences=ImageGenerate.shape.references.unwrap();
+export const ImageReferencePixels=z.object({images:z.array(z.string()).max(8)}).strict();
+export function imageCanvas(input: ImageGenerate) {
+  return input.aspectRatio ?? (["slide-design", "slide-background"].includes(input.purpose ?? "") ? "16:9" : input.purpose === "icon" ? "square" : "landscape");
+}
+export const ImageOperation = z.discriminatedUnion("action", [
+  z.object({action: z.literal("prepare"), input: ImageGenerate}).strict(),
+  z.object({action: z.literal("save"), input: ImageGenerate, dataBase64: GeneratedImageBase64}).strict(),
+]);
+export const ImageInspect = ArtifactDownloadQuery.extend({mode:z.enum(["artwork","page-layout"]).optional(),purpose:z.string().trim().min(1).max(1500)}).strict();
+export const ImagePreview = z.object({width:z.number().int().positive(),height:z.number().int().positive(),
+  jpeg:z.string().min(4).max(2*1024*1024)}).strict();
+export const ImageLayoutReview = z.object({path:WorkspacePath,version:ResourceId,width:z.number().int().positive(),
+  height:z.number().int().positive(), observations:z.string().trim().min(1).max(6000)}).strict();
+export const ImagePrepared = z.object({ file: FileMetadata.nullable() }).strict();
 export const PresentationExport = z.object({
   slides: z.array(z.object({ path: WorkspacePath, version: ResourceId }).strict()).min(1).max(20),
   aspectRatio: z.enum(["16:9", "4:3"]).default("16:9"),
@@ -251,6 +332,10 @@ export const PresentationExport = z.object({
   acceptUnreviewedDraft: z.literal(true),
 }).strict();
 export type PresentationExport = z.infer<typeof PresentationExport>;
+export { PresentationDeck, type SourceCrop } from "./ppt.js";
+import { PresentationDeck } from "./ppt.js";
+export const PresentationCreate=PresentationDeck.safeExtend({outputPath:WorkspacePath.refine(v=>v.endsWith(".pptx")),expectedVersion:ResourceId.nullable()}).strict();
+export type PresentationCreate=z.infer<typeof PresentationCreate>;
 export const PresentationExportResult = z.object({ file: FileMetadata, quality: z.literal("unreviewed-draft"),
   warning: z.literal("PRESENTATION_NOT_VISUALLY_REVIEWED") }).strict();
 export const PresentationOperation = z.discriminatedUnion("action", [
@@ -275,9 +360,9 @@ export const PresentationJobStatus = z.discriminatedUnion("state", [
   z.object({ state: z.literal("ready"), jobId: ResourceId, input: PresentationExport,
     dataBase64: BinaryFile.shape.dataBase64 }).strict(),
 ]);
-export const WorkspaceTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "presentation.export"]);
+export const WorkspaceTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "presentation.export", "presentation.create", "image.generate", "image.inspect", "ppt.workflow"]);
 export const WorkflowStep = z.object({ id: IdentityId, instructions: z.string().min(1).max(4000),
-  maxTurns: z.number().int().min(1).max(50), tools: z.array(AgentTool).max(5),
+  maxTurns: z.number().int().min(1).max(50), tools: z.array(AgentTool).max(AgentTool.options.length),
   whenPreviousContains: z.string().min(1).max(200).optional() }).strict();
 export const WorkflowDefinition = z.object({ steps: z.array(WorkflowStep).min(1).max(8) }).strict();
 const SkillName = z.string().min(1).max(128).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -317,10 +402,11 @@ export const ApprovedSkill = z.object({
 }).strict().refine(skill => SkillName.safeParse(skill.name ?? skill.id).success,
   "Skill requires a native kebab-case name (or id)");
 export const AgentDefinition = z.object({
+  presentationMode: z.literal("page-reference").optional(),
   id: IdentityId, version: z.number().int().positive(), name: z.string().min(1).max(100),
   description: z.string().max(1000), systemPrompt: z.string().min(1).max(16_000),
   model: z.object({ provider: z.literal("deepseek-official"), name: IdentityId }).strict(),
-  tools: z.array(AgentTool).max(5),
+  tools: z.array(AgentTool).max(AgentTool.options.length),
   knowledgeSources: z.array(IdentityId).min(1).max(16).optional(),
   skills: z.array(ApprovedSkill).max(10),
   skillLibrary: SkillLibraryPolicy.optional(),
@@ -357,7 +443,7 @@ export const StudioPublish = z.object({
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(48),
   expectedVersion: z.number().int().min(0), base: DefinitionReference,
   name: z.string().trim().min(1).max(100), description: z.string().max(1000),
-  systemPrompt: z.string().min(1).max(16_000), tools: z.array(AgentTool).max(5),
+  systemPrompt: z.string().min(1).max(16_000), tools: z.array(AgentTool).max(AgentTool.options.length),
   skills: z.array(ApprovedSkill).max(10), skillLibrary: SkillLibraryPolicy.optional(), workflow: WorkflowDefinition.optional(),
 }).strict();
 export type StudioPublish = z.infer<typeof StudioPublish>;
@@ -389,9 +475,30 @@ export const RunRequest = z.object({
 export type RunRequest = z.infer<typeof RunRequest>;
 export const RunLease = z.object({ leaseId: ResourceId, attempt: z.number().int().positive() }).strict();
 export type RunLease = z.infer<typeof RunLease>;
+export const RunInputRequest=RunLease.extend({historyMode:z.enum(["full","native"]).optional()}).strict();
+export const SessionRenewal=z.object({sessionIds:z.array(ResourceId).max(128).refine(ids=>new Set(ids).size===ids.length)}).strict();
+export const SessionOwnership=z.object({sessionIds:z.array(ResourceId).max(128),ttlMs:z.number().int().min(10000).max(600000)}).strict();
 export const WorkerUsageReport = z.object({ lease: RunLease, report: ModelCallReport }).strict();
 export type WorkflowStep = z.infer<typeof WorkflowStep>;
+export const SkillCallReport = z.discriminatedUnion("phase", [
+  z.object({ kind:z.literal("skill"),phase:z.literal("started"),invocationId:ResourceId,
+    name:z.string().max(128).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).nullable(),
+    operation:z.enum(["load","resource"]),trigger:z.enum(["model","user"]),resourcePath:SkillResourcePath.nullable() }).strict(),
+  z.object({kind:z.literal("skill"),phase:z.literal("finished"),invocationId:ResourceId,
+    status:z.enum(["succeeded","failed"]),durationMs:z.number().int().min(0).max(3_600_000),
+    errorCode:z.enum(["SKILL_UNAVAILABLE","SKILL_NOT_INVOCABLE","OPERATION_FAILED","CANCELED"]).nullable()}).strict()
+    .refine(v=>(v.status==="succeeded")===(v.errorCode===null))
+]);
+export type SkillCallReport = z.infer<typeof SkillCallReport>;
+export const SkillCall = z.object({ id:ResourceId,runId:ResourceId,messageId:ResourceId,sessionId:ResourceId,
+  attempt:z.number().int().positive(),stepId:z.string().nullable(),name:z.string().nullable(),skillId:z.string().nullable(),
+  version:z.number().int().positive().nullable(),source:z.enum(["inline","library"]).nullable(),
+  operation:z.enum(["load","resource"]),trigger:z.enum(["model","user"]),resourcePath:SkillResourcePath.nullable(),
+  status:z.enum(["running","succeeded","failed","interrupted"]),startedAt:z.iso.datetime(),completedAt:z.iso.datetime().nullable(),
+  durationMs:z.number().int().nonnegative().nullable(),errorCode:z.string().nullable() }).strict();
+export const SkillCallPage = z.object({items:z.array(SkillCall).max(100),nextCursor:ResourceId.nullable()}).strict();
 export const RunProgress = z.discriminatedUnion("kind", [
+  SkillCallReport,
   z.object({ kind: z.literal("warning"), code: KnowledgeWarning }).strict(),
   z.object({ kind: z.literal("workflow"), stepId: IdentityId, state: z.enum(["running", "skipped", "succeeded"]),
     output: z.string().min(1).max(MODEL_OUTPUT_MAX_CHARS).refine(value => value.isWellFormed() && !value.includes("\0")).optional() }).strict()
@@ -424,6 +531,9 @@ export type FinishRun = z.infer<typeof FinishRun>;
 export const EXECUTION_HISTORY_MAX_BYTES = 32 * 1024 * 1024;
 export const EXECUTION_INPUT_MAX_BYTES = 64 * 1024 * 1024;
 export const ExecutionContext = z.object({
+  historyMode:z.enum(["full","native"]).optional(),
+  attachmentMessages:z.array(z.object({id:ResourceId,attachments:z.array(UploadedAttachment).max(4)}).strict()).optional(),
+  attachmentScope:z.string().regex(/^[a-f0-9]{64}$/).optional(),
   sessionId: ResourceId, messageId: ResourceId, binding: SessionBinding,
   messages: z.array(Message.extend({ content: z.string().min(1).max(MODEL_OUTPUT_MAX_CHARS) })).min(1)
     .refine(messages => new TextEncoder().encode(JSON.stringify(messages)).byteLength <= EXECUTION_HISTORY_MAX_BYTES, "Execution history transport limit exceeded"),
@@ -455,21 +565,29 @@ export type WorkspaceCapability = z.infer<typeof WorkspaceCapability>;
 export const WorkspaceAuthorizationRequest = WorkspaceRunReference.extend({ tool: WorkspaceTool }).strict();
 export type WorkspaceAuthorizationRequest = z.infer<typeof WorkspaceAuthorizationRequest>;
 export const WorkspaceAuthorization = WorkspaceAuthorizationRequest.extend({
-  actor: Principal, workspaceId: ResourceId, leaseExpiresAt: z.iso.datetime(),
+  confirmedFingerprints:z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(16).optional(),
+  workflowAttachments:z.array(UploadedAttachment).max(4).optional(),
+  actor: Principal, workspaceId: ResourceId, sessionId: ResourceId, leaseExpiresAt: z.iso.datetime(),
 }).strict();
 export type WorkspaceAuthorization = z.infer<typeof WorkspaceAuthorization>;
 export const WorkspaceToolCall = z.discriminatedUnion("tool", [
+  z.object({tool:z.literal("ppt.workflow"),arguments:PptWorkflow}).strict(),
+  z.object({tool:z.literal("image.inspect"),arguments:ImageInspect}).strict(),
+  z.object({ tool: z.literal("presentation.create"), arguments: PresentationCreate }).strict(),
   z.object({ tool: z.literal("workspace.list"), arguments: FileListQuery }).strict(),
   z.object({ tool: z.literal("workspace.read"), arguments: FileQuery }).strict(),
   z.object({ tool: z.literal("workspace.write"), arguments: WriteTextFile }).strict(),
 ]);
 export type WorkspaceToolCall = z.infer<typeof WorkspaceToolCall>;
 export const WorkspaceToolResult = z.discriminatedUnion("tool", [
+  z.object({tool:z.literal("ppt.workflow"),result:PptWorkflowResult}).strict(),
+  z.object({ tool: z.literal("presentation.create"), result: PresentationExportResult }).strict(),
   z.object({ tool: z.literal("workspace.list"), result: FilePage }).strict(),
   z.object({ tool: z.literal("workspace.read"), result: TextFile }).strict(),
   z.object({ tool: z.literal("workspace.write"), result: FileMetadata }).strict(),
 ]);
 export type WorkspaceToolResult = z.infer<typeof WorkspaceToolResult>;
+export const WorkspaceExecutionResult = z.union([WorkspaceToolResult, ImagePreview]);
 
 // Read-only graph/vector retrieval. No model-supplied URL, credential, actor or database query.
 export const KnowledgeSearch = z.object({ sourceId: IdentityId,
@@ -504,8 +622,11 @@ export const KnowledgeAuthorizationRequest = WorkspaceRunReference.extend({ tool
 export const KnowledgeAuthorization = KnowledgeAuthorizationRequest.extend({ actor: Principal, workspaceId: ResourceId, leaseExpiresAt: z.iso.datetime() }).strict();
 export type KnowledgeAuthorization = z.infer<typeof KnowledgeAuthorization>;
 export const AgentToolCall = z.discriminatedUnion("tool", [...WorkspaceToolCall.options, KnowledgeToolCall,
+    z.object({tool:z.literal("image.generate"),arguments:ImageGenerate}).strict(),
   z.object({tool:z.literal("presentation.export"),arguments:PresentationExport}).strict()]);
 export const AgentToolResult = z.discriminatedUnion("tool", [...WorkspaceToolResult.options, KnowledgeToolResult,
+    z.object({tool:z.literal("image.inspect"),result:z.union([ImageLayoutReview,z.object({error:z.enum(["VISION_NOT_CONFIGURED","VISION_UNAVAILABLE"])}).strict()])}).strict(),
+    z.object({tool:z.literal("image.generate"),result:z.union([FileMetadata, z.object({error: z.literal("IMAGE_PROVIDER_NOT_CONFIGURED")}).strict()])}).strict(),
   z.object({tool:z.literal("presentation.export"),result:PresentationExportResult}).strict()]);
 export type AgentToolCall = z.infer<typeof AgentToolCall>;
 export type AgentToolResult = z.infer<typeof AgentToolResult>;

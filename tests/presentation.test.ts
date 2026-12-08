@@ -70,7 +70,7 @@ test("PPTAgent 集成：版本源文件 → JWT 异步服务 → 幂等保存 �
   const jobs=new PresentationJobs(async input=>{assert.equal(input.html[0],"<html><body><p>测试</p></body></html>");return fixtureBytes;});
   const renderer=createPresentationApp({jobs,secret:rendererSecret,ready:async()=>{}});t.after(()=>renderer.close());
   const rendererUrl=await renderer.listen({host:"127.0.0.1",port:0});
-  const authorization:WorkspaceAuthorization={actor:alice,workspaceId:owned.id,runId:randomUUID(),attempt:1,leaseId:randomUUID(),workerId:"test-worker",tool:"presentation.export",leaseExpiresAt:new Date(Date.now()+30_000).toISOString()};
+  const authorization:WorkspaceAuthorization={actor:alice,workspaceId:owned.id,sessionId:randomUUID(),runId:randomUUID(),attempt:1,leaseId:randomUUID(),workerId:"test-worker",tool:"presentation.export",leaseExpiresAt:new Date(Date.now()+30_000).toISOString()};
   let allowed=true;
   const workspace=createWorkspaceApp({repository:repo,authenticate:serviceVerifier({api:serviceSecrets.apiWorkspace,chat:serviceSecrets.chatWorkspace}),
     authorizeExecution:async(_header,tool)=>{if(!allowed)throw new WorkspaceError(409,"LEASE_LOST");return{...authorization,tool};},
@@ -85,6 +85,8 @@ test("PPTAgent 集成：版本源文件 → JWT 异步服务 → 幂等保存 �
   assert.equal(progress.result.quality,"unreviewed-draft");assert.equal(progress.result.file.mediaType,PPTX_MEDIA_TYPE);
   const puts=blobs.puts;
   assert.deepEqual((await call({action:"poll",jobId})).json(),progress);assert.equal(blobs.puts,puts);
+  const tree=await repo.sessionFiles(alice,owned.id,authorization.sessionId,{limit:20});
+  assert.equal(tree.items.length,1);assert.equal(tree.items[0]!.current!.version,progress.result.file.version);
   allowed=false;assert.equal((await call({action:"poll",jobId})).statusCode,409);allowed=true;
   const api=createApiApp({authenticate:async header=>header==="bob"?bob:header==="other"?otherTenant:alice,
     chat:async()=>{throw new Error("Unused");},workspace:serviceClient(workspaceUrl,serviceSecrets.apiWorkspace,"dsh-agent-workspace")});t.after(()=>api.close());
@@ -115,7 +117,7 @@ test("PPTAgent：默认不接服务、无平台原生命令执行回退",async t
   if(process.platform!=="linux")assert.throws(()=>isolatedRenderer("/opt/dsh-pptagent-test","/var/lib/dsh-presentation/jobs"),/Linux/);
   const {db,pg}=await serviceDatabase("workspace");t.after(()=>pg.close());const repo=new WorkspaceRepository(db,new MemoryBlobs()),owned=await repo.ensure(alice);
   const app=createWorkspaceApp({repository:repo,authenticate:async()=>({actor:alice,service:"dsh-agent-api"}),ready:async()=>{},
-    authorizeExecution:async(_header,tool)=>({tool,actor:alice,workspaceId:owned.id,runId:randomUUID(),attempt:1,leaseId:randomUUID(),workerId:"a",leaseExpiresAt:new Date(Date.now()+30000).toISOString()})});t.after(()=>app.close());
+    authorizeExecution:async(_header,tool)=>({tool,actor:alice,workspaceId:owned.id,sessionId:randomUUID(),runId:randomUUID(),attempt:1,leaseId:randomUUID(),workerId:"a",leaseExpiresAt:new Date(Date.now()+30000).toISOString()})});t.after(()=>app.close());
   assert.equal((await app.inject({method:"POST",url:"/execution/v1/presentation",payload:{action:"start",input:exportInput()}})).statusCode,503);
 });
 

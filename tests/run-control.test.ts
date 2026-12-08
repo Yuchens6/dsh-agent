@@ -12,6 +12,21 @@ function request(sessionId = randomUUID(), actor = alice) {
     tenantId: actor.tenantId, ownerUid: actor.uid, sessionId, subjectId: messageId, occurredAt: new Date().toISOString(),
     traceId: randomUUID(), payload: { messageId } };
 }
+test("会话亲和：原节点续聊、跨会话领取、失联到期接管与旧节点续租拒绝",async t=>{
+  const {pg,db}=await serviceDatabase("run_control");t.after(()=>pg.close());
+  const repo=new RunRepository(db,{leaseSeconds:30,timeoutSeconds:120,maxActive:8},{userActive:2,tenantActive:8,agingSeconds:60},30);
+  const session=randomUUID();await repo.accept(request(session));const first=(await repo.claim("node-a"))!;
+  await repo.finish("node-a",first.run.id,{...first.lease,state:"succeeded",output:"done"});await repo.projectBatch(async()=>{});
+  const second=await repo.accept(request(session));
+  assert.equal(await repo.claim("node-b"),null);
+  const unrelated=await repo.accept(request());assert.equal((await repo.claim("node-b"))!.run.id,unrelated.id);
+  assert.deepEqual((await repo.renewSessions("node-b",[session])).sessionIds,[]);
+  assert.deepEqual((await repo.renewSessions("node-a",[session])).sessionIds,[session]);
+  await db.query("UPDATE run_control.session_owners SET expires_at=clock_timestamp()-interval '1 second' WHERE session_id=$1",[session]);
+  assert.deepEqual((await repo.renewSessions("node-a",[session])).sessionIds,[]);
+  assert.equal((await repo.claim("node-b"))!.run.id,second.id);
+  assert.deepEqual((await repo.renewSessions("node-a",[session])).sessionIds,[]);
+});
 test("调度：优先当前负载较低的租户和用户，保留同会话顺序", async t => {
   const { pg, db } = await serviceDatabase("run_control"); t.after(() => pg.close());
   const repo = new RunRepository(db);

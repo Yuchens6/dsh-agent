@@ -1,0 +1,12 @@
+# Requires a storage class supporting RWX and tested cross-node file locking.
+# Set storageClassName to your provisioner before enabling runtime replicas.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dsh-native-sessions
+  namespace: agent-platform
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 10Gi

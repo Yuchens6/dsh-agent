@@ -9,9 +9,13 @@ import { serviceVerifier, executionVerifier, capabilitySigner } from "./auth.js"
 import { bindingResolver, projectWorkspaceResolver } from "./binding-client.js";
 import { auditClient } from "./audit.js";
 import { backgroundWorkers } from "./background.js";
+import { AttachmentRetentionEnv } from "./attachment-retention.js";
+import { NativeAttachments } from "./attachments.js";
 
 const env = z.object({
+  ...AttachmentRetentionEnv.shape,
   DATABASE_URL: z.string().min(1), API_CHAT_SECRET: z.string().min(32),
+  DSH_ATTACHMENT_ROOT:z.string().min(1).optional(),
   CHAT_CAPABILITY_SECRET: z.string().min(32), NATS_URL: z.string().url(),
   NATS_TOKEN: z.string().min(1), PORT: z.coerce.number().int().default(8080),
   HOST: z.enum(["127.0.0.1", "0.0.0.0"]).default("0.0.0.0"),
@@ -33,18 +37,21 @@ const repository = new ChatRepository(db, bindingResolver({
   workspaceUrl: env.WORKSPACE_URL, workspaceSecret: env.CHAT_WORKSPACE_SECRET,
   catalogUrl: env.CATALOG_URL, catalogSecret: env.CHAT_CATALOG_SECRET,
 }), {messagesPerMinute:env.CHAT_MESSAGES_PER_MINUTE,pendingPerUser:env.CHAT_PENDING_PER_USER,pendingPerSession:env.CHAT_PENDING_PER_SESSION}, projectWorkspaceResolver(env.WORKSPACE_URL, env.CHAT_WORKSPACE_SECRET));
+const attachments=env.DSH_ATTACHMENT_ROOT?new NativeAttachments(db,env.DSH_ATTACHMENT_ROOT,undefined,env):undefined;
 const app = createChatApp({ repository, authenticate: serviceVerifier(env.API_CHAT_SECRET),
+  attachments,
   metrics: { secret: env.CHAT_METRICS_SECRET, snapshot: async () => ({...await repository.metrics(),...snapshot()}) },
   authenticateExecution: executionVerifier(env.RUN_CONTROL_CHAT_SECRET),
   signCapability: capabilitySigner(env.CHAT_CAPABILITY_SECRET), logger: true,
   ready: async () => {
-    const migrated = await db.query("SELECT version FROM chat.schema_migrations WHERE version=6");
+    const migrated = await db.query("SELECT version FROM chat.schema_migrations WHERE version=9");
     if (!migrated.rows.length) throw new Error("Database migration is missing");
     if (nc.isClosed()) throw new Error();
     await nc.flush();
   } });
 let stopping = false;
 const stopped = new AbortController();
+const attachmentCleaner=attachments?backgroundWorkers(1,stopped.signal,async()=>{await attachments.cleanupExpired();return false;},()=>app.log.warn("Attachment cleanup failed; retry scheduled"),env.DSH_ATTACHMENT_CLEANUP_INTERVAL_SECONDS*1000):Promise.resolve();
 const deliverAudit = auditClient(env.AUDIT_URL, env.CHAT_AUDIT_SECRET);
 const auditPublisher = backgroundWorkers(1,stopped.signal,async()=>await repository.publishAuditBatch(deliverAudit)!=="idle",
   ()=>app.log.warn("Audit transaction failed; durable retry retained"));
@@ -56,7 +63,7 @@ await app.listen({ host: env.HOST, port: env.PORT, backlog: 1024 });
 async function stop() {
   if (stopping) return;
   stopping = true; stopped.abort();
-  await app.close(); await Promise.all([publisher, auditPublisher]); await nc.drain(); await close(); await flushTelemetry();
+  await app.close(); await Promise.all([publisher, auditPublisher,attachmentCleaner]); await nc.drain(); await close(); await flushTelemetry();
 }
 process.once("SIGTERM", () => void stop());
 process.once("SIGINT", () => void stop());

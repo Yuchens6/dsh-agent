@@ -1,0 +1,11 @@
+.session-file-tree{margin-top:20px;min-width:0}
+.file-tree-body{max-height:480px;overflow:auto}
+.file-tree-list{list-style:none;padding-left:20px;margin:6px 0;border-left:1px solid var(--border,#ddd)}
+.file-tree-list summary{cursor:pointer;padding:6px 0;overflow-wrap:anywhere}
+.file-tree-file{padding:7px 0}
+.file-tree-entry{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.file-tree-name{overflow-wrap:anywhere;min-width:0}
+.file-tree-entry .actions{flex-shrink:0}
+.file-tree-summary{margin:6px 0 10px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted,#536174)}
+.file-tree-entry button{white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:100%}
+@media(max-width:640px){.file-tree-entry{align-items:flex-start;flex-direction:column;gap:4px}.file-tree-list{padding-left:12px}}

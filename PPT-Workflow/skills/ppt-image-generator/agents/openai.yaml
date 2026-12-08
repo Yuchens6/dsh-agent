@@ -1,0 +1,4 @@
+interface:
+  display_name: "PPT 页面批量生图器"
+  short_description: "生成 PPT 页面图片，保留候选版本并提供整套编号缩略图"
+  default_prompt: "用 $ppt-image-generator 根据当前模板的逐页提示词生成并归档 PPT 页面图片。"

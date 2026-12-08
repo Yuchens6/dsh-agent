@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CreateSession, StartConversation, StartedConversation, IdempotencyKey, SendMessage, ResourceId, Session, SessionPage,
   Message, MessagePage, PageQuery, Subscription, Workspace, FileMetadata, TextFile, WriteTextFile,
-  FileQuery, DeleteFileQuery, DeleteFileResult, FileListQuery, FilePage, DefinitionPage, AgentDefinition, IdentityId, BinaryFile, ArtifactDownloadQuery,
+  FileQuery, DeleteFileQuery, DeleteFileResult, FileListQuery, FilePage, DefinitionPage, AgentDefinition, IdentityId, ArtifactDownloadQuery,
   Run, RunPage, RunListQuery, type Principal } from "@dsh-agent/contracts";
 import { ApiError, type ChatClient, type CallContext } from "./chat-client.js";
 import { Admission } from "./admission.js";
@@ -12,6 +12,9 @@ import { QuotaUsage, AuditPage, UpdateSession, ModelUsageQuery, ModelUsageSummar
 import { SkillUpload, SkillUpdate, SkillRevision, SkillPage, SkillDetail, SkillSummary, MODEL_OUTPUT_MAX_JSON_BYTES } from "@dsh-agent/contracts";
 import { CreateProject, UpdateProject, Project, ProjectPage, SessionListQuery } from "@dsh-agent/contracts";
 import { FileChangeQuery,FileChangePage,FileDiff } from "@dsh-agent/contracts";
+import { SkillCallPage } from "@dsh-agent/contracts";
+import { DownloadFile, SessionFileQuery, SessionFilePage } from "@dsh-agent/contracts";
+import { AttachmentUpload,UploadedAttachment,AttachmentBytes,AttachmentConfig,AttachmentPage,UPLOAD_JSON_MAX_BYTES } from "@dsh-agent/contracts";
 
 export function createApiApp(options: {
   authenticate: (header?: string) => Promise<Principal>; chat: ChatClient; logger?: boolean;
@@ -67,6 +70,25 @@ export function createApiApp(options: {
       return "?" + q;
     };
     routes.get("/me", async req => ctx(req).actor);
+    routes.get("/attachments/config",async req=>options.chat(ctx(req),"GET","/attachments/config",AttachmentConfig));
+    routes.post("/attachments",{bodyLimit:UPLOAD_JSON_MAX_BYTES},async(req,reply)=>{
+      z.object({}).strict().parse(req.query);
+      return reply.code(201).send(await options.chat(ctx(req),"POST","/attachments",UploadedAttachment,AttachmentUpload.parse(req.body),IdempotencyKey.parse(req.headers["idempotency-key"])));
+    });
+    routes.get("/attachments/:attachmentId/download",async(req,reply)=>{
+      z.object({}).strict().parse(req.query);const id=ResourceId.parse((req.params as {attachmentId:string}).attachmentId);
+      const file=await options.chat(ctx(req),"GET","/attachments/"+id,AttachmentBytes);
+      const bytes=Buffer.from(file.dataBase64,"base64");
+      if(file.id!==id || bytes.length!==(file.image??file.file)!.bytes || bytes.toString("base64")!==file.dataBase64)throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
+      const extension=file.image?.mediaType.split("/")[1]!.replace("jpeg","jpg");
+      const name=file.file?.name??(file.image!.name??"image").replace(/\.[^.]*$/,"")+"."+extension;
+      const encoded=encodeURIComponent(name).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16));
+      return reply.type(file.image?.mediaType??file.mediaType!).header("content-disposition",`attachment; filename="attachment"; filename*=UTF-8''${encoded}`).header("x-content-type-options","nosniff").send(bytes);
+    });
+    routes.get("/sessions/:sessionId/attachments",async req=>{
+      const id=ResourceId.parse((req.params as {sessionId:string}).sessionId);
+      return options.chat(ctx(req),"GET",`/sessions/${id}/attachments`+pageQuery(req.query),AttachmentPage);
+    });
     routes.get("/projects", async req => options.chat(ctx(req), "GET", "/projects" + pageQuery(req.query), ProjectPage));
     routes.post("/projects", async (req, reply) => {
       z.object({}).strict().parse(req.query);
@@ -106,6 +128,16 @@ export function createApiApp(options: {
       if (!options.workspace) throw new ApiError(503, "DEPENDENCY_UNAVAILABLE");
       return options.workspace(...args);
     };
+    routes.get("/sessions/:sessionId/files",async req=>{
+      const sessionId=ResourceId.parse((req.params as {sessionId:string}).sessionId),query=SessionFileQuery.parse(req.query);
+      const session=await options.chat(ctx(req),"GET","/sessions/"+sessionId,Session);
+      if(session.id!==sessionId)throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
+      if(!session.workspaceId)return {sessionId,workspaceId:null,items:[],nextCursor:null};
+      const suffix=new URLSearchParams({limit:String(query.limit),...(query.after?{after:query.after}:{})});
+      const page=await workspace(ctx(req),"GET",`/workspaces/${session.workspaceId}/sessions/${sessionId}/files?${suffix}`,SessionFilePage);
+      if(page.sessionId!==sessionId || page.workspaceId!==session.workspaceId)throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
+      return page;
+    });
     const catalog: ChatClient = (...args) => {
       if (!options.catalog) throw new ApiError(503, "DEPENDENCY_UNAVAILABLE");
       return options.catalog(...args);
@@ -121,6 +153,7 @@ export function createApiApp(options: {
     const runPath = (params: unknown) => "/runs/" + ResourceId.parse((params as { runId: string }).runId);
     routes.get("/runs", async req => runs(ctx(req), "GET", "/runs" + queryString(RunListQuery.parse(req.query)), RunPage));
     routes.get("/runs/:runId", async req => runs(ctx(req), "GET", runPath(req.params), Run));
+    routes.get("/runs/:runId/skills",async req=>runs(ctx(req),"GET",runPath(req.params)+"/skills"+queryString(PageQuery.parse(req.query)),SkillCallPage));
     routes.get("/runs/:runId/workflow", async req => {
       z.object({}).strict().parse(req.query);
       return runs(ctx(req), "GET", runPath(req.params) + "/workflow", WorkflowProgress);
@@ -145,12 +178,13 @@ export function createApiApp(options: {
       workspace(ctx(req), "GET", workspacePath(req.params) + "/file" + queryString(FileQuery.parse(req.query)), TextFile));
     routes.get("/workspaces/:workspaceId/download", async (req,reply) => {
       const query = ArtifactDownloadQuery.parse(req.query);
-      const file = await workspace(ctx(req),"GET",workspacePath(req.params)+"/download"+queryString(query),BinaryFile);
+      const file = await workspace(ctx(req),"GET",workspacePath(req.params)+"/download"+queryString(query),DownloadFile);
       const bytes=Buffer.from(file.dataBase64,"base64");
-      if(file.path!==query.path || file.version!==query.version || bytes.length!==file.sizeBytes) throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
+      if(file.path!==query.path || file.version!==query.version || bytes.length!==file.sizeBytes || bytes.toString("base64")!==file.dataBase64) throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
       const filename=encodeURIComponent(file.path.split("/").at(-1)!).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16));
+      const fallback=file.path.split("/").at(-1)!.replace(/[^A-Za-z0-9._-]/g,"_");
       return reply.type(file.mediaType).header("x-content-type-options","nosniff")
-        .header("content-disposition",`attachment; filename="presentation.pptx"; filename*=UTF-8''${filename}`).send(bytes);
+        .header("content-disposition",`attachment; filename="${fallback}"; filename*=UTF-8''${filename}`).send(bytes);
     });
     routes.put("/workspaces/:workspaceId/file", async req => {
       z.object({}).strict().parse(req.query);

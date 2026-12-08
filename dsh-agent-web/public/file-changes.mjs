@@ -1,3 +1,4 @@
+import { downloadButton } from "./downloads.mjs";
 const kinds = { added: "新增", modified: "修改", deleted: "删除", unchanged: "内容未变" };
 const states = { queued: "排队中", running: "执行中", succeeded: "已完成", failed: "失败", canceled: "已取消" };
 export function diffDescription(diff) {
@@ -58,7 +59,8 @@ export function mountFileChanges(parent, { $, button, api, sessionId, workspaceI
   function row(change) {
     const detail = $("div", { class: "change-detail" });
     return $("article", { class: "change-row" }, $("div", { class: "change-heading" },
-      $("strong", {}, `${kinds[change.kind]} · ${change.path}`), button("查看 / 收起差异", () => show(change, detail))),
+      $("strong", {}, `${kinds[change.kind]} · ${change.path}`), $("div",{class:"actions"},button("查看 / 收起差异", () => show(change, detail)),
+        change.afterVersion?downloadButton(button,workspaceId,{path:change.path,version:change.afterVersion,sizeBytes:change.afterBytes},"下载此版本"):$("span",{class:"small muted"},"已删除，无文件可下载"))),
       $("p", { class: "small muted" }, `${new Date(change.createdAt).toLocaleString()} · ${change.source === "agent" ? "Agent · 运行 " + change.runId + " · 尝试 " + change.attempt : "用户操作"} · ${change.beforeBytes} → ${change.afterBytes} 字节`), detail);
   }
   async function load(append = false) {

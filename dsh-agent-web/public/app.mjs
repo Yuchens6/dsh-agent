@@ -3,6 +3,11 @@ import { conversationDraft, submitFirstMessage } from "./conversation.mjs";
 import { mountSkillLibrary } from "./skills.mjs";
 import { mountFileChanges } from "./file-changes.mjs";
 let fileChanges;
+import { mountFileTree } from "./file-tree.mjs";
+let fileTree;
+import { mountAttachmentPicker,attachmentIds,attachmentLink,mountUploadedFiles } from "./attachments.mjs";
+import { mountSkillCalls } from "./skill-calls.mjs";
+let skillCalls;
 
 const root = document.querySelector("#app");
 const state = { tab: "agents", actor: null, project: null, projectCreate: null, projectBusy: false, definitions: [], studio: { enabled: false, canPublish: false, items: [] },
@@ -40,8 +45,11 @@ const errors = { FORBIDDEN: "没有此操作的权限，请联系租户管理员
   VERSION_CONFLICT: "版本已变化，请刷新后重新编辑；不会覆盖已发布内容。", IDEMPOTENCY_CONFLICT: "请求与原幂等操作不一致。",
   SKILL_NAME_CONFLICT: "本租户已存在同名技能，请使用其他名称；更新已有技能请使用上传新版本。", INVALID_STATE: "技能已删除，请先在回收站恢复后再操作。",
   QUOTA_EXCEEDED: "已达到配额或版本数量上限，请联系管理员。", DEPENDENCY_UNAVAILABLE: "后端暂不可用，请检查本地服务状态。",
+  ATTACHMENT_EXPIRED: "附件已过期，请重新上传后发送。",
+  STORAGE_FULL: "附件存储空间不足，请联系管理员清理磁盘或扩容后重试。",
   UNAUTHENTICATED: "登录已过期，请重新登录。", INVALID_REQUEST: "配置未通过后端校验，请检查名称、步骤预算与技能内容。" };
 function clearLogin() {
+  state.uploadDraft=null;
   authEpoch++; csrfToken = undefined; streamStop?.abort(); clearTimeout(pollTimer);
   Object.assign(state, { actor: null, definitions: [], studio: { enabled: false, canPublish: false, items: [] },
     sessions: [], details: new Map(), draft: null, base: null, session: null, newConversation: null, project: null, projectCreate: null, projectBusy: false, messages: [], running: false, sending: false, retryMessage: null, unsent: "",
@@ -307,6 +315,7 @@ async function launch(item) {
   if (state.dirty && !await confirmAction("离开会丢弃未发布修改。继续？")) return;
   if (state.newConversation?.attempt && !await confirmAction("上次发送可能已被接受。建议先重试原消息确认结果，或到最近会话核对。仍要另开对话？")) return;
   streamStop?.abort(); clearTimeout(pollTimer);
+  state.uploadDraft=null;
   Object.assign(state, { draft: null, dirty: false, session: null, newConversation: conversationDraft(item, state.project?.id), tab: "chat",
     messages: [], preview: "", progress: "", warnings: [], steps: [], runId: null, pending: null, unsent: "", retryMessage: null });
   render();
@@ -316,6 +325,7 @@ async function openSession(session) {
   if (state.dirty && !await confirmAction("离开会丢弃未发布修改。继续？")) return;
   if (state.newConversation?.attempt && !await confirmAction("上次发送结果尚未确认，切换后可在最近会话核对。继续？")) return;
   streamStop?.abort(); clearTimeout(pollTimer);
+  state.uploadDraft=null;
   state.project = session.projectId ? await api(`/projects/${session.projectId}`) : null;
   state.draft = null; state.dirty = false; state.session = session; state.newConversation = null; state.retryMessage = null; state.tab = "chat"; state.preview = ""; state.progress = ""; state.warnings = []; state.steps = []; state.runId = null; state.pending = null; state.unsent = "";
   await loadHistory(); render();
@@ -343,15 +353,20 @@ function chat(parent) {
   input.addEventListener("input", () => state.unsent = input.value);
   const submit = $("button", { class: "button primary", type: "submit", disabled: state.running || state.sending }, state.sending ? "正在提交…" : state.running ? "正在执行…" : "发送 ↑");
   composer.append(input, $("div", { class: "composer-footer" }, $("span", { class: "small muted" }, "技能和工作流由 DSH 执行 · 工具权限由平台校验"), submit));
+  state.uploadDraft??={items:[]};const uploadDraft=state.uploadDraft;
+  mountAttachmentPicker(composer,{$,button,api,draft:uploadDraft,disabled:state.running||state.sending,isCurrent:()=>state.uploadDraft===uploadDraft});
   composer.addEventListener("submit", event => { event.preventDefault(); safely(() => send(input.value)); });
   parent.append($("div", { class: "chat-layout" }, $("div", {}, transcript, composer), $("aside", { class: "panel run-panel" }, $("h3", {}, "执行状态"), $("div", { id: "run-status", role: "status" }), $("div", { id: "run-warnings", role: "status" }), $("div", { id: "workflow-steps" }))));
+  fileTree = mountFileTree(parent, { $, button, api, sessionId: state.session?.id });
+  mountUploadedFiles(fileTree.panel,{$,button,api,sessionId:state.session?.id});
   fileChanges = state.session ? mountFileChanges(parent, { $, button, api, sessionId: state.session.id,
     workspaceId: state.session.workspaceId, currentRunId: state.runId }) : null;
+  skillCalls = state.session ? mountSkillCalls(parent, { $, button, api, sessionId: state.session.id, currentRunId: state.runId }) : null;
   updateChat();
 }
 function updateChat() {
   const transcript = document.querySelector("#transcript"); if (!transcript) return;
-  transcript.replaceChildren(...state.messages.map(message => $("article", { class: "message " + message.role }, $("div", { class: "message-author" }, message.role === "user" ? "你" : "DSH 智能体"), $("div", { class: "message-content" }, message.content))));
+  transcript.replaceChildren(...state.messages.map(message => $("article", { class: "message " + message.role }, $("div", { class: "message-author" }, message.role === "user" ? "你" : "DSH 智能体"), $("div", { class: "message-content" }, message.content),$("div",{class:"actions"},...(message.attachments??[]).map(a=>attachmentLink(button,a))))));
   if (state.running) transcript.append($("article", { class: "message assistant" }, $("div", { class: "message-author" }, $("span", { class: "live-dot" }), "DSH 智能体"),
     $("div", { class: "message-content" }, state.preview || state.progress || "任务已接收，等待执行…"), $("small", { class: "muted" }, "预览可能变化，以最终回答为准。")));
   if (!state.messages.length && !state.running) transcript.append($("div", { class: "chat-empty" }, $("span", { class: "card-icon" }, "◈"), $("h2", {}, "准备就绪"), $("p", { class: "muted" }, "发送任务后，这里会实时显示状态与回答。")));
@@ -362,24 +377,27 @@ function updateChat() {
   transcript.scrollTop = transcript.scrollHeight;
 }
 async function send(content) {
+  const ids=attachmentIds(state.uploadDraft);if(!content.trim()&&ids.length)content="请分析上传的附件内容。";
   if (!content.trim() || state.running || state.sending) return;
   if (!state.session && !state.newConversation) return;
   // Reuse the request key after an ambiguous network failure; never silently duplicate a submitted message.
-  if (state.session && (!state.retryMessage || state.retryMessage.content !== content || state.retryMessage.session !== state.session.id))
-    state.retryMessage = { content, session: state.session.id, key: crypto.randomUUID() };
+  if(state.session && state.retryMessage && (state.retryMessage.content!==content || JSON.stringify(state.retryMessage.attachmentIds)!==JSON.stringify(ids)))throw new Error("上次发送结果尚未确认，请使用原消息和附件重试。");
+  if (state.session && !state.retryMessage)
+    state.retryMessage = { content,attachmentIds:[...ids], session: state.session.id, key: crypto.randomUUID() };
   state.sending = true; render();
   let pending;
   try {
     if (state.newConversation) {
-      const started = await submitFirstMessage(state.newConversation, content, api, config?.maxMessageCharacters ?? 32000);
+      const started = await submitFirstMessage(state.newConversation, content, api, config?.maxMessageCharacters ?? 32000,ids);
       state.session = started.session; state.newConversation = null; pending = started.message;
       state.sessions = [started.session, ...state.sessions.filter(item => item.id !== started.session.id)];
-    } else pending = await api(`/sessions/${state.session.id}/messages`, "POST", { content }, state.retryMessage.key);
+    } else pending = await api(`/sessions/${state.session.id}/messages`, "POST", { content,...(ids.length?{attachmentIds:ids}:{}) }, state.retryMessage.key);
   } catch (error) {
+    if(state.retryMessage){if(!state.retryMessage.uncertain&&[400,401,403,404,413,429].includes(error.status))state.retryMessage=null;else state.retryMessage.uncertain=true;}
     state.progress = state.newConversation?.attempt ? "发送结果尚未确认，请重试原消息；不会自动重发。" : "消息未提交，请检查后重试。";
     throw error;
   } finally { state.sending = false; render(); }
-  state.pending = pending; state.retryMessage = null; state.unsent = ""; state.running = true; state.runId = null; state.preview = ""; state.warnings = []; state.steps = []; state.progress = "任务已接收，正在排队";
+  state.uploadDraft=null;state.pending = pending; state.retryMessage = null; state.unsent = ""; state.running = true; state.runId = null; state.preview = ""; state.warnings = []; state.steps = []; state.progress = "任务已接收，正在排队";
   if (!state.messages.some(message => message.id === pending.id)) state.messages.push(pending);
   render(); watch();
 }
@@ -406,6 +424,8 @@ function watch() {
         state.steps = (await api(`/runs/${run.id}/workflow`)).steps;
         if (newlyIdentified) render(); else updateChat();
         void fileChanges?.refresh(run.id);
+        void fileTree?.refresh();
+        void skillCalls?.refresh(run.id);
       }
     } catch { if (isCurrent()) { state.progress = "连接暂不可用，正在恢复；任务可能仍在执行"; updateChat(); } }
     if (isCurrent()) pollTimer = setTimeout(poll, 3000);

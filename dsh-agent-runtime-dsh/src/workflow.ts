@@ -1,3 +1,11 @@
+import WorkingDirectory from "@deepseek-ai/dsh-working-directory";
+import SandboxPolicy from "@deepseek-ai/dsh-sandbox-policy";
+import LocalSandbox from "@deepseek-ai/dsh-sandbox-local";
+import LocalSubprocess from "@deepseek-ai/dsh-subprocess-local";
+import LocalFs from "@deepseek-ai/dsh-fs-local";
+import PtcRuntime from "@deepseek-ai/dsh-ptc-runtime-node";
+import SessionProjections from "@deepseek-ai/dsh-session-projection";
+import * as NativeTools from "@deepseek-ai/dsh-tool-executor-native";
 import { randomUUID } from "node:crypto";
 import { Context } from "@deepseek-ai/cordis";
 import AgentRegistry from "@deepseek-ai/dsh-agent";
@@ -7,9 +15,9 @@ import SessionStore, { SessionId } from "@deepseek-ai/dsh-session";
 import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
 import ToolRuntime from "@deepseek-ai/dsh-tools";
 import SubagentRuntime, { type SubagentResult } from "@deepseek-ai/dsh-subagent";
-import WorkflowWorkerThread from "@deepseek-ai/dsh-workflow-worker-thread";
+import WorkflowPtc from "@deepseek-ai/dsh-workflow-ptc";
 import { ExecutionInput, type WorkflowStep } from "@dsh-agent/contracts";
-import { runEngine } from "./engine.js";
+import { runEngine, NativeEngineHost } from "./engine.js";
 import { RuntimeError } from "./client.js";
 
 // Trusted deployment code. Prompts and model outputs are data, never script source.
@@ -28,21 +36,21 @@ for (const step of args.steps) {
 return previousOutput;
 `;
 
-export function stepInput(input: ExecutionInput, step: WorkflowStep, previousOutput: string | null): ExecutionInput {
+export function stepInput(input: ExecutionInput, step: WorkflowStep): ExecutionInput {
   const { workflow: _workflow, ...definition } = input.definition;
-  const history = input.context.messages.slice(0, -1), current = input.context.messages.at(-1)!;
-  if (previousOutput !== null) history.push({ id: randomUUID(), sessionId: input.context.sessionId,
-    role: "assistant", content: previousOutput, createdAt: new Date().toISOString() });
   return ExecutionInput.parse({ ...input, definition: { ...definition,
     systemPrompt: definition.systemPrompt + "\n\nApproved workflow step:\n" + step.instructions,
     tools: step.tools, execution: { ...definition.execution, maxTurns: step.maxTurns } },
-    context: { ...input.context, messages: [...history,current] } });
+    context: input.context });
 }
 
 // Identity-scoped tools and accounting bridge, not a second workflow scheduler.
-export const runNativeWorkflow: typeof runEngine = async (input, adapter, tool, signal, maxToolCalls,
-  reportUsage = async () => {}, reportProgress = async () => {}, consumeTool = () => {}) => {
+export const runNativeWorkflow = async (...args:[...Parameters<typeof runEngine>,host?:NativeEngineHost]):Promise<string> => {
+  const [input,adapter,tool,signal,maxToolCalls,reportUsage=async()=>{},reportProgress=async()=>{},consumeTool=()=>{},attachments,persistence,,host]=args;
   const workflow = input.definition.workflow!;
+  // Bootstrap every possibly used step before emitting workflow progress or
+  // invoking any model. A later missing step must never replay earlier effects.
+  await (host??new NativeEngineHost()).requireHistory(input,persistence,workflow.steps.map(step=>"workflow-"+step.id));
   const ctx = new Context(), stop = new AbortController();
   const runSignal = AbortSignal.any([signal, stop.signal]);
   let pending = Promise.resolve(), callOffset = 0, tools = 0;
@@ -54,14 +62,18 @@ export const runNativeWorkflow: typeof runEngine = async (input, adapter, tool, 
     return pending;
   };
   try {
-    await ctx.plugin(LlmRuntime); await ctx.plugin(SessionStore);
+    await ctx.plugin(LlmRuntime); await ctx.plugin(SessionStore); await ctx.plugin(SessionProjections);
     await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, includeRuntimeContext: false });
-    await ctx.plugin(ToolRuntime, { mode: "native" }); await ctx.plugin(AgentRegistry);
+    await ctx.plugin(ToolRuntime, {}); await ctx.plugin(NativeTools); await ctx.plugin(AgentRegistry);
     await ctx.plugin(AgentLoop, { agents: [], maxParallelToolCalls: 1 });
     await ctx.plugin(SubagentRuntime);
+    await ctx.plugin(LocalFs); await ctx.plugin(LocalSubprocess); await ctx.plugin(LocalSandbox);
+    await ctx.plugin(SandboxPolicy, { mode: "read-only" }); await ctx.plugin(WorkingDirectory);
+    // Workflow PTC uses the run's AbortSignal for its deadline, including nested waits.
+    await ctx.plugin(PtcRuntime);
     ctx.effect(() => ctx.subagents.registerProvider({
       name: "platform-preset", inheritsParentContext: false,
-      capabilities: { outputSchema: false, depthLimit: false, toolFilter: false, persona: false },
+      capabilities: { outputSchema: false, depthLimit: false, agentOptions: false, agentPreset: false },
       async start(request) {
         await pending; runSignal.throwIfAborted();
         const text = request.prompt.map(block => block.type === "text" ? block.text : "").join("");
@@ -74,9 +86,9 @@ export const runNativeWorkflow: typeof runEngine = async (input, adapter, tool, 
         const result: Promise<SubagentResult> = (async (): Promise<SubagentResult> => {
           await observe({ kind: "workflow", stepId: step.id, state: "running" });
           let calls = 0;
-          const output = await runEngine(stepInput(input, step, data.previousOutput), adapter, async call => {
+          const output = await (host?.run ?? runEngine)(stepInput(input, step), adapter, async (call, toolSignal) => {
             if (!step.tools.includes(call.tool)) throw new Error("Step tool denied");
-            return tool(call);
+            return tool(call, toolSignal);
           }, childSignal, maxToolCalls, async value => {
             if (value.call > step.maxTurns || callOffset + value.call > input.definition.execution.maxTurns) throw new Error("Model budget exceeded");
             calls = Math.max(calls, value.call);
@@ -84,7 +96,7 @@ export const runNativeWorkflow: typeof runEngine = async (input, adapter, tool, 
           }, value => observe("call" in value ? { ...value, call: callOffset + value.call } : value), () => {
             if (++tools > maxToolCalls) throw new Error("Workflow tool budget exceeded");
             consumeTool();
-          });
+          },attachments,persistence?{...persistence,namespace:"workflow-"+step.id}:undefined,data.previousOutput ?? undefined);
           childSignal.throwIfAborted();
           await observe({ kind: "workflow", stepId: step.id, state: "succeeded", output });
           callOffset += calls;
@@ -95,8 +107,8 @@ export const runNativeWorkflow: typeof runEngine = async (input, adapter, tool, 
           async dispose() { childStop.abort(); await result; } };
       },
     }));
-    await ctx.plugin(WorkflowWorkerThread, { provider: "platform-preset", maxConcurrentAgents: 1,
-      maxTotalAgents: workflow.steps.length, maxItemsPerCall: 8, syncTimeoutMs: 1000, disposeGraceMs: 1000 });
+    await ctx.plugin(WorkflowPtc, { provider: "platform-preset", maxConcurrentAgents: 1,
+      maxTotalAgents: workflow.steps.length, maxItemsPerCall: 8, syncTimeoutMs: 1000 });
     ctx.on("workflow/log", (_info, message) => {
       const data = JSON.parse(message) as { stepId: string; state: string };
       if (data.state !== "skipped" || !workflow.steps.some(s => s.id === data.stepId) || seen.has(data.stepId)) { stop.abort(); return; }
@@ -107,7 +119,9 @@ export const runNativeWorkflow: typeof runEngine = async (input, adapter, tool, 
       agentOptions: { provider: "deepseek-official", model: input.definition.model.name } });
     try {
       const run = ctx.workflowEngine.start({ meta: { name: "approved-preset", description: "Approved platform workflow" },
-        script, args: { steps: workflow.steps.map(({ id, whenPreviousContains }) => ({ id, whenPreviousContains })) },
+        // PTC bindings accept lossless JSON, so absent optional fields must be omitted.
+        script, args: { steps: workflow.steps.map(({ id, whenPreviousContains }) => ({ id,
+          ...(whenPreviousContains === undefined ? {} : { whenPreviousContains }) })) },
         parent: parent.agent, signal: runSignal });
       try {
         const result = await run.result;

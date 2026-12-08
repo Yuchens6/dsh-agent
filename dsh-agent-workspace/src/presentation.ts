@@ -1,6 +1,6 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
-import { ARTIFACT_JSON_MAX_BYTES, PresentationJobStatus, type PresentationJobInput, type PresentationJobPoll } from "@dsh-agent/contracts";
+import { PresentationJobStatus, type PresentationJobInput, type PresentationJobPoll } from "@dsh-agent/contracts";
 import type { z } from "zod";
 import { WorkspaceError } from "./errors.js";
 
@@ -23,12 +23,7 @@ export function presentationClient(origin: string, secret: string): Presentation
         if (response.status===429) throw new WorkspaceError(429,"QUOTA_EXCEEDED");
         throw new Error("Renderer unavailable");
       }
-      const reader = response.body?.getReader(); if (!reader) throw new Error("Empty response");
-      const parts:Uint8Array[]=[]; let bytes=0;
-      try { while(true) { const part=await reader.read(); if(part.done)break;
-        bytes+=part.value.length; if(bytes>ARTIFACT_JSON_MAX_BYTES)throw new Error("Oversized response"); parts.push(part.value);
-      }} finally { await reader.cancel().catch(()=>undefined); reader.releaseLock(); }
-      return PresentationJobStatus.parse(JSON.parse(Buffer.concat(parts).toString("utf8")));
+      return PresentationJobStatus.parse(await response.json());
     } catch(error) {
       if(error instanceof WorkspaceError)throw error;
       throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");

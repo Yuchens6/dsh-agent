@@ -16,3 +16,11 @@ coverage/
 *.log
 *.pem
 *.key
+
+# Python bytecode caches.
+__pycache__/
+*.pyc
+
+# Local PPT-Workflow test run outputs and import archive.
+/PPT-Workflow/PPT模板规划/runs/
+/PPT-Workflow.zip

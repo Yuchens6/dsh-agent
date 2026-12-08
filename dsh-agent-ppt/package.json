@@ -1,0 +1,6 @@
+{
+  "name":"@dsh-agent/ppt","version":"0.1.0","private":true,"type":"module",
+  "exports":{"./visual-model":{"types":"./dist/visual-model.d.ts","import":"./dist/visual-model.js"},".":{"types":"./dist/index.d.ts","import":"./dist/index.js"},"./render":{"types":"./dist/render.d.ts","import":"./dist/render.js"},"./pptagent":{"types":"./dist/pptagent.d.ts","import":"./dist/pptagent.js"}},
+  "scripts":{"build":"tsc -p tsconfig.build.json"},
+  "dependencies":{"@deepseek-ai/cordis":"4.1.0","@deepseek-ai/dsh-tools":"0.2.2-rc.2","@dsh-agent/contracts":"0.1.0","pptxgenjs":"4.0.1","zod":"4.6.7"}
+}

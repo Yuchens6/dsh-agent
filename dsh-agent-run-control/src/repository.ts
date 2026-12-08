@@ -7,6 +7,7 @@ import { RunAuditRecord as AuditRecord, QuotaClose, ModelCallReport, ModelUsageE
 import { activeStep, observeStep, progress } from "./workflow.js";
 import { KnowledgeAuthorizationRequest, WorkspaceRunReference, type KnowledgeAuthorization, type KnowledgeSourceAuthorization } from "@dsh-agent/contracts";
 import { WorkerProgress } from "@dsh-agent/contracts";
+import { observeSkill, skillPage } from "./skill-calls.js";
 
 export class RunError extends Error {
   constructor(public status: number, public code: ErrorCode) { super(code); }
@@ -21,7 +22,8 @@ const view = (row: Record<string, unknown>): Run => ({
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export class RunRepository {
   constructor(private db: Database, private config = { leaseSeconds: 30, timeoutSeconds: 120, maxActive: 64 },
-    private dispatch = { userActive: 2, tenantActive: 32, agingSeconds: 60 }) {
+    private dispatch = { userActive: 2, tenantActive: 32, agingSeconds: 60 },private affinitySeconds=0) {
+    if(!Number.isInteger(affinitySeconds) || affinitySeconds<0 || affinitySeconds>600 || affinitySeconds>0 && affinitySeconds<10)throw new Error("Invalid affinity lease");
     if (![config.leaseSeconds, config.timeoutSeconds, config.maxActive].every(v => Number.isSafeInteger(v) && v > 0) ||
       config.leaseSeconds > config.timeoutSeconds || config.timeoutSeconds > 3600 || config.maxActive > 1000) throw new Error("Invalid scheduler configuration");
     if (!Object.values(dispatch).every(v=>Number.isSafeInteger(v)&&v>0&&v<=3600)) throw new Error("Invalid dispatch limits");
@@ -60,6 +62,9 @@ export class RunRepository {
     return result.rows[0];
   }
   async get(actor: Principal, id: string) { return view(await this.own(this.db, actor, id)); }
+  async skillCalls(actor:Principal,id:string,query:{limit:number;after?:string}) {
+    return this.db.transaction(async tx=>skillPage(tx,await this.own(tx,actor,id),query));
+  }
   async workflowProgress(actor: Principal, id: string) {
     return this.db.transaction(async tx => progress(tx, await this.own(tx, actor, id)));
   }
@@ -86,21 +91,31 @@ export class RunRepository {
         "(x.state='queued' AND x.enqueue_sequence<r.enqueue_sequence))) " +
         "AND NOT EXISTS (SELECT 1 FROM run_control.result_projections p JOIN run_control.runs x ON x.id=p.run_id " +
         "WHERE x.session_id=r.session_id AND p.projected_at IS NULL) " +
+        "AND ($4::boolean=false OR NOT EXISTS (SELECT 1 FROM run_control.session_owners o WHERE o.session_id=r.session_id AND o.worker_id<>$5 AND o.expires_at>clock_timestamp())) " +
         "ORDER BY CASE WHEN r.created_at<clock_timestamp()-($3::integer*interval '1 second') THEN 0 ELSE 1 END," +
         "CASE WHEN r.created_at<clock_timestamp()-($3::integer*interval '1 second') THEN r.enqueue_sequence ELSE 0 END," +
         "COALESCE(t.n,0),COALESCE(u.n,0),r.enqueue_sequence FOR UPDATE OF r SKIP LOCKED LIMIT 1",
-        [this.dispatch.userActive,this.dispatch.tenantActive,this.dispatch.agingSeconds]);
+        [this.dispatch.userActive,this.dispatch.tenantActive,this.dispatch.agingSeconds,this.affinitySeconds>0,workerId]);
       if (!candidate.rows[0]) return null;
       const result = await tx.query("UPDATE run_control.runs SET state='running',attempt=attempt+1,worker_id=$2,lease_id=$3," +
         "lease_expires_at=clock_timestamp()+($4::integer * interval '1 second'),deadline_at=clock_timestamp()+($5::integer * interval '1 second')," +
         "updated_at=now() WHERE id=$1 RETURNING *",
         [candidate.rows[0].id, workerId, randomUUID(), this.config.leaseSeconds, this.config.timeoutSeconds]);
       const row = result.rows[0]!;
+      if(this.affinitySeconds)await tx.query("INSERT INTO run_control.session_owners(session_id,worker_id,expires_at) VALUES($1,$2,clock_timestamp()+$3*interval '1 second') ON CONFLICT(session_id) DO UPDATE SET worker_id=EXCLUDED.worker_id,expires_at=EXCLUDED.expires_at",[row.session_id,workerId,this.affinitySeconds]);
       await this.audit(tx, row, "run.started");
       await this.event(tx, row, "run.status.v1", undefined, { phase: "preparing" });
       return { run: view(row), actor: { uid: String(row.owner_uid), tenantId: String(row.tenant_id), roles: [] },
         lease: { leaseId: String(row.lease_id), attempt: Number(row.attempt) },
         leaseExpiresAt: iso(row.lease_expires_at), deadlineAt: iso(row.deadline_at), ...(row.trace_parent ? {traceparent:String(row.trace_parent)} : {}) };
+    });
+  }
+  async renewSessions(workerId:string,sessionIds:string[]){
+    if(!this.affinitySeconds)throw new RunError(503,"DEPENDENCY_UNAVAILABLE");
+    return this.db.transaction(async tx=>{
+      await tx.query("SELECT id FROM run_control.scheduler WHERE id=1 FOR UPDATE");
+      const result=await tx.query("UPDATE run_control.session_owners SET expires_at=clock_timestamp()+$3*interval '1 second' WHERE worker_id=$1 AND session_id=ANY($2::uuid[]) AND expires_at>clock_timestamp() RETURNING session_id",[workerId,sessionIds,this.affinitySeconds]);
+      return {sessionIds:result.rows.map(r=>String(r.session_id)),ttlMs:this.affinitySeconds*1000};
     });
   }
   private async leased(tx: Sql, workerId: string, id: string, lease: RunLease): Promise<Record<string, unknown>> {
@@ -125,22 +140,30 @@ export class RunRepository {
     });
   }
   async input(workerId: string, id: string, lease: RunLease,
-    resolve: (actor: Principal, run: Run) => Promise<ExecutionInput>,
-    reserve?: (actor: Principal, input: ExecutionInput, deadlineAt: string) => Promise<void>): Promise<ExecutionInput> {
+    resolve: (actor: Principal, run: Run,mode?:"full"|"native") => Promise<ExecutionInput>,
+    reserve?: (actor: Principal, input: ExecutionInput, deadlineAt: string) => Promise<void>,mode:"full"|"native"="full"): Promise<ExecutionInput> {
     const initial = await this.db.transaction(async tx => {
       const row = await this.leased(tx, workerId, id, lease);
       if (row.state !== "running" || row.lease_valid !== true) throw new RunError(409, "LEASE_LOST");
       return row;
     });
-    if (initial.execution_input) return ExecutionInput.parse(initial.execution_input);
+    const saved=initial.execution_input?ExecutionInput.parse(initial.execution_input):undefined;
+    if (saved && !(mode==="full" && saved.context.historyMode==="native")) return saved;
     // 外部服务调用不占用运行行锁；返回后重新授权，取消/租约到期优先于快照保存。
     const actor = { tenantId: String(initial.tenant_id), uid: String(initial.owner_uid), roles: [] };
-    const input = ExecutionInput.parse(await resolve(actor, view(initial)));
+    const input = ExecutionInput.parse(await resolve(actor, view(initial),mode));
     if (input.runId !== id || input.context.sessionId !== initial.session_id || input.context.messageId !== initial.message_id ||
       input.definition.id !== input.context.binding.agentDefinitionId || input.definition.version !== input.context.binding.agentDefinitionVersion ||
       input.context.messages.some(m => m.sessionId !== initial.session_id) ||
       input.context.messages.at(-1)!.id !== initial.message_id || input.context.messages.at(-1)!.role !== "user" ||
       input.context.truncated) throw new RunError(503, "DEPENDENCY_UNAVAILABLE");
+    if(saved){
+      if(input.context.historyMode==="native" || hash(input.context.binding)!==hash(saved.context.binding) ||
+        hash(input.context.messages.at(-1))!==hash(saved.context.messages.at(-1)))throw new RunError(409,"INVALID_STATE");
+      await this.db.transaction(async tx=>{const row=await this.leased(tx,workerId,id,lease);if(row.state!=="running" || row.lease_valid!==true)throw new RunError(409,"LEASE_LOST");});
+      // History is a one-time migration payload; authorization/pricing snapshots remain frozen.
+      return {...saved,context:input.context};
+    }
     // 预留发生在模型输入交付之前；确认丢失可用同一运行标识幂等重传。
     await reserve?.(actor, input, iso(initial.deadline_at));
     return this.db.transaction(async tx => {
@@ -175,6 +198,8 @@ export class RunRepository {
         const allowed = step ? input.definition.workflow!.steps.find(s => s.id === step.step_id)!.tools : input.definition.tools;
         if (!allowed.includes("knowledge.search")) throw new RunError(403, "FORBIDDEN");
         await this.event(tx, row, "run.status.v1", undefined, { ...meta, phase: "warning", code: report.code });
+      } else if (report.kind === "skill") {
+        await observeSkill(tx,row,input,step?String(step.step_id):null,report);
       } else if (report.kind === "workflow") {
         await observeStep(tx, row, report);
         await this.event(tx, row, "run.status.v1", undefined, { phase: "workflow", stepId: report.stepId, stepState: report.state });
@@ -200,7 +225,8 @@ export class RunRepository {
       } else {
         const allowed = step ? input.definition.workflow!.steps.find(s => s.id === step.step_id)!.tools : input.definition.tools;
           if (report.tool === "skill" ? !input.definition.skills.length && !input.skillLibrary?.length :
-            report.tool === "skill.resource" ? !input.skillLibrary?.some(skill => skill.resources.length) : !allowed.includes(report.tool)) {
+            report.tool === "skill.resource" ? !input.skillLibrary?.some(skill => skill.resources.length) :
+            report.tool === "attachment.read" ? !input.context.messages.some(m=>m.attachments?.some(a=>a.file)) : !allowed.includes(report.tool)) {
             throw new RunError(403, "FORBIDDEN");
           }
         await this.event(tx, row, "run.status.v1", undefined, { ...meta, phase: "tool", tool: report.tool });
@@ -216,8 +242,10 @@ export class RunRepository {
       await this.audit(tx, row, eventType.slice(0, -3) as AuditRecord["action"]);
       const calls = (await tx.query("SELECT count(*)::integer AS count FROM run_control.model_calls WHERE run_id=$1", [row.id])).rows[0]!;
       const payload = QuotaClose.parse({ runId: row.id, actor: { tenantId: row.tenant_id, uid: row.owner_uid, roles: [] }, expectedCalls: Number(calls.count) });
-      // 不以取消响应宣称在途执行已经停止；失败/取消保守保留至总截止时间后一段宽限。
-      const delay = eventType === "run.completed.v1" ? new Date().toISOString() : new Date(Math.max(Date.now(), row.deadline_at ? new Date(row.deadline_at as string).getTime() + 60_000 : Date.now())).toISOString();
+      // An expired worker is fenced by the lease checks. Keep the reporting grace period;
+      // quota settlement still uses the durable model call count and late usage events.
+      const closeFence = row.failure_code === "LEASE_EXPIRED" ? row.lease_expires_at : row.deadline_at;
+      const delay = eventType === "run.completed.v1" ? new Date().toISOString() : new Date(Math.max(Date.now(), closeFence ? new Date(closeFence as string).getTime() + 60_000 : Date.now())).toISOString();
       await tx.query("INSERT INTO run_control.support_outbox(id,kind,payload,next_attempt_at) VALUES($1,'quota-close',$2,$3)", [uuid(), JSON.stringify(payload), delay]);
     }
     const envelope = { eventId: uuid(), occurredAt: new Date().toISOString(), producer: "dsh-agent-run-control",
@@ -235,7 +263,7 @@ export class RunRepository {
       if (row.state !== "running" || row.lease_valid !== true) throw new RunError(409, "LEASE_LOST");
       if (!row.execution_input) throw new RunError(409, "INVALID_STATE");
       const input = ExecutionInput.parse(row.execution_input);
-      if (!input.definition.tools.some(tool => tool.startsWith("workspace.") || tool === "presentation.export")) throw new RunError(403, "FORBIDDEN");
+      if (!input.definition.tools.some(tool => tool.startsWith("workspace.") || tool === "presentation.export" || tool === "presentation.create" || tool === "image.generate" || tool === "image.inspect" || tool === "ppt.workflow")) throw new RunError(403, "FORBIDDEN");
       const expiresAt = Math.floor(Math.min(new Date(row.lease_expires_at as string).getTime(), new Date(row.deadline_at as string).getTime()) / 1000);
       return sign({ runId: id, workerId, ...lease }, expiresAt);
     });
@@ -253,8 +281,11 @@ export class RunRepository {
         const node = snapshot.definition.workflow.steps.find(s => s.id === active?.step_id);
         if (!node?.tools.includes(request.tool)) throw new RunError(403, "FORBIDDEN");
       }
-      return { ...request, actor: { tenantId: String(row.tenant_id), uid: String(row.owner_uid), roles: [] },
-        workspaceId: snapshot.context.binding.workspaceId,
+      const userText=snapshot.context.messages.find(m=>m.id===snapshot.context.messageId && m.role==="user")?.content??"";
+      const workflowAttachments=request.tool==="ppt.workflow"?(snapshot.context.messages.find(m=>m.id===snapshot.context.messageId)?.attachments??[]).filter(a=>!a.expiresAt||Date.parse(a.expiresAt)>Date.now()):undefined;
+      const confirmedFingerprints=request.tool==="ppt.workflow"?[...userText.matchAll(/(?:^|\n)\s*确认\s+([a-f0-9]{64})\s*(?=\n|$)/g)].map(m=>m[1]!).slice(0,16):undefined;
+      return { ...request,...(confirmedFingerprints?{confirmedFingerprints}:{}),...(workflowAttachments?{workflowAttachments}:{}), actor: { tenantId: String(row.tenant_id), uid: String(row.owner_uid), roles: [] },
+        workspaceId: snapshot.context.binding.workspaceId, sessionId: String(row.session_id),
         leaseExpiresAt: iso(Math.min(new Date(row.lease_expires_at as string).getTime(), new Date(row.deadline_at as string).getTime())) };
     });
   }
@@ -357,9 +388,10 @@ export class RunRepository {
       const result = await tx.query("SELECT *,deadline_at<=clock_timestamp() AS timed_out FROM run_control.runs WHERE state='running' " +
         "AND (lease_expires_at<=clock_timestamp() OR deadline_at<=clock_timestamp()) ORDER BY lease_expires_at FOR UPDATE SKIP LOCKED LIMIT 100");
       for (const row of result.rows) {
+        const failureCode = row.timed_out ? "TIMEOUT" : "LEASE_EXPIRED";
         await tx.query("UPDATE run_control.runs SET state='failed',failure_code=$2,updated_at=now() WHERE id=$1",
-          [row.id, row.timed_out ? "TIMEOUT" : "LEASE_EXPIRED"]);
-        await this.event(tx, row, "run.failed.v1");
+          [row.id, failureCode]);
+        await this.event(tx, {...row,failure_code:failureCode}, "run.failed.v1");
       }
       // 不自动再次执行：租约丢失无法证明外部副作用是否发生。
       return result.rows.length;

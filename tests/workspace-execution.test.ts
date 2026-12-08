@@ -14,10 +14,78 @@ import { serviceVerifier } from "../dsh-agent-workspace/src/auth.js";
 import { executionAuthorizer } from "../dsh-agent-workspace/src/execution-auth.js";
 import { serviceDatabase, MemoryBlobs, definition, serviceSecrets } from "./workspace-catalog-helpers.js";
 import { alice, bob, otherTenant, secret } from "./helpers.js";
+import { pptFixture } from "./ppt-fixture.js";
+import { runtimeClient } from "../dsh-agent-runtime-dsh/src/client.js";
+import sharp from "sharp";
 const capKey = "test-only-run-control-workspace-capability-32";
 const authKey = "test-only-workspace-control-authorization-32";
 const workerKey = "test-only-runtime-run-control-secret-32";
 const signCapability = workspaceCapabilitySigner(capKey);
+test("生图先授权再请求供应商，重放成功结果时不重复调用，未授权不产生费用", async t => {
+  const f = await fixture(t);
+  const workspaceUrl = await f.workspaceApp.listen({host:"127.0.0.1",port:0});
+  const a = await f.claim(alice, ["image.generate"]);
+  let requests = 0;
+  const client = runtimeClient({runControlUrl:f.runUrl,workspaceUrl,workerId:"worker-a",secret:workerKey,
+    generateImage: async () => {
+      requests++;
+      return (await sharp({create:{width:8,height:8,channels:3,background:"white"}}).png().toBuffer()).toString("base64");
+    }});
+  const call = {tool:"image.generate" as const,arguments:{prompt:"diagram",aspectRatio:"square" as const,outputPath:"diagram.png",expectedVersion:null}};
+  const signal = new AbortController().signal;
+  const first = await client.tool(a.claimed,call,signal);
+  assert.equal(first.tool,"image.generate");
+  assert.ok("mediaType" in first.result && first.result.mediaType === "image/png");
+  assert.deepEqual(await client.tool(a.claimed,call,signal),first);
+  const b = await f.claim(bob, ["workspace.write"]);
+  await assert.rejects(client.tool(b.claimed,call,signal));
+  assert.equal(requests,1);
+});
+test("PPT 原生工具：仅授权 create 的运行可签发能力，禁止未授权调用与取消后重放",async t=>{
+  const f=await fixture(t),a=await f.claim(alice,["presentation.create"]),response=await a.issue();assert.equal(response.statusCode,200,response.body);
+  const cap=WorkspaceCapability.parse(response.json());
+  assert.equal((await f.call(cap.token,{tool:"presentation.create",arguments:pptFixture()})).statusCode,200);
+  const denied=await f.claim(bob,["workspace.list"]),deniedCap=WorkspaceCapability.parse((await denied.issue()).json());
+  assert.equal((await f.call(deniedCap.token,{tool:"presentation.create",arguments:pptFixture()})).statusCode,403);
+  await f.runs.cancel(alice,a.run.id);
+  assert.equal((await f.call(cap.token,{tool:"presentation.create",arguments:pptFixture()})).statusCode,409);
+});
+
+test("PPT Master 按当前版本读取实际像素，视觉服务仅收到已授权的缩略图", async t => {
+  const f = await fixture(t);
+  const workspaceUrl = await f.workspaceApp.listen({host:"127.0.0.1",port:0});
+  const config = {workspaceUrl,runControlUrl:f.runUrl,secret:workerKey,workerId:"worker-a"};
+  const signal = new AbortController().signal;
+  const aliceRun = await f.claim(alice, ["image.generate", "image.inspect"]);
+  const original = await sharp({create:{width:1024,height:512,channels:3,background:"teal"}}).png().toBuffer();
+  let reviews = 0;
+  const client = runtimeClient({...config, generateImage:async () => original.toString("base64"),
+    reviewImage:async body => {
+      reviews++;
+      const {messages} = body as {messages:[unknown,{content:[unknown,{image_url:{url:string}}]}]};
+      const url = messages[1].content[1].image_url.url;
+      assert.match(url,/^data:image\/jpeg;base64,/);
+      const jpeg = await sharp(Buffer.from(url.split(",")[1]!, "base64")).metadata();
+      assert.deepEqual([jpeg.format, jpeg.width, jpeg.height], ["jpeg",896,448]);
+      return {choices:[{message:{content:"主体在右侧，左侧留给正文。"}}]};
+    }});
+  const created = await client.tool(aliceRun.claimed,{tool:"image.generate",arguments:{prompt:"test",outputPath:"figure.png",expectedVersion:null}},signal);
+  assert.ok("version" in created.result);
+  const args = {path:"figure.png",version:created.result.version,purpose:"标题放在哪里？"};
+  const call = {tool:"image.inspect" as const,arguments:args};
+  const inspected = await client.tool(aliceRun.claimed,call,signal);
+  assert.deepEqual(inspected.result,{path:args.path,version:args.version,width:1024,height:512,observations:"主体在右侧，左侧留给正文。"});
+  await assert.rejects(client.tool(aliceRun.claimed,{...call,arguments:{...args,version:randomUUID()}},signal));
+  const foreign = await f.claim(bob, ["image.inspect"]);
+  await assert.rejects(client.tool(foreign.claimed,call,signal));
+  const denied = await f.claim(alice, ["workspace.list"]);
+  await assert.rejects(client.tool(denied.claimed,call,signal));
+  assert.equal(reviews,1);
+  assert.deepEqual((await runtimeClient(config).tool(aliceRun.claimed,call,signal)).result,{error:"VISION_NOT_CONFIGURED"});
+  const broken = runtimeClient({...config,reviewImage:async () => {throw new Error("unavailable");}});
+  assert.deepEqual((await broken.tool(aliceRun.claimed,call,signal)).result,{error:"VISION_UNAVAILABLE"});
+});
+
 async function serviceToken(issuer: string, audience: string, key: string, payload: Record<string, unknown> = {}, sub = "worker-a") {
   return new SignJWT(payload).setProtectedHeader({ alg: "HS256", typ: "JWT" }).setIssuer(issuer).setAudience(audience)
     .setSubject(sub).setIssuedAt().setExpirationTime("30s").sign(new TextEncoder().encode(key));
@@ -80,6 +148,9 @@ test("运行工具：按运行绑定工作区，名单限制、版本冲突和�
   const changes = await f.workspace.changes(alice,a.owned.id,{limit:20,runId:a.run.id});
   assert.equal(changes.items.length,1); assert.equal(changes.items[0]!.source,"agent");
   assert.equal(changes.items[0]!.attempt,a.claimed.lease.attempt); assert.equal(changes.items[0]!.afterVersion,version);
+  const tree=await f.workspace.sessionFiles(alice,a.owned.id,a.run.sessionId,{limit:20});
+  assert.equal(tree.items.length,1);assert.equal(tree.items[0]!.lastVersion,version);
+  assert.equal((await f.call(cap.token,{tool:"workspace.write",arguments:{path:"spoof-session.txt",content:"x",expectedVersion:null,sessionId:randomUUID()}})).statusCode,400);
   assert.equal((await f.call(cap.token, { tool: "workspace.write", arguments: { path: "spoof.txt", content: "x", expectedVersion: null, runId: randomUUID() } })).statusCode,400);
   assert.equal((await f.call(cap.token, { tool: "workspace.write", arguments: { path: "notes/a.txt", content: "other", expectedVersion: null } })).statusCode, 409);
   const read = await f.call(cap.token, { tool: "workspace.read", arguments: { path: "notes/a.txt" } });
@@ -234,7 +305,7 @@ test("授权客户端：不跟随重定向、有界响应、返回关联检查�
     if (mode === "oversized") return reply.type("application/json").send(" ".repeat(16 * 1024 + 1));
     if (mode === "error") return reply.code(500).send({ secret: "do not expose" });
     return { ...reference, runId: mode === "mismatch" ? randomUUID() : reference.runId, tool: "workspace.list",
-      actor: alice, workspaceId: randomUUID(), leaseExpiresAt: new Date(Date.now() + (mode === "expired" ? -1000 : 30_000)).toISOString() };
+      actor: alice, workspaceId: randomUUID(), sessionId: randomUUID(), leaseExpiresAt: new Date(Date.now() + (mode === "expired" ? -1000 : 30_000)).toISOString() };
   });
   app.get("/untrusted", async () => { redirected++; return {}; });
   const runControlUrl = await app.listen({ host: "127.0.0.1", port: 0 }); t.after(() => app.close());

@@ -89,14 +89,14 @@ for (const scenario of ["allowed", "denied", "other-tenant", "revoked", "invalid
     }
     const forbidden = scenario.endsWith("denied") || scenario === "other-tenant", disabled = forbidden || scenario === "unavailable";
     const model = Fastify();
-    model.post("/chat/completions", async (req, reply) => {
+    model.post("/v1/messages", async (req, reply) => {
       modelCalls++;
-      const body = req.body as { tools?: Array<{ function: { name: string; parameters: { properties: { sourceId?: { enum: string[] } } } } }>; messages: unknown[] };
+      const body = req.body as { tools?: Array<{ name: string; input_schema: { properties: { sourceId?: { enum: string[] } } } }>; messages: unknown[] };
       const wire = JSON.stringify(body);
       assert.doesNotMatch(wire, /private-source|knowledge-discovery-|Bearer/);
-      const tool = body.tools?.find(tool => tool.function.name === "knowledge_search");
+      const tool = body.tools?.find(tool => tool.name === "knowledge_search");
       assert.equal(!!tool, !disabled);
-      if (tool) assert.deepEqual(tool.function.parameters.properties.sourceId!.enum, ["handbook"]);
+      if (tool) assert.deepEqual(tool.input_schema.properties.sourceId!.enum, ["handbook"]);
       if (modelCalls === 1 && scenario.endsWith("revoked")) revoked = true;
       if (modelCalls === 2) {
         if (scenario.endsWith("revoked")) { assert.match(wire, /KNOWLEDGE_FORBIDDEN/); assert.doesNotMatch(wire, /APPROVED_EVIDENCE/); }
@@ -107,10 +107,10 @@ for (const scenario of ["allowed", "denied", "other-tenant", "revoked", "invalid
       const delta = invoke ? { role: "assistant", tool_calls: [{ index: 0, id: "call_1", type: "function", function: {
         name: "knowledge_search", arguments: JSON.stringify({ sourceId: "handbook", query: "question", keywords: ["question"] }),
       } }] } : { role: "assistant", content: scenario === "allowed" ? "Answer with approved evidence." : "无法取得该知识库证据；可以继续一般对话。" };
-      return reply.header("content-type", "text/event-stream").send([
+      return reply.header("content-type", "text/event-stream").send(messagesEncoder()([
         { choices: [{ index: 0, delta, finish_reason: null }] },
         { choices: [{ index: 0, delta: {}, finish_reason: invoke ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } },
-      ].map(frame => "data: " + JSON.stringify(frame) + "\n\n").join("") + "data: [DONE]\n\n");
+      ].map(frame => "data: " + JSON.stringify(frame) + "\n\n").join("") + "data: [DONE]\n\n"));
     });
     const modelUrl = await model.listen({ host: "127.0.0.1", port: 0 }); t.after(() => model.close());
     const client = runtimeClient({ runControlUrl: controlUrl, workspaceUrl: controlUrl, knowledgeUrl, workerId: "worker-a", secret: workerKey });
@@ -132,3 +132,4 @@ for (const scenario of ["allowed", "denied", "other-tenant", "revoked", "invalid
     if (scenario !== "unavailable") await assert.rejects(client.knowledgeSources(claim, AbortSignal.timeout(2000)), /LEASE_LOST/);
   });
 }
+import { messagesEncoder } from "./messages-fixture.js";

@@ -8,7 +8,7 @@ import type { ModelRetry } from "./retry.js";
 import type { ModelCatalog } from "./model-catalog.js";
 import { MODEL_OUTPUT_MAX_CHARS } from "@dsh-agent/contracts";
 
-export function processExecutor(config: { apiKey: string; baseUrl: string; maxToolCalls: number; modelRetry?: ModelRetry; modelCatalog?: ModelCatalog }): Executor {
+export function processExecutor(config: { apiKey: string; baseUrl: string; maxToolCalls: number; modelRetry?: ModelRetry; modelCatalog?: ModelCatalog;attachmentRoot?:string;sessionRoot?:string }): Executor {
   return async (input, tool, signal, reportUsage = async () => {}, reportProgress = async () => {}) => {
     signal.throwIfAborted();
     const env: Record<string, string> = {};

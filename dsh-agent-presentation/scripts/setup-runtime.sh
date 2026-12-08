@@ -28,6 +28,8 @@ else
 fi
 PLAYWRIGHT_BROWSERS_PATH="$runtime/browsers" "$runtime/venv/bin/python" -m playwright install chromium
 install -m 0644 "$script_dir/bridge.py" "$runtime/bridge.py"
+install -m 0644 "$script_dir/visual_bridge.py" "$runtime/visual_bridge.py"
+touch "$runtime/.visual-broker-v1"
 printf '%s\n' "$revision" > "$runtime/UPSTREAM_REVISION"
 "$runtime/venv/bin/pip" freeze > "$runtime/requirements.resolved.txt"
 # No provider credentials/config are copied. Do not run upstream host-registration scripts.

@@ -9,12 +9,14 @@ import { WorkerUsageReport } from "@dsh-agent/contracts";
 import { DatabaseCapacityError } from "./capacity.js";
 import { KnowledgeAuthorizationRequest } from "@dsh-agent/contracts";
 import { MODEL_OUTPUT_MAX_JSON_BYTES } from "@dsh-agent/contracts";
+import { PageQuery } from "@dsh-agent/contracts";
+import { RunInputRequest,SessionRenewal } from "@dsh-agent/contracts";
 export function createRunControlApp(options: {
   repository: RunRepository;
   metrics?: MetricsOptions;
   authenticateApi: (header?: string) => Promise<Principal>;
   authenticateWorker: (header?: string) => Promise<string>;
-  resolveInput?: (actor: Principal, run: Run) => Promise<ExecutionInput>;
+  resolveInput?: (actor: Principal, run: Run,mode?:"full"|"native") => Promise<ExecutionInput>;
   reserveQuota?: (actor: Principal, input: ExecutionInput, deadlineAt: string) => Promise<void>;
   authenticateWorkspace?: (header?: string) => Promise<void>;
   signWorkspaceCapability?: (reference: WorkspaceRunReference, expiresAt: number) => Promise<WorkspaceCapability>;
@@ -45,6 +47,7 @@ export function createRunControlApp(options: {
     routes.addHook("onRequest", async req => { actors.set(req, await options.authenticateApi(req.headers.authorization)); });
     routes.get("/runs", async req => options.repository.list(actors.get(req)!, RunListQuery.parse(req.query)));
     routes.get("/runs/:runId", async req => options.repository.get(actors.get(req)!, id(req.params)));
+    routes.get("/runs/:runId/skills",async req=>options.repository.skillCalls(actors.get(req)!,id(req.params),PageQuery.parse(req.query)));
     routes.get("/runs/:runId/workflow", async req => {
       z.object({}).strict().parse(req.query);
       return options.repository.workflowProgress(actors.get(req)!, id(req.params));
@@ -64,11 +67,13 @@ export function createRunControlApp(options: {
       z.object({}).strict().optional().parse(req.body);
       return { claim: await options.repository.claim(workers.get(req)!) };
     });
+    routes.post("/sessions/renew",async req=>options.repository.renewSessions(workers.get(req)!,SessionRenewal.parse(req.body).sessionIds));
     routes.post("/runs/:runId/heartbeat", async req =>
       options.repository.heartbeat(workers.get(req)!, id(req.params), RunLease.parse(req.body)));
     routes.post("/runs/:runId/input", async req => {
       if (!options.resolveInput) throw new RunError(503, "DEPENDENCY_UNAVAILABLE");
-      return options.repository.input(workers.get(req)!, id(req.params), RunLease.parse(req.body), options.resolveInput, options.reserveQuota);
+      const {historyMode="full",...lease}=RunInputRequest.parse(req.body);
+      return options.repository.input(workers.get(req)!, id(req.params), lease, options.resolveInput, options.reserveQuota,historyMode);
     });
     routes.post("/runs/:runId/workspace-capability", async req => {
       if (!options.signWorkspaceCapability) throw new RunError(503, "DEPENDENCY_UNAVAILABLE");

@@ -11,6 +11,7 @@ import { ProjectRepository } from "./projects.js";
 import type { Workspace } from "@dsh-agent/contracts";
 
 import { ChatError } from "./errors.js";
+import { attachmentScope,resolveAttachments,attachmentRecord } from "./attachments.js";
 export { ChatError } from "./errors.js";
 const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const timestamp = (v: unknown) => new Date(v as string).toISOString();
@@ -22,6 +23,7 @@ const session = (r: Record<string, unknown>): Session => ({
   ...(r.project_id ? { projectId: String(r.project_id) } : {}),
 });
 const message = (r: Record<string, unknown>): Message => ({
+  ...(Array.isArray(r.attachments)&&r.attachments.length?{attachments:r.attachments}:{}),
   id: String(r.id), sessionId: String(r.session_id), role: r.role as Message["role"],
   ...(r.role === "assistant" ? { runId: String(r.run_id), replyToMessageId: String(r.reply_to_message_id) } : {}),
   content: String(r.content), createdAt: timestamp(r.created_at),
@@ -45,6 +47,11 @@ export class ChatRepository {
     return rows[0];
   }
   async get(actor: Principal, id: string) { return session(await this.own(this.db, actor, id)); }
+  async attachments(actor:Principal,id:string,limit:number,after?:string){
+    await this.own(this.db,actor,id);
+    const rows=(await this.db.query("SELECT a.id,a.image,a.file,a.media_type,a.expires_at FROM chat.attachments a WHERE tenant_id=$1 AND owner_uid=$2 AND ($4::uuid IS NULL OR a.id>$4) AND EXISTS(SELECT 1 FROM chat.message_attachments m WHERE m.attachment_id=a.id AND m.session_id=$3) ORDER BY a.id LIMIT $5",[actor.tenantId,actor.uid,id,after??null,limit+1])).rows;
+    return {items:rows.slice(0,limit).map(attachmentRecord),nextCursor:rows.length>limit?String(rows[limit-1]!.id):null};
+  }
   async update(actor: Principal, id: string, input: unknown) {
     const data = UpdateSession.parse(input);
     return this.db.transaction(async tx => {
@@ -81,13 +88,26 @@ export class ChatRepository {
     return { items: rows.slice(0, limit).map(message),
       nextCursor: rows.length > limit ? String(rows[limit - 1]!.id) : null };
   }
-  async executionContext(actor: Principal, id: string, messageId: string): Promise<ExecutionContext> {
+  async executionContext(actor: Principal, id: string, messageId: string,mode:"full"|"native"="full"): Promise<ExecutionContext> {
     return this.db.transaction(async tx => {
       const conversation = await this.own(tx, actor, id, true);
       if (!conversation.workspace_id) throw new ChatError(409, "INVALID_STATE");
       const target = await tx.query("SELECT * FROM chat.conversation_messages WHERE id=$1 AND session_id=$2 AND role='user'",
         [messageId, id]);
       if (!target.rows[0]) throw new ChatError(404, "NOT_FOUND");
+      if(mode==="native"){
+        const attachmentMessages:NonNullable<ExecutionContext["attachmentMessages"]>=[];
+        let after:unknown=null,size=0;
+        do {
+          const page=await tx.query("SELECT id,position,attachments FROM chat.conversation_messages WHERE session_id=$1 AND role='user' AND position<=$2 AND jsonb_array_length(attachments)>0 AND ($3::bigint IS NULL OR position>$3) ORDER BY position LIMIT 100",[id,target.rows[0].position,after]);
+          if(!page.rows.length)break;
+          for(const row of page.rows){const item={id:String(row.id),attachments:row.attachments as NonNullable<Message["attachments"]>};size+=Buffer.byteLength(JSON.stringify(item));if(size>EXECUTION_HISTORY_MAX_BYTES)throw new ChatError(413,"INVALID_REQUEST");attachmentMessages.push(item);}
+          after=page.rows.at(-1)!.position;
+        }while(true);
+        return ExecutionContext.parse({sessionId:id,messageId,historyMode:"native",messages:[message(target.rows[0])],attachmentMessages,truncated:false,
+          ...(attachmentMessages.length?{attachmentScope:attachmentScope(actor)}:{}),
+          binding:{workspaceId:conversation.workspace_id,agentDefinitionId:conversation.agent_definition_id,agentDefinitionVersion:Number(conversation.agent_definition_version)}});
+      }
       const messages: Message[] = [];
       let cursor: unknown = null, bytes = 2;
       // 数据库分页不是上下文保留策略；导出截至当前提问的全部记录。
@@ -109,6 +129,7 @@ export class ChatRepository {
         cursor = users.rows.at(-1)!.position;
       }
       return ExecutionContext.parse({ sessionId: id, messageId, messages, truncated: false,
+        ...(messages.some(m=>m.attachments?.length)?{attachmentScope:attachmentScope(actor)}:{}),
         binding: { workspaceId: conversation.workspace_id, agentDefinitionId: conversation.agent_definition_id,
           agentDefinitionVersion: Number(conversation.agent_definition_version) } });
     });
@@ -190,7 +211,7 @@ export class ChatRepository {
       if (row.request_hash !== requestHash) throw new ChatError(409, "IDEMPOTENCY_CONFLICT");
       const first = (await tx.query("SELECT * FROM chat.conversation_messages WHERE session_id=$1 AND tenant_id=$2 AND owner_uid=$3 AND idempotency_key=$4",
         [row.id, actor.tenantId, actor.uid, key])).rows[0];
-      if (!first || first.role !== "user" || first.request_hash !== hash({ content: data.content })) throw new ChatError(409, "INVALID_STATE");
+      if (!first || first.role !== "user" || first.request_hash !== hash({ content: data.content,...(data.attachmentIds?.length?{attachmentIds:data.attachmentIds}:{}) })) throw new ChatError(409, "INVALID_STATE");
       return { session: session(row), message: message(first) };
     };
     const prior = (await this.db.query("SELECT * FROM chat.conversations WHERE tenant_id=$1 AND owner_uid=$2 AND idempotency_key=$3",
@@ -211,16 +232,16 @@ export class ChatRepository {
       }
       const id = String(row.id);
       await this.event(tx, actor, id, id, "conversation.created.v1", traceId);
-      const first = await this.sendInTransaction(tx, actor, id, data.content, key, traceId);
+      const first = await this.sendInTransaction(tx, actor, id, data.content, key, traceId,data.attachmentIds);
       return { session: session(row), message: first };
     });
   }
-  async send(actor: Principal, id: string, content: string, key: string, traceId: string) {
-    return this.db.transaction(tx => this.sendInTransaction(tx, actor, id, content, key, traceId));
+  async send(actor: Principal, id: string, content: string, key: string, traceId: string,attachmentIds?:string[]) {
+    return this.db.transaction(tx => this.sendInTransaction(tx, actor, id, content, key, traceId,attachmentIds));
   }
-  private async sendInTransaction(tx: Sql, actor: Principal, id: string, content: string, key: string, traceId: string) {
+  private async sendInTransaction(tx: Sql, actor: Principal, id: string, content: string, key: string, traceId: string,attachmentIds?:string[]) {
       const conversation = await this.own(tx, actor, id, true);
-      const requestHash = hash({ content });
+      const requestHash = hash({ content,...(attachmentIds?.length?{attachmentIds}:{}) });
       const old = await tx.query(
         "SELECT * FROM chat.conversation_messages WHERE session_id=$1 AND tenant_id=$2 AND owner_uid=$3 AND idempotency_key=$4",
         [id, actor.tenantId, actor.uid, key]);
@@ -231,10 +252,12 @@ export class ChatRepository {
       // 归档阻止新消息，已经接受的消息重放、在途回答投影和历史读取继续有效。
       if (conversation.archived) throw new ChatError(409, "INVALID_STATE");
       await admitMessage(tx,actor,id,this.admission);
+      const attachments=attachmentIds?.length?await resolveAttachments(tx,actor,attachmentIds):[];
       const { rows } = await tx.query(
-        "INSERT INTO chat.conversation_messages(id,session_id,tenant_id,owner_uid,role,content,idempotency_key,request_hash) " +
-        "VALUES($1,$2,$3,$4,'user',$5,$6,$7) RETURNING *",
-        [uuid(), id, actor.tenantId, actor.uid, content, key, requestHash]);
+        "INSERT INTO chat.conversation_messages(id,session_id,tenant_id,owner_uid,role,content,idempotency_key,request_hash,attachments) " +
+        "VALUES($1,$2,$3,$4,'user',$5,$6,$7,$8) RETURNING *",
+        [uuid(), id, actor.tenantId, actor.uid, content, key, requestHash,JSON.stringify(attachments)]);
+      for(const attachment of attachments)await tx.query("INSERT INTO chat.message_attachments(session_id,message_id,attachment_id) VALUES($1,$2,$3)",[id,rows[0]!.id,attachment.id]);
       await this.event(tx, actor, id, String(rows[0]!.id), "conversation.message.accepted.v1", traceId);
       return message(rows[0]!);
   }

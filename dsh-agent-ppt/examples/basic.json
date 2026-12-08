@@ -1,0 +1,132 @@
+{
+  "title": "项目介绍",
+  "aspectRatio": "16:9",
+  "theme": {
+    "fontFace": "Microsoft YaHei",
+    "background": "FFFFFF",
+    "foreground": "172B4D",
+    "accent": "2563EB"
+  },
+  "slides": [
+    {
+      "elements": [
+        {
+          "type": "shape",
+          "x": 0,
+          "y": 0,
+          "w": 100,
+          "h": 100,
+          "shape": "rect",
+          "fill": "172B4D"
+        },
+        {
+          "type": "text",
+          "x": 8,
+          "y": 18,
+          "w": 84,
+          "h": 16,
+          "fontSize": 40,
+          "color": "FFFFFF",
+          "bold": true,
+          "align": "left",
+          "text": "DSH 智能体平台"
+        },
+        {
+          "type": "bullets",
+          "x": 8,
+          "y": 48,
+          "w": 84,
+          "h": 36,
+          "fontSize": 24,
+          "color": "FFFFFF",
+          "bold": false,
+          "align": "left",
+          "items": [
+            "原生工具调用",
+            "工作区文件隔离",
+            "可编辑 PPT 输出"
+          ]
+        }
+      ],
+      "notes": "介绍系统背景和目标。"
+    },
+    {
+      "elements": [
+        {
+          "type": "text",
+          "x": 6,
+          "y": 5,
+          "w": 88,
+          "h": 12,
+          "fontSize": 32,
+          "bold": true,
+          "align": "left",
+          "text": "服务职责"
+        },
+        {
+          "type": "table",
+          "x": 6,
+          "y": 25,
+          "w": 88,
+          "h": 55,
+          "fontSize": 18,
+          "rows": [
+            [
+              "服务",
+              "职责"
+            ],
+            [
+              "DSH",
+              "内容生成与工具执行"
+            ],
+            [
+              "工作区",
+              "版本管理与文件下载"
+            ]
+          ],
+          "header": true
+        }
+      ]
+    },
+    {
+      "elements": [
+        {
+          "type": "text",
+          "x": 6,
+          "y": 5,
+          "w": 88,
+          "h": 12,
+          "fontSize": 30,
+          "bold": false,
+          "align": "left",
+          "text": "演示数据（非实际指标）"
+        },
+        {
+          "type": "chart",
+          "x": 8,
+          "y": 25,
+          "w": 84,
+          "h": 62,
+          "chart": "bar",
+          "categories": [
+            "A",
+            "B",
+            "C"
+          ],
+          "series": [
+            {
+              "name": "样例",
+              "values": [
+                10,
+                20,
+                15
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "outputPath": "outputs/项目介绍.pptx",
+  "expectedVersion": null
+}

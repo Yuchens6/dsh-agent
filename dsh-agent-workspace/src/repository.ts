@@ -6,11 +6,12 @@ import { WorkspaceError } from "./errors.js";
 import { enqueueAudit, publishAuditBatch } from "./audit.js";
 import type { WorkspaceAuditRecord } from "@dsh-agent/contracts";
 import { changeView, diffView, recordChange, TEXT_MEDIA_TYPE, type ChangeOrigin } from "./changes.js";
+import { enqueueSummary } from "./summaries.js";
 const CHANGE_COLUMNS = "id,workspace_id,path,source,run_id,attempt,kind,created_at,before_version,after_version,before_bytes,after_bytes,before_media_type,after_media_type,diff_status";
 const iso = (v: unknown) => new Date(v as string).toISOString();
 const metadata = (r: Record<string, unknown>): FileMetadata => ({
   path: String(r.path), version: String(r.blob_id), sizeBytes: Number(r.size_bytes), updatedAt: iso(r.updated_at),
-  ...(r.media_type === PPTX_MEDIA_TYPE ? {mediaType:PPTX_MEDIA_TYPE} : {}),
+  ...(r.media_type === PPTX_MEDIA_TYPE || r.media_type === "image/png" ? {mediaType:r.media_type} : {}),
 });
 const view = (r: Record<string, unknown>): Workspace => ({
   id: String(r.id), directoryName: String(r.project_id ?? r.owner_uid), usedBytes: Number(r.used_bytes),
@@ -41,6 +42,20 @@ export class WorkspaceRepository {
     });
   }
   async get(actor: Principal, id: string) { return view(await this.own(this.db, actor, id)); }
+  async sessionFiles(actor:Principal,id:string,sessionId:string,query:{after?:string;limit:number}) {
+    await this.own(this.db,actor,id);
+    const rows=(await this.db.query(
+      "SELECT s.*,f.blob_id,f.size_bytes,f.media_type,f.updated_at AS file_updated_at,q.state AS summary_state,q.summary,q.partial FROM workspace.session_files s "+
+      "LEFT JOIN workspace.files f ON f.workspace_id=s.workspace_id AND f.path=s.path "+
+      "LEFT JOIN workspace.file_summaries q ON q.workspace_id=f.workspace_id AND q.path=f.path AND q.version=f.blob_id "+
+      "WHERE s.workspace_id=$1 AND s.session_id=$2 AND ($3::text IS NULL OR s.path>$3 COLLATE \"C\") ORDER BY s.path LIMIT $4",
+      [id,sessionId,query.after??null,query.limit+1])).rows;
+    return {sessionId,workspaceId:id,items:rows.slice(0,query.limit).map(row=>({path:String(row.path),lastVersion:String(row.last_version),
+      lastRunId:String(row.last_run_id),updatedAt:iso(row.updated_at),state:!row.blob_id?"deleted":row.blob_id===row.last_version?"current":"changed",
+      current:row.blob_id?metadata({...row,updated_at:row.file_updated_at}):null,
+      summary:row.blob_id?{state:String(row.summary_state??"pending"),text:row.summary_state==='ready'?String(row.summary):null,partial:row.partial===true}:null})),
+      nextCursor:rows.length>query.limit?String(rows[query.limit-1]!.path):null};
+  }
   async changes(actor:Principal,id:string,query:{runId?:string;after?:string;limit:number}) {
     await this.own(this.db,actor,id);
     const rows=(await this.db.query("SELECT "+CHANGE_COLUMNS+
@@ -131,19 +146,33 @@ export class WorkspaceRepository {
     if (row && row.run_scope !== runScope) throw new WorkspaceError(404,"NOT_FOUND");
     return row ? FileMetadataSchema.parse(row.metadata) : undefined;
   }
+  async prepareImage(actor: Principal, id: string, filename: string, expected: string | null) {
+    await this.db.transaction(async tx => {
+      const workspace = await this.own(tx, actor, id, true);
+      await this.checkWrite(tx, workspace, path(filename), expected, 1);
+    });
+  }
+  async writeImage(scope: import("@dsh-agent/contracts").WorkspaceAuthorization, filename: string,
+    expected: string | null, bytes: Buffer, jobId: string, runScope: string, guard: () => Promise<void>) {
+    if (!filename.endsWith(".png") || bytes.length > ARTIFACT_MAX_BYTES) throw new WorkspaceError(400,"INVALID_REQUEST");
+    return this.writeBytes(scope.actor, scope.workspaceId, path(filename), expected, bytes, "image/png", guard, {jobId,runScope}, scope);
+  }
   async writePresentation(actor: Principal,id:string, filename:string, expectedVersion:string|null,bytes:Buffer,jobId:string,runScope:string,authorize:()=>Promise<void>,origin?:ChangeOrigin) {
-    if (!filename.endsWith(".pptx") || bytes.length < 4 || bytes.length>ARTIFACT_MAX_BYTES || bytes.readUInt32LE(0)!==0x04034b50) throw new WorkspaceError(400,"INVALID_REQUEST");
+    if (!filename.endsWith(".pptx") || bytes.length < 4 || bytes.readUInt32LE(0)!==0x04034b50) throw new WorkspaceError(400,"INVALID_REQUEST");
     return this.writeBytes(actor,id,path(filename),expectedVersion,bytes,PPTX_MEDIA_TYPE,authorize,{jobId,runScope},origin);
   }
-  async download(actor:Principal,id:string,filename:string,version:string) {
+  async download(actor:Principal,id:string,filename:string,version:string,requiredType?: "image/png") {
     return this.db.transaction(async tx=>{
       await this.own(tx,actor,id,true);
       const row=(await tx.query("SELECT f.*,b.object_key FROM workspace.files f JOIN workspace.blobs b ON b.id=f.blob_id WHERE f.workspace_id=$1 AND f.path=$2",[id,path(filename)])).rows[0];
       if (!row || row.blob_id!==version) throw new WorkspaceError(404,"NOT_FOUND");
-      if (row.media_type!==PPTX_MEDIA_TYPE || Number(row.size_bytes)>ARTIFACT_MAX_BYTES) throw new WorkspaceError(400,"INVALID_REQUEST");
-      const bytes=await this.blobs.get(String(row.object_key),Number(row.size_bytes));
+      const mediaType=String(row.media_type??TEXT_MEDIA_TYPE),size=Number(row.size_bytes);
+      if (requiredType && mediaType !== requiredType) throw new WorkspaceError(400,"INVALID_REQUEST");
+      if (![TEXT_MEDIA_TYPE,PPTX_MEDIA_TYPE,"image/png"].includes(mediaType) || (mediaType!==PPTX_MEDIA_TYPE && size>(mediaType===TEXT_MEDIA_TYPE?65_536:ARTIFACT_MAX_BYTES))) throw new WorkspaceError(400,"INVALID_REQUEST");
+      let bytes:Uint8Array;
+      try{bytes=await this.blobs.get(String(row.object_key),size);}catch{throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");}
       if (bytes.length!==Number(row.size_bytes)) throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");
-      return {...metadata(row),mediaType:PPTX_MEDIA_TYPE,dataBase64:Buffer.from(bytes).toString("base64")};
+      return {...metadata(row),mediaType,dataBase64:Buffer.from(bytes).toString("base64")};
     });
   }
   private async writeBytes(actor:Principal,id:string,filename:string,expectedVersion:string|null,bytes:Buffer,mediaType:string,authorize?:()=>Promise<void>,receipt?:{jobId:string;runScope:string},origin?:ChangeOrigin) {
@@ -198,6 +227,8 @@ export class WorkspaceRepository {
         [id, bytes.length - Number(old?.size_bytes ?? 0), old ? 0 : 1, Math.max(1, bytes.length)]);
       await this.audit(tx, actor, id, "file.written", { version, sizeBytes: bytes.length, ...(old ? { previousVersion: String(old.blob_id) } : {}) });
       await recordChange(tx,id,filename,before,{version,bytes:bytes.length,mediaType,content:mediaType===TEXT_MEDIA_TYPE?bytes.toString("utf8"):null},origin);
+      if(origin || (await tx.query("SELECT 1 FROM workspace.session_files WHERE workspace_id=$1 AND path=$2 LIMIT 1",[id,filename])).rows.length)
+        await enqueueSummary(tx,id,filename,version);
       if(receipt)await tx.query("INSERT INTO workspace.presentation_exports(workspace_id,job_id,run_scope,metadata) VALUES($1,$2,$3,$4)",[id,receipt.jobId,receipt.runScope,JSON.stringify(metadata(result.rows[0]!))]);
       return metadata(result.rows[0]!);
     });

@@ -1,0 +1,30 @@
+{
+  "mode": "auto",
+  "prompt_index": "prompts/prompt_index.json",
+  "output": {
+    "width": 1920,
+    "height": 1080,
+    "min_width": 1280,
+    "min_height": 720
+  },
+  "native": {
+    "lease_seconds": 1800,
+    "retries": 1
+  },
+  "api": {
+    "adapter": "json_base64",
+    "endpoint": "",
+    "key_env": "PPT_IMAGE_API_KEY",
+    "model": "",
+    "size": "1920x1080",
+    "quality": "high",
+    "max_reference_images": 2,
+    "workers": 2,
+    "timeout_seconds": 180,
+    "retries": 1,
+    "request_interval_seconds": 2,
+    "budget_limit": null,
+    "cost_ceiling_per_request": null,
+    "currency": "USD"
+  }
+}

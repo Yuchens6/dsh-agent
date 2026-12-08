@@ -1,0 +1,4 @@
+interface:
+  display_name: "PPT 生图提示词组装器"
+  short_description: "把本次封面风格与已选版式组装为可逐页更新的 PPT 生图提示词"
+  default_prompt: "使用 $ppt-prompt-builder 按本次封面、风格和规划输出逐页生图提示词。"

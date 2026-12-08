@@ -1,0 +1,21 @@
+{
+  "@types/node": "25.9.5",
+  "core-util-is": "1.0.3",
+  "https": "1.0.0",
+  "image-size": "1.2.1",
+  "immediate": "3.0.6",
+  "inherits": "2.0.4",
+  "isarray": "1.0.0",
+  "jszip": "3.10.1",
+  "lie": "3.3.0",
+  "pako": "1.0.11",
+  "pptxgenjs": "4.0.1",
+  "process-nextick-args": "2.0.1",
+  "queue": "6.0.2",
+  "readable-stream": "2.3.8",
+  "safe-buffer": "5.1.2",
+  "setimmediate": "1.0.5",
+  "string_decoder": "1.1.1",
+  "undici-types": "7.24.6",
+  "util-deprecate": "1.0.2"
+}

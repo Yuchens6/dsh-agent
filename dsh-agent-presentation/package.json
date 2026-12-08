@@ -3,6 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": {"build":"tsc -p tsconfig.build.json","start":"node dist/main.js"},
-  "dependencies": {"@dsh-agent/contracts":"0.1.0","@dsh-agent/observability":"0.1.0","fastify":"5.12.5","jose":"6.2.12","zod":"4.6.5"}
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "check:multimodal": "node scripts/check-multimodal.mjs"
+  },
+  "dependencies": {
+    "@dsh-agent/contracts": "0.1.0",
+    "@dsh-agent/observability": "0.1.0",
+    "fastify": "5.12.8",
+    "jose": "6.2.12",
+    "zod": "4.6.7",
+    "pptxgenjs": "4.0.1",
+    "@dsh-agent/ppt": "0.1.0"
+  }
 }

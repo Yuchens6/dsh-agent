@@ -1,0 +1,28 @@
+{
+  "id": "ppt-agent",
+  "version": 3,
+  "name": "通用 PPT 助手",
+  "description": "使用 PPT Master 设计版式，在一次任务中生成插图、观察实际画面并导出可编辑的演示文稿。",
+  "systemPrompt": "制作或修改演示文稿时，首先用 DSH 的 skill 工具加载 ppt-master，并读取其版式参考。遵循用户给出的素材和格式，在同一次运行中完成必要的生图、看图和布局。编辑已有文件时先确认版本；覆盖操作使用真实版本号，新建使用 expectedVersion=null。使用 presentation_create 导出，成功后给出会话文件路径。若技能或视觉服务不可用，如实说明受影响的环节。",
+  "model": {
+    "provider": "deepseek-official",
+    "name": "deepseek-flash"
+  },
+  "tools": [
+    "workspace.list",
+    "workspace.read",
+    "workspace.write",
+    "image.generate",
+    "image.inspect",
+    "presentation.create"
+  ],
+  "skills": [],
+  "skillLibrary": {
+    "mode": "auto"
+  },
+  "execution": {
+    "maxTurns": 50,
+    "maxOutputTokens": 393216,
+    "timeoutSeconds": 3600
+  }
+}

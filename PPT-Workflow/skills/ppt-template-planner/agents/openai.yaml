@@ -1,0 +1,4 @@
+interface:
+  display_name: "PPT 模板版式规划器"
+  short_description: "按逐页内容或模板页型配额从版式库匹配 PPT 页面结构"
+  default_prompt: "使用 $ppt-template-planner，根据已确认的逐页内容规划文字、原图、表格与图表槽位，保留页序并列出版式缺口。"

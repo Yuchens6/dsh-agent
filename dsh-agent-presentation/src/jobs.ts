@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ARTIFACT_MAX_BYTES, PresentationJobInput, PresentationJobPoll, PresentationJobStatus } from "@dsh-agent/contracts";
+import { PresentationJobInput, PresentationJobPoll, PresentationJobStatus } from "@dsh-agent/contracts";
 import type { z } from "zod";
 import { observed, diagnostic } from "@dsh-agent/observability";
 
@@ -54,7 +54,7 @@ export class PresentationJobs {
       void Promise.resolve().then(()=>observed("presentation.render",()=>this.render(job.input,job.controller.signal),
         {"run.id":job.input.scope.runId,"presentation.job.id":job.id})).then(bytes=>{
         job.controller.signal.throwIfAborted();
-        if(bytes.length<4 || bytes.length>ARTIFACT_MAX_BYTES || bytes.readUInt32LE(0)!==0x04034b50)throw new Error("Invalid artifact");
+        if(bytes.length<4 || bytes.readUInt32LE(0)!==0x04034b50)throw new Error("Invalid artifact");
         job.bytes=bytes;job.state="ready";
       }).catch(error=>{job.state="failed";diagnostic("presentation.job",error,{runId:job.input.scope.runId,jobId:job.id});}).finally(()=>{job.finished=this.now();this.running--;this.pump();});
     }

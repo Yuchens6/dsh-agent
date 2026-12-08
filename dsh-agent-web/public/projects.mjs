@@ -1,4 +1,5 @@
 import { mountFileChanges } from "./file-changes.mjs";
+import { downloadButton } from "./downloads.mjs";
 export function submitProject(draft, body, api) {
   const data = { name: body.name.trim(), description: body.description ?? "" };
   if (!data.name || data.name.length > 100 || data.description.length > 1000) return Promise.reject(new Error("项目名称或说明超出范围。"));
@@ -92,8 +93,9 @@ export async function mountProjects(parent, { state, api, $, button, heading, se
       const page = await api(`/workspaces/${project.workspaceId}/files?limit=20${fileCursor ? "&after=" + encodeURIComponent(fileCursor) : ""}`);
       if (!fileRows.isConnected) return;
       for (const file of page.items) {
-        const action=file.mediaType ? $("a",{class:"quiet",download:"",href:`/api/v1/workspaces/${project.workspaceId}/download?path=${encodeURIComponent(file.path)}&version=${encodeURIComponent(file.version)}`},file.path+"（下载草稿）") : button(file.path,()=>read(file.path),"quiet");
-        fileRows.append($("div", { class: "project-file-row" },action,$("span", { class: "small muted" }, `${file.sizeBytes} 字节`)));
+        const label = file.mediaType === "image/png" ? file.path : file.path + "（未审核草稿）";
+        const action=file.mediaType ? $("span",{},label) : button(file.path,()=>read(file.path),"quiet");
+        fileRows.append($("div", { class: "project-file-row" },action,$("span", { class: "small muted" }, `${file.sizeBytes} 字节`),downloadButton(button,project.workspaceId,file)));
       }
       fileStatus.textContent = !page.items.length && !fileCursor ? "暂无文件。具有写工具的智能体保存文件后，同项目其他对话可读取。" : "点击文件名查看当前版本。多个对话写同一路径时仍需通过版本检查。";
       fileCursor = page.nextCursor; fileMore.hidden = !fileCursor;

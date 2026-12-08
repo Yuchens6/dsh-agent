@@ -1,6 +1,6 @@
 param(
     [ValidateSet('Setup','Start','Stop','Status','Test','Restart')][string]$Action = 'Status',
-    [ValidateSet('api','chat','catalog','web','stream','workspace','run-control','runtime-dsh','quota','audit','knowledge','iam')][string[]]$Services = @(),
+    [ValidateSet('api','chat','catalog','web','stream','workspace','run-control','runtime-dsh','quota','audit','knowledge','presentation','iam')][string[]]$Services = @(),
     [switch]$AllowIamRestart,
     [string]$PostgresBin,
     [string]$JavaHome = 'D:\jdk23'
@@ -11,7 +11,9 @@ $stateDir = Join-Path $projectRoot '.local\native'
 $helper = Join-Path $PSScriptRoot 'platform.mjs'
 $nodeExe = (Get-Command node -ErrorAction Stop).Source
 $applicationServices = @('audit','quota','workspace','catalog','chat','run-control','knowledge','api','stream','runtime-dsh','web')
+if (Test-Path -LiteralPath (Join-Path $stateDir 'pptagent-windows.json')) { $applicationServices = @('presentation') + $applicationServices }
 $ports = @{api=8080;iam=8081;stream=8082;chat=8083;workspace=8084;'run-control'=8085;catalog=8086;quota=8087;audit=8088;'runtime-dsh'=8089;knowledge=8090;nats=4222;web=3000}
+$ports.presentation = 8093
 
 function Invoke-Helper([string[]]$Arguments) {
     & $nodeExe $helper @Arguments

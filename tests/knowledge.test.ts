@@ -196,9 +196,9 @@ for (const backend of ["lightrag","postgres"] as const) test(`知识端到端：
   const knowledgeUrl = await knowledge.listen({ host: "127.0.0.1", port: 0 }); t.after(() => knowledge.close());
   const unauth = await knowledge.inject({ method: "POST", url: "/execution/v1/tools", payload: call }); assert.equal(unauth.statusCode, 401); assert.equal(upstreamCalls, 0);
   const model = Fastify(); let modelCalls = 0, cited = "";
-  model.post("/chat/completions", async (req, reply) => {
-    const body = req.body as { tools: Array<{ function: { name: string } }>; messages: unknown[] };
-    assert.deepEqual(body.tools.map(t => t.function.name), ["knowledge_search"]);
+  model.post("/v1/messages", async (req, reply) => {
+    const body = req.body as { tools: Array<{ name: string }>; messages: unknown[] };
+    assert.deepEqual(body.tools.map(t => t.name), ["knowledge_search"]);
     modelCalls++;
     const toolCall = modelCalls === 1;
     if (!toolCall) {
@@ -210,7 +210,7 @@ for (const backend of ["lightrag","postgres"] as const) test(`知识端到端：
       : { role: "assistant", content: `平台使用 PostgreSQL。[${cited}]` };
     const frames = [{ choices: [{ index: 0, delta, finish_reason: null }] },
       { choices: [{ index: 0, delta: {}, finish_reason: toolCall ? "tool_calls" : "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }];
-    return reply.header("content-type", "text/event-stream").send(frames.map(v => "data: " + JSON.stringify(v) + "\n\n").join("") + "data: [DONE]\n\n");
+    return reply.header("content-type", "text/event-stream").send(messagesEncoder()(frames.map(v => "data: " + JSON.stringify(v) + "\n\n").join("") + "data: [DONE]\n\n"));
   });
   const modelUrl = await model.listen({ host: "127.0.0.1", port: 0 }); t.after(() => model.close());
   const client = runtimeClient({ runControlUrl: controlUrl, workspaceUrl: "http://127.0.0.1:1", knowledgeUrl, workerId: "worker-a", secret: workerKey });
@@ -221,3 +221,4 @@ for (const backend of ["lightrag","postgres"] as const) test(`知识端到端：
   const saved = await db.query("SELECT envelope FROM run_control.outbox WHERE run_id=$1", [run.id]);
   assert.ok(JSON.stringify(saved.rows).includes("knowledge.search"));
 });
+import { messagesEncoder } from "./messages-fixture.js";

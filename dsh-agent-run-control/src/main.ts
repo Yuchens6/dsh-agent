@@ -17,6 +17,7 @@ const env = z.object({
   NATS_URL: z.url(), NATS_TOKEN: z.string().min(1), PORT: z.coerce.number().int().default(8080),
   HOST: z.enum(["127.0.0.1", "0.0.0.0"]).default("0.0.0.0"),
   RUN_LEASE_SECONDS: z.coerce.number().int().positive().default(30),
+  RUN_SESSION_AFFINITY_SECONDS:z.coerce.number().int().min(10).max(600).default(30),
   RUN_TIMEOUT_SECONDS: z.coerce.number().int().positive().max(3600).default(120),
   RUN_MAX_ACTIVE: z.coerce.number().int().positive().max(1000).default(64),
   CHAT_URL: z.url(), CATALOG_URL: z.url(), RUN_CONTROL_CHAT_SECRET: z.string().min(32), RUN_CONTROL_CATALOG_SECRET: z.string().min(32),
@@ -44,7 +45,7 @@ const { db, close, snapshot } = postgres(env.DATABASE_URL);
 const nc = await connect({ servers: env.NATS_URL, token: env.NATS_TOKEN, timeout: 3000, maxReconnectAttempts: -1 });
 const js = jetstream(nc, { timeout: 3000 });
 const repository = new RunRepository(db, { leaseSeconds: env.RUN_LEASE_SECONDS, timeoutSeconds: env.RUN_TIMEOUT_SECONDS, maxActive: env.RUN_MAX_ACTIVE },
-  {userActive:env.RUN_USER_ACTIVE,tenantActive:env.RUN_TENANT_ACTIVE,agingSeconds:env.RUN_AGING_SECONDS});
+  {userActive:env.RUN_USER_ACTIVE,tenantActive:env.RUN_TENANT_ACTIVE,agingSeconds:env.RUN_AGING_SECONDS},env.RUN_SESSION_AFFINITY_SECONDS);
 const auth = authenticators(env.API_RUN_CONTROL_SECRET, env.RUNTIME_RUN_CONTROL_SECRET);
 const execution = executionClient({ chatUrl: env.CHAT_URL, catalogUrl: env.CATALOG_URL,
   chatSecret: env.RUN_CONTROL_CHAT_SECRET, catalogSecret: env.RUN_CONTROL_CATALOG_SECRET });
@@ -64,7 +65,7 @@ const app = createRunControlApp({ repository, authenticateApi: auth.api, authent
   } : {}),
   ready: async () => {
     if (!consuming || nc.isClosed()) throw new Error("Consumer unavailable");
-    const result = await db.query("SELECT version FROM run_control.schema_migrations WHERE version=8");
+    const result = await db.query("SELECT version FROM run_control.schema_migrations WHERE version=11");
     if (!result.rows.length) throw new Error("Missing migration");
     await nc.flush();
   } });

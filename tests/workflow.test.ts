@@ -117,14 +117,14 @@ test("步骤输入：指令与历史分离，不在平台裁剪上下文，原�
   const input = ExecutionInput.parse({ runId: randomUUID(),capturedAt: new Date().toISOString(),definition: workflowDefinition(),context: {
     sessionId,messageId,binding: { workspaceId: randomUUID(),agentDefinitionId: definition.id,agentDefinitionVersion: 1 },truncated: false,
     messages: Array.from({ length: 40 },(_,i) => ({ id: i === 39 ? messageId : randomUUID(),sessionId,role: "user",content: "a".repeat(1600),createdAt: new Date().toISOString() })) } });
-  const step = input.definition.workflow!.steps[2]!, previousOutput = "untrusted ".repeat(3000), snapshot = JSON.stringify(input);
-  const actual = stepInput(input,step,previousOutput);
+  const step = input.definition.workflow!.steps[2]!, snapshot = JSON.stringify(input);
+  const actual = stepInput(input,step);
   assert.equal(actual.definition.workflow,undefined); assert.equal(actual.definition.execution.maxTurns,2);
   assert.deepEqual(actual.definition.tools,[]); assert.match(actual.definition.systemPrompt,/Review draft/);
   assert.doesNotMatch(actual.definition.systemPrompt,/untrusted/);
-  assert.equal(actual.context.messages.at(-2)!.content,previousOutput);
+  assert.deepEqual(actual.context.messages,input.context.messages);
   assert.equal(actual.context.truncated,false);
-  assert.equal(actual.context.messages.length,41);
-  assert.equal(actual.context.messages.reduce((sum,m) => sum+m.content.length,0),64000 + previousOutput.length);
+  assert.equal(actual.context.messages.length,40);
+  assert.equal(actual.context.messages.reduce((sum,m) => sum+m.content.length,0),64000);
   assert.equal(JSON.stringify(input),snapshot);
 });

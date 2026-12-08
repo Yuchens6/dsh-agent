@@ -1,3 +1,4 @@
+import { messagesEncoder } from "./messages-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -35,7 +36,7 @@ async function server(responses: Response[]) {
       res.writeHead(response.status, { "content-type": "application/json", ...(response.retryAfter ? { "retry-after": response.retryAfter } : {}) });
       res.end(JSON.stringify({ error: { message: "upstream-private-detail", type: "test" } })); return;
     }
-    res.writeHead(200, { "content-type": "text/event-stream" });
+    const encode=messagesEncoder();const write=res.write.bind(res),end=res.end.bind(res);res.write=((chunk:string)=>write(encode(chunk))) as typeof res.write;res.end=((chunk?:string)=>end(chunk?encode(chunk):undefined)) as typeof res.end; res.writeHead(200, { "content-type": "text/event-stream" });
     const delta = "tool" in response ? { tool_calls: [{ index: 0, id: "call_write", type: "function",
       function: { name: "workspace_write", arguments: JSON.stringify({ path: "note.txt", content: "saved", expectedVersion: null }) } }] }
       : { content: "partial" in response ? response.partial : response.text };

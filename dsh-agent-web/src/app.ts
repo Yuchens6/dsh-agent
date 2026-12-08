@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { registerAuth, type AuthConfig } from "./auth.js";
 import { MODEL_OUTPUT_MAX_JSON_BYTES, MODEL_OUTPUT_MAX_CHARS } from "@dsh-agent/contracts";
+import { UPLOAD_JSON_MAX_BYTES } from "@dsh-agent/contracts";
 
 export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: string }) {
   const publicUrl = new URL(config.publicOrigin);
@@ -47,6 +48,11 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
     "/conversation.mjs": ["conversation.mjs", "text/javascript"],
     "/projects.mjs": ["projects.mjs", "text/javascript"],
     "/file-changes.mjs": ["file-changes.mjs", "text/javascript"],
+    "/file-tree.mjs": ["file-tree.mjs", "text/javascript"],
+    "/file-tree.css": ["file-tree.css", "text/css"],
+    "/downloads.mjs": ["downloads.mjs", "text/javascript"],
+    "/attachments.mjs": ["attachments.mjs", "text/javascript"],
+    "/skill-calls.mjs": ["skill-calls.mjs", "text/javascript"],
     "/file-changes.css": ["file-changes.css", "text/css"],
     "/projects.css": ["projects.css", "text/css"],
     "/skills.mjs": ["skills.mjs", "text/javascript"],
@@ -56,6 +62,7 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
     reply.type(type! + "; charset=utf-8").send(await readFile(new URL("../public/" + file, import.meta.url))));
 
   app.route({ method: ["GET", "POST", "PUT", "PATCH", "DELETE"], url: "/api/v1/*", bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES, handler: proxy(config.apiUrl, false) });
+  app.post("/api/v1/attachments",{bodyLimit:UPLOAD_JSON_MAX_BYTES},proxy(config.apiUrl,false));
   app.get("/events/v1/sessions/:id", proxy(config.streamUrl, true));
   function proxy(origin: string, events: boolean) {
     return async (req: import("fastify").FastifyRequest, reply: import("fastify").FastifyReply) => {
