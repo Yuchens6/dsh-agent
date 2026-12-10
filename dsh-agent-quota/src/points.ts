@@ -17,8 +17,10 @@ export function priceTokens(policy: PricingPolicy, value: unknown) {
   const t = ModelTokens.parse(value);
   // DSH 缓存细分缺失时输入含缓存总量。单价不同则无法准确拆分，不能猜。
   if (t.cacheReadTokens === undefined && micro(policy.inputPerMillion) !== micro(policy.cacheReadPerMillion)) return null;
-  const amount = ceil(BigInt(t.inputTokens)*micro(policy.inputPerMillion) + BigInt(t.cacheReadTokens ?? 0)*micro(policy.cacheReadPerMillion) + BigInt(t.outputTokens)*micro(policy.outputPerMillion), scale);
-  return { amount, points: ceil(amount*micro(policy.pointsPerYuan),scale) };
+  // cacheWriteTokens（缓存创建输入词元）与 inputTokens 互斥，按普通输入单价计费。
+  const uncachedInput = BigInt(t.inputTokens) + BigInt(t.cacheWriteTokens ?? 0);
+  const amount = ceil(uncachedInput * micro(policy.inputPerMillion) + BigInt(t.cacheReadTokens ?? 0) * micro(policy.cacheReadPerMillion) + BigInt(t.outputTokens) * micro(policy.outputPerMillion), scale);
+  return { amount, points: ceil(amount * micro(policy.pointsPerYuan), scale) };
 }
 async function account(tx: Sql, tenant: string, uid: string) {
   await tx.query("INSERT INTO quota.points_accounts(tenant_id,owner_uid) VALUES($1,$2) ON CONFLICT DO NOTHING",[tenant,uid]);

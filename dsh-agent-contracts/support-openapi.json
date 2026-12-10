@@ -2118,6 +2118,11 @@
                             "minimum": 0,
                             "maximum": 1000000000
                           },
+                          "cacheWriteTokens": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000000
+                          },
                           "reasoningTokens": {
                             "type": "integer",
                             "minimum": 0,
@@ -2212,6 +2217,15 @@
             "maximum": 9007199254740991
           },
           "reasoningReportedCalls": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "cacheWriteTokens": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "cacheWriteReportedCalls": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991

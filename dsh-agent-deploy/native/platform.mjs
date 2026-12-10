@@ -264,8 +264,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const [action,arg] = process.argv.slice(2);
     if(action === "configure") await configure(arg);
     else if(action === "migrate") await migrate();
-    else if(action === "seed") { await seed(); await publishPreset("illustrated-agent.v4.json"); if ((await settings()).studioEnabled) await runNode("dsh-agent-deploy/native/ppt-plugin.mjs",["--publish"]); else await publishPreset("ppt-agent.v2.json"); }
+    else if(action === "seed") { await seed(); await publishPreset("illustrated-agent.v4.json"); await publishPreset("html-courseware-agent.v1.json"); if ((await settings()).studioEnabled) await runNode("dsh-agent-deploy/native/ppt-plugin.mjs",["--publish"]); else await publishPreset("ppt-agent.v2.json"); }
     else if(action === "publish-illustrated") await publishPreset("illustrated-agent.v4.json");
+    else if(action === "publish-courseware") await publishPreset("html-courseware-agent.v1.json");
     else if(action === "streams") await initStreams();
     else if(action === "default") await setDefault(arg);
     else if(action === "serve") await serve(arg);

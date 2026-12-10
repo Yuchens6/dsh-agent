@@ -1,0 +1,124 @@
+# Production mTLS and L7 identity-based authorization policies (Istio / SPIFFE compatible).
+# Enforce strict mTLS across the agent-platform namespace and restrict internal routes by caller SA.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dsh-agent-api, namespace: agent-platform }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dsh-agent-chat, namespace: agent-platform }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dsh-agent-run-control, namespace: agent-platform }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dsh-agent-runtime-dsh, namespace: agent-platform }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dsh-agent-workspace, namespace: agent-platform }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dsh-agent-quota, namespace: agent-platform }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dsh-agent-audit, namespace: agent-platform }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dsh-agent-catalog, namespace: agent-platform }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: dsh-agent-stream, namespace: agent-platform }
+automountServiceAccountToken: false
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default-strict-mtls
+  namespace: agent-platform
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: run-control-l7-policy
+  namespace: agent-platform
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: dsh-agent-run-control }
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/agent-platform/sa/dsh-agent-api"]
+      to:
+        - operation:
+            paths: ["/internal/v1/*"]
+    - from:
+        - source:
+            principals: ["cluster.local/ns/agent-platform/sa/dsh-agent-runtime-dsh"]
+      to:
+        - operation:
+            paths: ["/worker/v1/*"]
+    - from:
+        - source:
+            principals: ["cluster.local/ns/agent-platform/sa/dsh-agent-workspace"]
+      to:
+        - operation:
+            paths: ["/authorization/v1/workspace"]
+    - from:
+        - source:
+            principals: ["cluster.local/ns/agent-platform/sa/dsh-agent-chat"]
+      to:
+        - operation:
+            paths: ["/capacity/v1/depth"]
+    - to:
+        - operation:
+            methods: ["GET"]
+            paths: ["/health/live", "/health/ready", "/metrics"]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: quota-l7-policy
+  namespace: agent-platform
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: dsh-agent-quota }
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/agent-platform/sa/dsh-agent-api"]
+      to:
+        - operation:
+            methods: ["GET"]
+            paths: ["/internal/v1/*"]
+    - from:
+        - source:
+            principals: ["cluster.local/ns/agent-platform/sa/dsh-agent-run-control"]
+      to:
+        - operation:
+            methods: ["POST"]
+            paths: ["/control/v1/*"]
+    - to:
+        - operation:
+            methods: ["GET"]
+            paths: ["/health/live", "/health/ready"]

@@ -56,7 +56,7 @@ class Renderers:
         return node, None
 
     def office(self, *args, timeout=180):
-        return run([self.shell, '-NoProfile', '-NonInteractive', '-File', self.office_script, *args],
+        return run([self.shell, '-ExecutionPolicy', 'Bypass', '-NoProfile', '-NonInteractive', '-File', self.office_script, *args],
                    timeout=timeout)
 
     def probe_com(self):

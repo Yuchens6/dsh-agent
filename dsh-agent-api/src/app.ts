@@ -8,6 +8,7 @@ import { CreateSession, StartConversation, StartedConversation, IdempotencyKey, 
   Run, RunPage, RunListQuery, type Principal } from "@dsh-agent/contracts";
 import { ApiError, type ChatClient, type CallContext } from "./chat-client.js";
 import { Admission } from "./admission.js";
+import type { DistributedRateLimiter } from "./rate-limit.js";
 import { QuotaUsage, AuditPage, UpdateSession, ModelUsageQuery, ModelUsageSummary, WorkflowProgress, PointsBalance, PointsLedgerPage, StudioState, StudioPublish } from "@dsh-agent/contracts";
 import { SkillUpload, SkillUpdate, SkillRevision, SkillPage, SkillDetail, SkillSummary, MODEL_OUTPUT_MAX_JSON_BYTES } from "@dsh-agent/contracts";
 import { CreateProject, UpdateProject, Project, ProjectPage, SessionListQuery } from "@dsh-agent/contracts";
@@ -21,6 +22,7 @@ export function createApiApp(options: {
   workspace?: ChatClient; catalog?: ChatClient; runs?: ChatClient;
   quota?: ChatClient; audit?: ChatClient;
   maxInFlight?: number;
+  rateLimiter?: DistributedRateLimiter;
 }) {
   const app = Fastify({ logController: requestLogging(), bodyLimit: 512 * 1024, requestTimeout:30000, connectionTimeout:15000, genReqId: () => randomUUID(),
     logger: options.logger ? { redact: ["req.headers.authorization", "req.headers.cookie"] } : false });
@@ -54,6 +56,10 @@ export function createApiApp(options: {
       let actor: Principal;
       try { actor = await options.authenticate(req.headers.authorization); }
       catch { throw new ApiError(401, "UNAUTHENTICATED"); }
+      if (options.rateLimiter) {
+        const decision = await options.rateLimiter.check(actor);
+        if (!decision.allowed) throw new ApiError(429, "QUOTA_EXCEEDED", decision.retryAfterSeconds);
+      }
       if(reply.raw.destroyed) throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
       const controller = new AbortController();
       req.raw.once("aborted", () => controller.abort());
@@ -186,7 +192,7 @@ export function createApiApp(options: {
       return reply.type(file.mediaType).header("x-content-type-options","nosniff")
         .header("content-disposition",`attachment; filename="${fallback}"; filename*=UTF-8''${filename}`).send(bytes);
     });
-    routes.put("/workspaces/:workspaceId/file", async req => {
+    routes.put("/workspaces/:workspaceId/file", { bodyLimit: UPLOAD_JSON_MAX_BYTES }, async req => {
       z.object({}).strict().parse(req.query);
       return workspace(ctx(req), "PUT", workspacePath(req.params) + "/file", FileMetadata, WriteTextFile.parse(req.body));
     });

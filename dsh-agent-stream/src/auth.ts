@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
-import { Principal } from "@dsh-agent/contracts";
+import { loadSecretKeyring, Principal } from "@dsh-agent/contracts";
 
 export function identityVerifier(issuer: string, audience: string, key: JWTVerifyGetKey) {
   return async (header?: string) => {
@@ -17,10 +17,9 @@ export function remoteIdentityVerifier(issuer: string, audience: string, jwks: s
   return identityVerifier(issuer, audience, createRemoteJWKSet(new URL(jwks), { timeoutDuration: 3000 }));
 }
 export function capabilityVerifier(secret: string) {
-  const key = new TextEncoder().encode(secret);
-  if (key.length < 32) throw new Error("CHAT_CAPABILITY_SECRET requires at least 32 bytes");
+  const keyring = loadSecretKeyring(secret);
   return async (token: string, actor: Principal, sessionId: string) => {
-    const { payload } = await jwtVerify(token, key, {
+    const { payload } = await jwtVerify(token, h => keyring.verificationKey(h.kid), {
       algorithms: ["HS256"], issuer: "dsh-agent-chat", audience: "dsh-agent-stream",
       requiredClaims: ["sub", "exp", "iat"], maxTokenAge: "60s",
     });

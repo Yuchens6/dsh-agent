@@ -1,6 +1,18 @@
 import { z } from "zod";
 import { PptWorkflow, PptWorkflowResult } from "./ppt-workflow.js";
+import { HTML_COURSEWARE_MEDIA_TYPE, CoursewareBuild, CoursewareBuildResult } from "./html-courseware.js";
 export * from "./ppt-workflow.js";
+export * from "./html-courseware.js";
+export * from "./sharding.js";
+export * from "./keyring.js";
+
+export const QueueCapacitySnapshot = z.object({
+  queuedTotal: z.number().int().nonnegative(),
+  queuedTenant: z.number().int().nonnegative(),
+  activeTotal: z.number().int().nonnegative(),
+  maxActive: z.number().int().positive(),
+}).strict();
+export type QueueCapacitySnapshot = z.infer<typeof QueueCapacitySnapshot>;
 
 // Protocol transport protections, not model context/output token limits.
 export const MODEL_OUTPUT_MAX_CHARS = 4 * 1024 * 1024;
@@ -37,12 +49,30 @@ export const PointsLedgerPage = z.object({ items: z.array(z.object({ id: Resourc
 export const QuotaUsage = z.object({ active: z.number().int().nonnegative(), reservedOutputTokensToday: z.number().int().nonnegative(),
   activeLimit: z.number().int().positive(), dailyOutputTokenLimit: z.number().int().positive(), tokenLimitsEnabled: z.boolean().default(true), accounting: z.literal("conservative-reservation") }).strict();
 export type QuotaUsage = z.infer<typeof QuotaUsage>;
-// DSH 输入词元与缓存命中互斥；推理词元属于输出，不重复相加。
+// DSH 输入词元、缓存读取与缓存写入互斥；推理词元属于输出，不重复相加。
 const TokenCount = z.number().int().min(0).max(1_000_000_000);
-export const ModelTokens = z.object({ inputTokens: TokenCount, outputTokens: TokenCount,
-  cacheReadTokens: TokenCount.optional(), reasoningTokens: TokenCount.optional() }).strict()
+export const ModelTokens = z.object({
+  inputTokens: TokenCount,
+  outputTokens: TokenCount,
+  cacheReadTokens: TokenCount.optional(),
+  cacheWriteTokens: TokenCount.optional(),
+  reasoningTokens: TokenCount.optional(),
+}).strict()
   .refine(v => v.reasoningTokens === undefined || v.reasoningTokens <= v.outputTokens, "Invalid reasoning count");
 export type ModelTokens = z.infer<typeof ModelTokens>;
+export const ImageUsage = z.object({
+  provider: z.string().min(1).max(64),
+  model: z.string().min(1).max(128),
+  endpoint: z.enum(["generations", "edits", "multimodal"]),
+  imagesGenerated: z.number().int().positive(),
+  referenceImages: z.number().int().nonnegative(),
+  size: z.string().min(1).max(32),
+  inputTokens: TokenCount.optional(),
+  outputTokens: TokenCount.optional(),
+  totalTokens: TokenCount.optional(),
+  durationMs: z.number().int().nonnegative(),
+}).strict();
+export type ImageUsage = z.infer<typeof ImageUsage>;
 export const ModelCallReport = z.discriminatedUnion("phase", [
   z.object({ call: z.number().int().min(1).max(50), phase: z.literal("started") }).strict(),
   z.object({ call: z.number().int().min(1).max(50), phase: z.literal("finished"), tokens: ModelTokens.nullable() }).strict(),
@@ -58,6 +88,7 @@ export const ModelUsageSummary = z.object({ day: z.iso.date(), accounting: z.lit
   unknownCalls: z.number().int().nonnegative(), pendingCalls: z.number().int().nonnegative(),
   inputTokens: DecimalCount, outputTokens: DecimalCount, cacheReadTokens: DecimalCount, reasoningTokens: DecimalCount,
   cacheReadReportedCalls: z.number().int().nonnegative(), reasoningReportedCalls: z.number().int().nonnegative(),
+  cacheWriteTokens: DecimalCount.optional(), cacheWriteReportedCalls: z.number().int().nonnegative().optional(),
 }).strict();
 export const RunAuditRecord = z.object({ eventId: ResourceId, occurredAt: z.iso.datetime(), producer: z.literal("dsh-agent-run-control"),
   tenantId: IdentityId, ownerUid: IdentityId, runId: ResourceId, sessionId: ResourceId,
@@ -190,7 +221,7 @@ const eventBase = {
   traceId: z.string(),
   traceparent: z.string().regex(/^00-(?!0{32})[a-f0-9]{32}-(?!0{16})[a-f0-9]{16}-0[01]$/).optional(),
 };
-export const AgentTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "knowledge.search", "presentation.export", "presentation.create", "image.generate", "image.inspect", "ppt.workflow"]);
+export const AgentTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "knowledge.search", "presentation.export", "presentation.create", "image.generate", "image.inspect", "ppt.workflow", "courseware.build"]);
 // 原生内存技能加载器仅用于进度展示，不授予远程工具调用权限。
 export const RuntimeTool = z.union([AgentTool, z.literal("skill"), z.literal("skill.resource"),z.literal("attachment.read")]);
 export const KnowledgeWarning = z.enum(["KNOWLEDGE_SOURCES_FILTERED", "KNOWLEDGE_FORBIDDEN", "KNOWLEDGE_UNAVAILABLE", "KNOWLEDGE_INVALID_REQUEST"]);
@@ -236,12 +267,12 @@ export const Workspace = z.object({
 export type Workspace = z.infer<typeof Workspace>;
 export const FileMetadata = z.object({
   path: WorkspacePath, version: ResourceId, sizeBytes: z.number().int().nonnegative(),
-  updatedAt: z.string(), mediaType: z.enum(["application/vnd.openxmlformats-officedocument.presentationml.presentation", "image/png"]).optional(),
+  updatedAt: z.string(), mediaType: z.enum(["application/vnd.openxmlformats-officedocument.presentationml.presentation", "image/png", HTML_COURSEWARE_MEDIA_TYPE]).optional(),
 }).strict();
 export type FileMetadata = z.infer<typeof FileMetadata>;
 export const TextFile = FileMetadata.extend({ content: z.string() });
 export const WriteTextFile = z.object({
-  path: WorkspacePath, content: z.string().max(65_536), expectedVersion: ResourceId.nullable(),
+  path: WorkspacePath, content: z.string(), expectedVersion: ResourceId.nullable(),
 }).strict();
 export const FileQuery = z.object({ path: WorkspacePath }).strict();
 export const DeleteFileQuery = FileQuery.extend({ expectedVersion: ResourceId });
@@ -278,7 +309,7 @@ export type FileChange = z.infer<typeof FileChange>;
 export const FileChangePage = z.object({items:z.array(FileChange).max(100),nextCursor:ResourceId.nullable()}).strict();
 export const DiffLine = z.object({kind:z.enum(["context","added","removed","gap"]),
   oldLine:z.number().int().positive().nullable(),newLine:z.number().int().positive().nullable(),
-  text:z.string().max(65_536),noNewline:z.boolean()}).strict();
+  text:z.string(),noNewline:z.boolean()}).strict();
 export const FileDiff = z.object({change:FileChange,lines:z.array(DiffLine).max(2000),
   addedLines:z.number().int().nonnegative(),removedLines:z.number().int().nonnegative(),
   algorithm:z.enum(["lcs","coarse","none"]),truncated:z.boolean()}).strict();
@@ -293,8 +324,8 @@ export const ArtifactDownloadQuery = FileQuery.extend({ version: ResourceId }).s
 export const BinaryFile = FileMetadata.extend({ mediaType: z.literal(PPTX_MEDIA_TYPE),
   dataBase64: artifactBase64.min(8) }).strict();
 // General downloads are distinct from the renderer's strictly PPTX-only protocol.
-export const DownloadFile = FileMetadata.extend({mediaType:z.enum(["text/plain; charset=utf-8",PPTX_MEDIA_TYPE,"image/png"]),
-  dataBase64:artifactBase64}).strict().refine(file=>file.mediaType===PPTX_MEDIA_TYPE || (file.sizeBytes<=ARTIFACT_MAX_BYTES && file.dataBase64.length<=Math.ceil(ARTIFACT_MAX_BYTES/3)*4));
+export const DownloadFile = FileMetadata.extend({mediaType:z.enum(["text/plain; charset=utf-8",PPTX_MEDIA_TYPE,"image/png",HTML_COURSEWARE_MEDIA_TYPE]),
+  dataBase64:artifactBase64}).strict().refine(file=>file.mediaType!=="image/png" || (file.sizeBytes<=ARTIFACT_MAX_BYTES && file.dataBase64.length<=Math.ceil(ARTIFACT_MAX_BYTES/3)*4));
 export const ImageGenerate = z.object({
   references:z.array(z.object({path:WorkspacePath,version:z.uuid()}).strict()).max(8).optional().describe("Actual reference images from the authorized workspace, in order."),
   prompt: z.string().trim().min(1).max(16000),
@@ -360,7 +391,7 @@ export const PresentationJobStatus = z.discriminatedUnion("state", [
   z.object({ state: z.literal("ready"), jobId: ResourceId, input: PresentationExport,
     dataBase64: BinaryFile.shape.dataBase64 }).strict(),
 ]);
-export const WorkspaceTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "presentation.export", "presentation.create", "image.generate", "image.inspect", "ppt.workflow"]);
+export const WorkspaceTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "presentation.export", "presentation.create", "image.generate", "image.inspect", "ppt.workflow", "courseware.build"]);
 export const WorkflowStep = z.object({ id: IdentityId, instructions: z.string().min(1).max(4000),
   maxTurns: z.number().int().min(1).max(50), tools: z.array(AgentTool).max(AgentTool.options.length),
   whenPreviousContains: z.string().min(1).max(200).optional() }).strict();
@@ -572,6 +603,7 @@ export const WorkspaceAuthorization = WorkspaceAuthorizationRequest.extend({
 export type WorkspaceAuthorization = z.infer<typeof WorkspaceAuthorization>;
 export const WorkspaceToolCall = z.discriminatedUnion("tool", [
   z.object({tool:z.literal("ppt.workflow"),arguments:PptWorkflow}).strict(),
+  z.object({tool:z.literal("courseware.build"),arguments:CoursewareBuild}).strict(),
   z.object({tool:z.literal("image.inspect"),arguments:ImageInspect}).strict(),
   z.object({ tool: z.literal("presentation.create"), arguments: PresentationCreate }).strict(),
   z.object({ tool: z.literal("workspace.list"), arguments: FileListQuery }).strict(),
@@ -581,6 +613,7 @@ export const WorkspaceToolCall = z.discriminatedUnion("tool", [
 export type WorkspaceToolCall = z.infer<typeof WorkspaceToolCall>;
 export const WorkspaceToolResult = z.discriminatedUnion("tool", [
   z.object({tool:z.literal("ppt.workflow"),result:PptWorkflowResult}).strict(),
+  z.object({tool:z.literal("courseware.build"),result:CoursewareBuildResult}).strict(),
   z.object({ tool: z.literal("presentation.create"), result: PresentationExportResult }).strict(),
   z.object({ tool: z.literal("workspace.list"), result: FilePage }).strict(),
   z.object({ tool: z.literal("workspace.read"), result: TextFile }).strict(),

@@ -4851,7 +4851,7 @@
             }
           }
         ],
-        "description": "下载本人工作区指定当前版本的原始文件字节，包括文本文件与 PPTX 草稿；Cookie（会话凭证）由 Web 代理转换身份。过期版本返回404，不生成公共对象链接，不自动切换版本。",
+        "description": "下载本人工作区指定当前版本的原始文件字节，包括文本文件、离线交互 HTML 课件与 PPTX 草稿；Cookie（会话凭证）由 Web 代理转换身份。过期版本返回404，不生成公共对象链接，不自动切换版本。",
         "responses": {
           "200": {
             "description": "强制附件下载；PPTX 未通过视觉审核",
@@ -4870,6 +4870,12 @@
                 }
               },
               "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/html": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -5161,7 +5167,7 @@
         }
       },
       "put": {
-        "description": "UTF-8（统一字符编码）文本，最多 64 KiB。expectedVersion 为 null 时仅创建，否则为读取到的版本；冲突返回 409。",
+        "description": "UTF-8（统一字符编码）文本，无单文件文本大小上限（仅受工作区总存储配额约束）。expectedVersion 为 null 时仅创建，否则为读取到的版本；冲突返回 409。",
         "requestBody": {
           "required": true,
           "content": {
@@ -9012,7 +9018,8 @@
                           "presentation.create",
                           "image.generate",
                           "image.inspect",
-                          "ppt.workflow"
+                          "ppt.workflow",
+                          "courseware.build"
                         ]
                       },
                       {
@@ -9633,7 +9640,8 @@
             "type": "string",
             "enum": [
               "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-              "image/png"
+              "image/png",
+              "text/html; charset=utf-8"
             ]
           }
         },
@@ -9728,7 +9736,8 @@
                           "type": "string",
                           "enum": [
                             "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                            "image/png"
+                            "image/png",
+                            "text/html; charset=utf-8"
                           ]
                         }
                       },
@@ -10169,8 +10178,7 @@
                   ]
                 },
                 "text": {
-                  "type": "string",
-                  "maxLength": 65536
+                  "type": "string"
                 },
                 "noNewline": {
                   "type": "boolean"
@@ -10592,7 +10600,8 @@
             "type": "string",
             "enum": [
               "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-              "image/png"
+              "image/png",
+              "text/html; charset=utf-8"
             ]
           },
           "content": {
@@ -10618,8 +10627,7 @@
             "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
           },
           "content": {
-            "type": "string",
-            "maxLength": 65536
+            "type": "string"
           },
           "expectedVersion": {
             "anyOf": [
@@ -10672,7 +10680,8 @@
                   "type": "string",
                   "enum": [
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    "image/png"
+                    "image/png",
+                    "text/html; charset=utf-8"
                   ]
                 }
               },
@@ -10767,7 +10776,7 @@
             "additionalProperties": false
           },
           "tools": {
-            "maxItems": 9,
+            "maxItems": 10,
             "type": "array",
             "items": {
               "type": "string",
@@ -10780,7 +10789,8 @@
                 "presentation.create",
                 "image.generate",
                 "image.inspect",
-                "ppt.workflow"
+                "ppt.workflow",
+                "courseware.build"
               ]
             }
           },
@@ -10967,7 +10977,7 @@
                       "maximum": 50
                     },
                     "tools": {
-                      "maxItems": 9,
+                      "maxItems": 10,
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -10980,7 +10990,8 @@
                           "presentation.create",
                           "image.generate",
                           "image.inspect",
-                          "ppt.workflow"
+                          "ppt.workflow",
+                          "courseware.build"
                         ]
                       }
                     },
@@ -11046,7 +11057,7 @@
                   "maxLength": 1000
                 },
                 "tools": {
-                  "maxItems": 9,
+                  "maxItems": 10,
                   "type": "array",
                   "items": {
                     "type": "string",
@@ -11059,7 +11070,8 @@
                       "presentation.create",
                       "image.generate",
                       "image.inspect",
-                      "ppt.workflow"
+                      "ppt.workflow",
+                      "courseware.build"
                     ]
                   }
                 },
@@ -11140,7 +11152,7 @@
             "maxLength": 16000
           },
           "tools": {
-            "maxItems": 9,
+            "maxItems": 10,
             "type": "array",
             "items": {
               "type": "string",
@@ -11153,7 +11165,8 @@
                 "presentation.create",
                 "image.generate",
                 "image.inspect",
-                "ppt.workflow"
+                "ppt.workflow",
+                "courseware.build"
               ]
             }
           },
@@ -11305,7 +11318,7 @@
                       "maximum": 50
                     },
                     "tools": {
-                      "maxItems": 9,
+                      "maxItems": 10,
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -11318,7 +11331,8 @@
                           "presentation.create",
                           "image.generate",
                           "image.inspect",
-                          "ppt.workflow"
+                          "ppt.workflow",
+                          "courseware.build"
                         ]
                       }
                     },
@@ -11957,6 +11971,15 @@
             "maximum": 9007199254740991
           },
           "reasoningReportedCalls": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "cacheWriteTokens": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "cacheWriteReportedCalls": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991

@@ -8,7 +8,7 @@ import { AgentDefinition } from "../../dsh-agent-contracts/dist/index.js";
 if(process.argv.length!==3 || process.argv[2]!=="--publish")throw new Error("Use --publish after installing workflow dependencies and building services");
 const env=await serviceEnvironment("catalog");
 if(!env.CATALOG_STUDIO_DATABASE_URL)throw new Error("Native catalog writer required");
-const definition=AgentDefinition.parse(JSON.parse(await readFile(resolve(root,"dsh-agent-catalog/definitions/ppt-workflow-agent.v3.json"),"utf8")));
+const definition=AgentDefinition.parse(JSON.parse(await readFile(resolve(root,"dsh-agent-catalog/definitions/ppt-workflow-agent.v4.json"),"utf8")));
 const connection=postgres(env.CATALOG_STUDIO_DATABASE_URL);
 try{await new CatalogRepository(connection.db).publish(definition,"local-dev",false);}
 finally{await connection.close();}

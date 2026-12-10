@@ -5,7 +5,7 @@ export const PptWorkflow = z.object({
   operation:z.enum(["run","read","write","import","export","export-resource","resource","list"]),
   command:z.enum(["design","workflow","images","r28","render"]).optional(),
   args:z.array(z.string().max(32000).refine(s=>!s.includes("\0"))).max(80).optional(),
-  path:WorkspacePath.optional(), content:z.string().max(500000).optional(),
+  path:WorkspacePath.optional(), content:z.string().optional(),
   source:z.object({path:WorkspacePath,version:z.uuid()}).strict().optional(),
   attachmentId:z.uuid().optional().describe("Import an original uploaded attachment from the current user message."),
   outputPath:WorkspacePath.optional(),expectedVersion:z.uuid().nullable().optional(),

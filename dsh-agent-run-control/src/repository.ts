@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { traceparent } from "@dsh-agent/observability";
 import { v7 as uuid } from "uuid";
 import { RunRequest, FinishRun, ExecutionInput, WorkspaceAuthorizationRequest, type WorkspaceAuthorization, type WorkspaceCapability, type AssistantResult, type Run, type Principal, type RunLease, type ClaimedRun, type ErrorCode, type PublicEvent } from "@dsh-agent/contracts";
@@ -8,6 +8,9 @@ import { activeStep, observeStep, progress } from "./workflow.js";
 import { KnowledgeAuthorizationRequest, WorkspaceRunReference, type KnowledgeAuthorization, type KnowledgeSourceAuthorization } from "@dsh-agent/contracts";
 import { WorkerProgress } from "@dsh-agent/contracts";
 import { observeSkill, skillPage } from "./skill-calls.js";
+import { claimNextRun, extendRunSlot, releaseRunSlot, renewSessionOwnership } from "./scheduler.js";
+
+const DELIVERY_LEASE_SECONDS = 30;
 
 export class RunError extends Error {
   constructor(public status: number, public code: ErrorCode) { super(code); }
@@ -21,8 +24,15 @@ const view = (row: Record<string, unknown>): Run => ({
 });
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export class RunRepository {
-  constructor(private db: Database, private config = { leaseSeconds: 30, timeoutSeconds: 120, maxActive: 64 },
-    private dispatch = { userActive: 2, tenantActive: 32, agingSeconds: 60 },private affinitySeconds=0) {
+  private readonly bgDb: Database;
+  constructor(
+    private db: Database,
+    private config = { leaseSeconds: 30, timeoutSeconds: 120, maxActive: 64 },
+    private dispatch = { userActive: 2, tenantActive: 32, agingSeconds: 60 },
+    private affinitySeconds = 0,
+    backgroundDb?: Database,
+  ) {
+    this.bgDb = backgroundDb ?? db;
     if(!Number.isInteger(affinitySeconds) || affinitySeconds<0 || affinitySeconds>600 || affinitySeconds>0 && affinitySeconds<10)throw new Error("Invalid affinity lease");
     if (![config.leaseSeconds, config.timeoutSeconds, config.maxActive].every(v => Number.isSafeInteger(v) && v > 0) ||
       config.leaseSeconds > config.timeoutSeconds || config.timeoutSeconds > 3600 || config.maxActive > 1000) throw new Error("Invalid scheduler configuration");
@@ -76,47 +86,23 @@ export class RunRepository {
   }
   async claim(workerId: string): Promise<ClaimedRun | null> {
     return this.db.transaction(async tx => {
-      // 全局短事务锁确保多副本领取不穿透并发上限；不覆盖模型执行时间。
-      await tx.query("SELECT id FROM run_control.scheduler WHERE id=1 FOR UPDATE");
-      const active = await tx.query("SELECT count(*)::integer AS count FROM run_control.runs WHERE state='running' " +
-        "OR (state='canceled' AND lease_expires_at>clock_timestamp())");
-      if (Number(active.rows[0]!.count) >= this.config.maxActive) return null;
-      const candidate = await tx.query("WITH user_load AS MATERIALIZED (SELECT tenant_id,owner_uid,count(*) AS n FROM run_control.runs " +
-        "WHERE state='running' OR (state='canceled' AND lease_expires_at>clock_timestamp()) GROUP BY tenant_id,owner_uid), " +
-        "tenant_load AS (SELECT tenant_id,sum(n) AS n FROM user_load GROUP BY tenant_id) " +
-        "SELECT r.* FROM run_control.runs r LEFT JOIN user_load u ON u.tenant_id=r.tenant_id AND u.owner_uid=r.owner_uid " +
-        "LEFT JOIN tenant_load t ON t.tenant_id=r.tenant_id WHERE r.state='queued' AND COALESCE(u.n,0)<$1 AND COALESCE(t.n,0)<$2 AND NOT EXISTS " +
-        "(SELECT 1 FROM run_control.runs x WHERE x.session_id=r.session_id AND " +
-        "(x.state='running' OR (x.state='canceled' AND x.lease_expires_at>clock_timestamp()) OR " +
-        "(x.state='queued' AND x.enqueue_sequence<r.enqueue_sequence))) " +
-        "AND NOT EXISTS (SELECT 1 FROM run_control.result_projections p JOIN run_control.runs x ON x.id=p.run_id " +
-        "WHERE x.session_id=r.session_id AND p.projected_at IS NULL) " +
-        "AND ($4::boolean=false OR NOT EXISTS (SELECT 1 FROM run_control.session_owners o WHERE o.session_id=r.session_id AND o.worker_id<>$5 AND o.expires_at>clock_timestamp())) " +
-        "ORDER BY CASE WHEN r.created_at<clock_timestamp()-($3::integer*interval '1 second') THEN 0 ELSE 1 END," +
-        "CASE WHEN r.created_at<clock_timestamp()-($3::integer*interval '1 second') THEN r.enqueue_sequence ELSE 0 END," +
-        "COALESCE(t.n,0),COALESCE(u.n,0),r.enqueue_sequence FOR UPDATE OF r SKIP LOCKED LIMIT 1",
-        [this.dispatch.userActive,this.dispatch.tenantActive,this.dispatch.agingSeconds,this.affinitySeconds>0,workerId]);
-      if (!candidate.rows[0]) return null;
-      const result = await tx.query("UPDATE run_control.runs SET state='running',attempt=attempt+1,worker_id=$2,lease_id=$3," +
-        "lease_expires_at=clock_timestamp()+($4::integer * interval '1 second'),deadline_at=clock_timestamp()+($5::integer * interval '1 second')," +
-        "updated_at=now() WHERE id=$1 RETURNING *",
-        [candidate.rows[0].id, workerId, randomUUID(), this.config.leaseSeconds, this.config.timeoutSeconds]);
-      const row = result.rows[0]!;
-      if(this.affinitySeconds)await tx.query("INSERT INTO run_control.session_owners(session_id,worker_id,expires_at) VALUES($1,$2,clock_timestamp()+$3*interval '1 second') ON CONFLICT(session_id) DO UPDATE SET worker_id=EXCLUDED.worker_id,expires_at=EXCLUDED.expires_at",[row.session_id,workerId,this.affinitySeconds]);
+      const row = await claimNextRun(tx, workerId, this.config, this.dispatch, this.affinitySeconds);
+      if (!row) return null;
       await this.audit(tx, row, "run.started");
       await this.event(tx, row, "run.status.v1", undefined, { phase: "preparing" });
-      return { run: view(row), actor: { uid: String(row.owner_uid), tenantId: String(row.tenant_id), roles: [] },
+      return {
+        run: view(row),
+        actor: { uid: String(row.owner_uid), tenantId: String(row.tenant_id), roles: [] },
         lease: { leaseId: String(row.lease_id), attempt: Number(row.attempt) },
-        leaseExpiresAt: iso(row.lease_expires_at), deadlineAt: iso(row.deadline_at), ...(row.trace_parent ? {traceparent:String(row.trace_parent)} : {}) };
+        leaseExpiresAt: iso(row.lease_expires_at),
+        deadlineAt: iso(row.deadline_at),
+        ...(row.trace_parent ? { traceparent: String(row.trace_parent) } : {}),
+      };
     });
   }
-  async renewSessions(workerId:string,sessionIds:string[]){
-    if(!this.affinitySeconds)throw new RunError(503,"DEPENDENCY_UNAVAILABLE");
-    return this.db.transaction(async tx=>{
-      await tx.query("SELECT id FROM run_control.scheduler WHERE id=1 FOR UPDATE");
-      const result=await tx.query("UPDATE run_control.session_owners SET expires_at=clock_timestamp()+$3*interval '1 second' WHERE worker_id=$1 AND session_id=ANY($2::uuid[]) AND expires_at>clock_timestamp() RETURNING session_id",[workerId,sessionIds,this.affinitySeconds]);
-      return {sessionIds:result.rows.map(r=>String(r.session_id)),ttlMs:this.affinitySeconds*1000};
-    });
+  async renewSessions(workerId: string, sessionIds: string[]) {
+    if (!this.affinitySeconds) throw new RunError(503, "DEPENDENCY_UNAVAILABLE");
+    return this.db.transaction(tx => renewSessionOwnership(tx, workerId, sessionIds, this.affinitySeconds));
   }
   private async leased(tx: Sql, workerId: string, id: string, lease: RunLease): Promise<Record<string, unknown>> {
     const result = await tx.query("SELECT * FROM run_control.runs WHERE id=$1 FOR UPDATE", [id]);
@@ -136,6 +122,7 @@ export class RunRepository {
       const updated = await tx.query("UPDATE run_control.runs SET lease_expires_at=LEAST(deadline_at,clock_timestamp()+($2::integer * interval '1 second'))," +
         "updated_at=now() WHERE id=$1 AND lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp() RETURNING lease_expires_at", [id, this.config.leaseSeconds]);
       if (!updated.rows[0]) throw new RunError(409, "LEASE_LOST");
+      await extendRunSlot(tx, id, updated.rows[0]!.lease_expires_at);
       return { leaseExpiresAt: iso(updated.rows[0]!.lease_expires_at) };
     });
   }
@@ -263,7 +250,7 @@ export class RunRepository {
       if (row.state !== "running" || row.lease_valid !== true) throw new RunError(409, "LEASE_LOST");
       if (!row.execution_input) throw new RunError(409, "INVALID_STATE");
       const input = ExecutionInput.parse(row.execution_input);
-      if (!input.definition.tools.some(tool => tool.startsWith("workspace.") || tool === "presentation.export" || tool === "presentation.create" || tool === "image.generate" || tool === "image.inspect" || tool === "ppt.workflow")) throw new RunError(403, "FORBIDDEN");
+      if (!input.definition.tools.some(tool => tool.startsWith("workspace.") || tool === "presentation.export" || tool === "presentation.create" || tool === "image.generate" || tool === "image.inspect" || tool === "ppt.workflow" || tool === "courseware.build")) throw new RunError(403, "FORBIDDEN");
       const expiresAt = Math.floor(Math.min(new Date(row.lease_expires_at as string).getTime(), new Date(row.deadline_at as string).getTime()) / 1000);
       return sign({ runId: id, workerId, ...lease }, expiresAt);
     });
@@ -349,6 +336,7 @@ export class RunRepository {
       const result = await tx.query("UPDATE run_control.runs SET state=$2,output=$3,failure_code=$4,result_hash=$5,updated_at=now() " +
         "WHERE id=$1 RETURNING *", [id, data.state, data.state === "succeeded" ? data.output : null,
         data.state === "failed" ? data.failureCode : null, resultHash]);
+      await releaseRunSlot(tx, id);
       if (data.state === "succeeded") {
         await tx.query("INSERT INTO run_control.result_projections(run_id) VALUES($1)", [id]);
         // JSON 转义可能把 32000 个控制字符放大到 192 KiB；超大快照通过既有授权查询获取。
@@ -380,17 +368,19 @@ export class RunRepository {
       const row = await this.leased(tx, workerId, id, lease);
       if (row.state !== "canceled") throw new RunError(409, "INVALID_STATE");
       await tx.query("UPDATE run_control.runs SET lease_expires_at=clock_timestamp() WHERE id=$1", [id]);
+      await releaseRunSlot(tx, id);
       return { released: true as const };
     });
   }
   async expireBatch() {
-    return this.db.transaction(async tx => {
+    return this.bgDb.transaction(async tx => {
       const result = await tx.query("SELECT *,deadline_at<=clock_timestamp() AS timed_out FROM run_control.runs WHERE state='running' " +
         "AND (lease_expires_at<=clock_timestamp() OR deadline_at<=clock_timestamp()) ORDER BY lease_expires_at FOR UPDATE SKIP LOCKED LIMIT 100");
       for (const row of result.rows) {
         const failureCode = row.timed_out ? "TIMEOUT" : "LEASE_EXPIRED";
         await tx.query("UPDATE run_control.runs SET state='failed',failure_code=$2,updated_at=now() WHERE id=$1",
           [row.id, failureCode]);
+        await releaseRunSlot(tx, String(row.id));
         await this.event(tx, {...row,failure_code:failureCode}, "run.failed.v1");
       }
       // 不自动再次执行：租约丢失无法证明外部副作用是否发生。
@@ -398,42 +388,112 @@ export class RunRepository {
     });
   }
   async publishBatch(publish: (subject: string, event: PublicEvent) => Promise<void>) {
-    return this.db.transaction(async tx => {
-      const found = await tx.query("SELECT r.id FROM run_control.runs r WHERE EXISTS " +
-        "(SELECT 1 FROM run_control.outbox o WHERE o.run_id=r.id AND o.published_at IS NULL) " +
-        "AND NOT EXISTS (SELECT 1 FROM run_control.result_projections p WHERE p.run_id=r.id AND p.projected_at IS NULL) " +
-        "ORDER BY r.event_dispatch_at NULLS FIRST,r.enqueue_sequence FOR UPDATE OF r SKIP LOCKED LIMIT 1");
-      if (!found.rows[0]) return 0;
-      const result = await tx.query("SELECT * FROM run_control.outbox WHERE run_id=$1 AND published_at IS NULL ORDER BY sequence LIMIT 50", [found.rows[0].id]);
-      for (const row of result.rows) {
-        await publish(String(row.subject), row.envelope as PublicEvent);
-        await tx.query("UPDATE run_control.outbox SET published_at=now() WHERE event_id=$1", [row.event_id]);
-      }
-      await tx.query("UPDATE run_control.runs SET event_dispatch_at=clock_timestamp() WHERE id=$1", [found.rows[0].id]);
-      return result.rows.length;
+    // Phase 1: short transaction claims one run's pending outbox batch and releases DB connection.
+    const claimed = await this.bgDb.transaction(async tx => {
+      const found = await tx.query<{ id: string }>(
+        "SELECT r.id FROM run_control.runs r WHERE EXISTS " +
+          "(SELECT 1 FROM run_control.outbox o WHERE o.run_id=r.id AND o.published_at IS NULL) " +
+          "AND NOT EXISTS (SELECT 1 FROM run_control.result_projections p WHERE p.run_id=r.id AND p.projected_at IS NULL) " +
+          "AND (r.outbox_locked_until IS NULL OR r.outbox_locked_until<=clock_timestamp()) " +
+          "ORDER BY r.event_dispatch_at NULLS FIRST,r.enqueue_sequence FOR UPDATE OF r SKIP LOCKED LIMIT 1",
+      );
+      if (!found.rows[0]) return null;
+      const runId = String(found.rows[0].id);
+      await tx.query(
+        "UPDATE run_control.runs SET outbox_locked_until=clock_timestamp()+($2::integer * interval '1 second') WHERE id=$1",
+        [runId, DELIVERY_LEASE_SECONDS],
+      );
+      const events = await tx.query(
+        "SELECT event_id,subject,envelope FROM run_control.outbox WHERE run_id=$1 AND published_at IS NULL ORDER BY sequence LIMIT 50",
+        [runId],
+      );
+      return { runId, events: events.rows };
     });
+    if (!claimed || !claimed.events.length) return 0;
+
+    // Phase 2: perform outbound NATS publish outside any database transaction.
+    const publishedIds: string[] = [];
+    let failedError: unknown;
+    for (const row of claimed.events) {
+      try {
+        await publish(String(row.subject), row.envelope as PublicEvent);
+        publishedIds.push(String(row.event_id));
+      } catch (error) {
+        failedError = error;
+        break;
+      }
+    }
+
+    // Phase 3: short transaction records published events and releases the delivery lease.
+    await this.bgDb.transaction(async tx => {
+      if (publishedIds.length) {
+        await tx.query("UPDATE run_control.outbox SET published_at=now() WHERE event_id=ANY($1::uuid[])", [publishedIds]);
+      }
+      await tx.query(
+        "UPDATE run_control.runs SET outbox_locked_until=NULL,event_dispatch_at=clock_timestamp() WHERE id=$1",
+        [claimed.runId],
+      );
+    });
+    if (failedError !== undefined) throw failedError;
+    return publishedIds.length;
   }
   async projectBatch(deliver: (actor: Principal, sessionId: string, result: AssistantResult) => Promise<void>) {
-    return this.db.transaction(async tx => {
-      // 只锁投影票据，不锁运行/调度器；单次 HTTP 有界，同一票据由一个副本投递。
-      const found = await tx.query("SELECT p.run_id,p.attempts,r.tenant_id,r.owner_uid,r.session_id,r.message_id,r.output " +
-        "FROM run_control.result_projections p JOIN run_control.runs r ON r.id=p.run_id " +
-        "WHERE p.projected_at IS NULL AND p.next_attempt_at<=clock_timestamp() " +
-        "ORDER BY p.next_attempt_at,r.enqueue_sequence FOR UPDATE OF p SKIP LOCKED LIMIT 1");
-      const row = found.rows[0];
-      if (!row) return "idle" as const;
-      try {
-        await deliver({ tenantId: String(row.tenant_id), uid: String(row.owner_uid), roles: [] }, String(row.session_id),
-          { runId: String(row.run_id), messageId: String(row.message_id), output: String(row.output) });
-      } catch {
-        const delay = Math.min(60, 2 ** Math.min(Number(row.attempts), 6));
-        await tx.query("UPDATE run_control.result_projections SET attempts=attempts+1,next_attempt_at=clock_timestamp()+($2::integer * interval '1 second') WHERE run_id=$1",
-          [row.run_id, delay]);
-        return "retry" as const;
-      }
-      await tx.query("UPDATE run_control.result_projections SET attempts=attempts+1,projected_at=clock_timestamp() WHERE run_id=$1", [row.run_id]);
-      return "projected" as const;
+    // Phase 1: claim one due projection ticket with a short lease and release DB connection.
+    const row = await this.bgDb.transaction(async tx => {
+      const found = await tx.query(
+        "SELECT p.run_id,p.attempts,r.tenant_id,r.owner_uid,r.session_id,r.message_id,r.output " +
+          "FROM run_control.result_projections p JOIN run_control.runs r ON r.id=p.run_id " +
+          "WHERE p.projected_at IS NULL AND p.next_attempt_at<=clock_timestamp() " +
+          "AND (p.locked_until IS NULL OR p.locked_until<=clock_timestamp()) " +
+          "ORDER BY p.next_attempt_at,r.enqueue_sequence FOR UPDATE OF p SKIP LOCKED LIMIT 1",
+      );
+      const picked = found.rows[0];
+      if (!picked) return null;
+      await tx.query(
+        "UPDATE run_control.result_projections SET locked_until=clock_timestamp()+($2::integer * interval '1 second') WHERE run_id=$1",
+        [picked.run_id, DELIVERY_LEASE_SECONDS],
+      );
+      return picked;
     });
+    if (!row) return "idle" as const;
+
+    // Phase 2: deliver assistant reply to Chat service outside the DB transaction.
+    let ok = false;
+    try {
+      await deliver(
+        { tenantId: String(row.tenant_id), uid: String(row.owner_uid), roles: [] },
+        String(row.session_id),
+        { runId: String(row.run_id), messageId: String(row.message_id), output: String(row.output) },
+      );
+      ok = true;
+    } catch {
+      ok = false;
+    }
+
+    // Phase 3: short transaction records completion or schedules exponential backoff retry.
+    if (!ok) {
+      const delay = Math.min(60, 2 ** Math.min(Number(row.attempts), 6));
+      await this.bgDb.transaction(tx =>
+        tx.query(
+          "UPDATE run_control.result_projections SET attempts=attempts+1,next_attempt_at=clock_timestamp()+($2::integer * interval '1 second'),locked_until=NULL WHERE run_id=$1",
+          [row.run_id, delay],
+        ),
+      );
+      return "retry" as const;
+    }
+    try {
+      await this.bgDb.transaction(tx =>
+        tx.query(
+          "UPDATE run_control.result_projections SET attempts=attempts+1,projected_at=clock_timestamp(),locked_until=NULL WHERE run_id=$1",
+          [row.run_id],
+        ),
+      );
+    } catch (error) {
+      // Best-effort lease release on local commit failure so retry does not wait for the 30s lease.
+      await this.bgDb.query("UPDATE run_control.result_projections SET locked_until=NULL WHERE run_id=$1", [row.run_id]).catch(() => undefined);
+      throw error;
+    }
+    return "projected" as const;
   }
   private async audit(tx: Sql, row: Record<string, unknown>, action: AuditRecord["action"]) {
     const record = AuditRecord.parse({ eventId: uuid(), occurredAt: new Date().toISOString(), producer: "dsh-agent-run-control",
@@ -488,18 +548,71 @@ export class RunRepository {
     });
   }
   async supportBatch(deliver: (kind: "audit" | "quota-close" | "model-usage", payload: unknown) => Promise<void>) {
-    return this.db.transaction(async tx => {
-      const row = (await tx.query("SELECT * FROM run_control.support_outbox WHERE delivered_at IS NULL AND next_attempt_at<=clock_timestamp() ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT 1")).rows[0];
-      if (!row) return "idle" as const;
-      try { await deliver(row.kind as "audit" | "quota-close" | "model-usage", row.payload); }
-      catch {
-        await tx.query("UPDATE run_control.support_outbox SET attempts=attempts+1,next_attempt_at=clock_timestamp()+($2::integer*interval '1 second') WHERE id=$1",
-          [row.id, Math.min(60, 2 ** Math.min(Number(row.attempts), 6))]);
-        return "retry" as const;
-      }
-      await tx.query("UPDATE run_control.support_outbox SET delivered_at=clock_timestamp(),attempts=attempts+1 WHERE id=$1", [row.id]);
-      return "delivered" as const;
+    // Phase 1: claim one due support ticket with a short lease and release DB connection.
+    const row = await this.bgDb.transaction(async tx => {
+      const found = await tx.query(
+        "SELECT id,kind,payload,attempts FROM run_control.support_outbox " +
+          "WHERE delivered_at IS NULL AND next_attempt_at<=clock_timestamp() " +
+          "AND (locked_until IS NULL OR locked_until<=clock_timestamp()) " +
+          "ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT 1",
+      );
+      const picked = found.rows[0];
+      if (!picked) return null;
+      await tx.query(
+        "UPDATE run_control.support_outbox SET locked_until=clock_timestamp()+($2::integer * interval '1 second') WHERE id=$1",
+        [picked.id, DELIVERY_LEASE_SECONDS],
+      );
+      return picked;
     });
+    if (!row) return "idle" as const;
+
+    // Phase 2: deliver to Quota / Audit outside any database transaction.
+    let ok = false;
+    try {
+      await deliver(row.kind as "audit" | "quota-close" | "model-usage", row.payload);
+      ok = true;
+    } catch {
+      ok = false;
+    }
+
+    // Phase 3: short transaction records completion or schedules exponential backoff retry.
+    if (!ok) {
+      await this.bgDb.transaction(tx =>
+        tx.query(
+          "UPDATE run_control.support_outbox SET attempts=attempts+1,next_attempt_at=clock_timestamp()+($2::integer*interval '1 second'),locked_until=NULL WHERE id=$1",
+          [row.id, Math.min(60, 2 ** Math.min(Number(row.attempts), 6))],
+        ),
+      );
+      return "retry" as const;
+    }
+    try {
+      await this.bgDb.transaction(tx =>
+        tx.query(
+          "UPDATE run_control.support_outbox SET delivered_at=clock_timestamp(),attempts=attempts+1,locked_until=NULL WHERE id=$1",
+          [row.id],
+        ),
+      );
+    } catch (error) {
+      await this.bgDb.query("UPDATE run_control.support_outbox SET locked_until=NULL WHERE id=$1", [row.id]).catch(() => undefined);
+      throw error;
+    }
+    return "delivered" as const;
+  }
+  async queueDepth(tenantId?: string): Promise<{ queuedTotal: number; queuedTenant: number; activeTotal: number; maxActive: number }> {
+    const row = (await this.db.query(
+      "SELECT " +
+        "count(*) FILTER (WHERE state='queued')::integer AS queued_total, " +
+        "count(*) FILTER (WHERE state='queued' AND ($1::text IS NOT NULL AND tenant_id=$1))::integer AS queued_tenant, " +
+        "count(*) FILTER (WHERE state='running' OR (state='canceled' AND lease_expires_at>clock_timestamp()))::integer AS active_total " +
+      "FROM run_control.runs WHERE state IN ('queued','running','canceled')",
+      [tenantId ?? null],
+    )).rows[0]!;
+    return {
+      queuedTotal: Number(row.queued_total),
+      queuedTenant: Number(row.queued_tenant),
+      activeTotal: Number(row.active_total),
+      maxActive: this.config.maxActive,
+    };
   }
   async metrics(): Promise<Record<string, number>> {
     const row = (await this.db.query("SELECT " +

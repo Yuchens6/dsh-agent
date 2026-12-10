@@ -10,8 +10,7 @@ function saveBlob(blob,name){
   try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30_000);}
 }
 export async function downloadWorkspaceFile(workspaceId,file,{fetchImpl=fetch,save=saveBlob}={}) {
-  const isPresentation=file.mediaType==="application/vnd.openxmlformats-officedocument.presentationml.presentation" || /\.pptx$/i.test(file.path);
-  return downloadFile(downloadUrl(workspaceId,file),file,{fetchImpl,save,maximumBytes:isPresentation?file.sizeBytes:maxBytes});
+  return downloadFile(downloadUrl(workspaceId,file),file,{fetchImpl,save,maximumBytes:Math.max(Number(file.sizeBytes)||0,maxBytes)});
 }
 export async function downloadAttachment(attachment,options){
   if(!/^[0-9a-f-]{36}$/i.test(attachment.id))throw new Error("附件信息无效。");

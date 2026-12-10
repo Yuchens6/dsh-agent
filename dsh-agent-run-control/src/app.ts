@@ -2,7 +2,7 @@ import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { ResourceId, RunListQuery, RunLease, FinishRun, WorkspaceAuthorizationRequest, type WorkspaceRunReference, type WorkspaceCapability, type Principal, type ExecutionInput, type Run } from "@dsh-agent/contracts";
+import { ResourceId, IdentityId, RunListQuery, RunLease, FinishRun, WorkspaceAuthorizationRequest, type WorkspaceRunReference, type WorkspaceCapability, type Principal, type ExecutionInput, type Run } from "@dsh-agent/contracts";
 import { RunError, type RunRepository } from "./repository.js";
 import { registerMetrics, type MetricsOptions } from "./metrics.js";
 import { WorkerUsageReport } from "@dsh-agent/contracts";
@@ -22,6 +22,7 @@ export function createRunControlApp(options: {
   signWorkspaceCapability?: (reference: WorkspaceRunReference, expiresAt: number) => Promise<WorkspaceCapability>;
   authenticateKnowledge?: (header?: string) => Promise<void>;
   signKnowledgeCapability?: (reference: WorkspaceRunReference, expiresAt: number) => Promise<WorkspaceCapability>;
+  authenticateCapacity?: (header?: string) => Promise<void>;
   ready: () => Promise<void>; logger?: boolean;
 }) {
   const app = Fastify({ logController: requestLogging(), bodyLimit: 256 * 1024, genReqId: () => randomUUID(),
@@ -114,6 +115,13 @@ export function createRunControlApp(options: {
   } }, async req => {
     z.object({}).strict().parse(req.query);
     return options.repository.authorizeKnowledgeSources(req.body);
+  });
+  app.get("/capacity/v1/depth", { onRequest: async req => {
+    if (!options.authenticateCapacity) throw new RunError(401, "UNAUTHENTICATED");
+    await options.authenticateCapacity(req.headers.authorization);
+  } }, async req => {
+    const query = z.object({ tenantId: IdentityId.optional() }).strict().parse(req.query);
+    return options.repository.queueDepth(query.tenantId);
   });
   return app;
 }

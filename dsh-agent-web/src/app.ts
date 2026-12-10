@@ -63,6 +63,7 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
 
   app.route({ method: ["GET", "POST", "PUT", "PATCH", "DELETE"], url: "/api/v1/*", bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES, handler: proxy(config.apiUrl, false) });
   app.post("/api/v1/attachments",{bodyLimit:UPLOAD_JSON_MAX_BYTES},proxy(config.apiUrl,false));
+  app.put("/api/v1/workspaces/:workspaceId/file",{bodyLimit:UPLOAD_JSON_MAX_BYTES},proxy(config.apiUrl,false));
   app.get("/events/v1/sessions/:id", proxy(config.streamUrl, true));
   function proxy(origin: string, events: boolean) {
     return async (req: import("fastify").FastifyRequest, reply: import("fastify").FastifyReply) => {

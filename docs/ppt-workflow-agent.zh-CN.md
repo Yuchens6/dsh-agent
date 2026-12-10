@@ -1,5 +1,16 @@
 # 独立 PPT Workflow 助手
 
+## 第 4 版：零预设风格推导、信息拓扑构图母版与深浅底透明合成（2026-12-08）
+
+当前发布入口升级为 `ppt-workflow-agent.v4.json`，新增 `ppt-design/v2` 设计规范（同时完整向下兼容 `ppt-design/v1`），彻底解耦“底层空间几何引擎”与“特定题材画风”，不枚举也不绑定任何固定学科模板：
+
+1. **零预设风格推导与八大信息拓扑构图母版（`composition`）**：视觉媒介、光影材质与深浅背景色调完全从每次任务的主题本质、受众和语境实时推导；页面构图按纯信息逻辑关系划分为八大中性空间几何母版：`split-right-stage`（左文右景）、`split-left-stage`（左景统摄 + 右侧层级排版）、`continuous-flow`（连续演进空间 + 高低错落批注）、`focal-callout`（核心主体解构 + 四周环绕批注 + 原生 `type: "line"` 矢量指引线）、`dual-contrast`（二元对照同画过渡）、`parallel-grid`（多独立实体外观横向比对）、`horizon-bleed`（横贯视觉带留白）与 `framed-focus`（边缘环抱聚焦）。程序强制校验几何方位一致性、相邻两页禁止重复同一母版、多页母版多样性（6 页至少 4 种），并阻断把抽象观点拆成多小图贴纸网格。
+2. **双色连贯布局草图与叙事舞台（`focalZones`）**：`plan` 生成的 `layout_guide` 同时标出冷蓝色静音文案区（`#CFE9FA`）与暖琥珀色主视觉舞台（`#FDE6B8`，`continuous-flow` 与 `dual-contrast` 自动绘制连贯流向带），强制每页保留 `≥ 18%` 有效视觉舞台面积，并校验锚定 `anchorTextId` 的图文拓扑顺序与连续流批注高低错落。
+3. **深浅底自适应透明抠图、可选主标题艺术字（`wordmark`）与原生图形排版**：前景 `blend`（`"auto-matte"`）与按需选用的 1～8 字独立透明主标题 `wordmark` 采用 12 点四分位边缘背景采样，同时兼容浅色背景与深色背景的透明图层提取；原生 PPT 构建支持 `type: "line"` 矢量直线连接器，以及 `letterSpacing`（字间距）、`lineSpacing`（行距）、`italic` 与 `opacity`（透明度）。
+4. **双向高斯羽化可读性面纱（`readabilityVeil`）与渲染脚本策略修复**：`render_deck` 自动检测浅底深字与深底浅字两种场景下的底图压字风险，按需合成高斯羽化底色护字层（干净区域零改动，无卡片硬边）；同时 Windows PowerPoint 预览调用显式携带 `-ExecutionPolicy Bypass`。
+
+第 1～3 版目录定义保持不可变；新会话发布并选择第 4 版即可启用 `ppt-design/v2`。
+
 ## 第 3 版：整页底图与真实视觉参考（2026-12-07）
 
 当前发布入口使用 `ppt-workflow-agent.v3.json`。沿用先确定文字和布局的路线，新增 backgroundImage（整页背景图），默认由连贯的全页无字画面承载视觉设计，再叠加可编辑文字。背景允许出现在文字下层，前景插画仍避免遮挡文字。矩形对象显式关闭主题继承的阴影。

@@ -1,17 +1,20 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import { z } from "zod";
-import { AuditRecord, QuotaClose, QuotaReserve, ModelUsageEvent, type Principal, type ExecutionInput } from "@dsh-agent/contracts";
+import { AuditRecord, QuotaClose, QuotaReserve, ModelUsageEvent, assertDistinctKeyrings, loadSecretKeyring, type Principal, type ExecutionInput } from "@dsh-agent/contracts";
 import { RunError } from "./repository.js";
 export function supportClient(config: { quotaUrl: string; auditUrl: string; quotaSecret: string; auditSecret: string }) {
-  if (config.quotaSecret === config.auditSecret || [config.quotaSecret, config.auditSecret].some(s => Buffer.byteLength(s) < 32)) throw new Error("Distinct service secrets required");
+  assertDistinctKeyrings([config.quotaSecret, config.auditSecret]);
+  const quotaKeyring = loadSecretKeyring(config.quotaSecret);
+  const auditKeyring = loadSecretKeyring(config.auditSecret);
   for (const value of [config.quotaUrl, config.auditUrl]) {
     const url = new URL(value);
     if (!["http:", "https:"].includes(url.protocol) || url.pathname !== "/" || url.search || url.hash || url.username || url.password) throw new Error("Service origin required");
   }
   async function request(service: "quota" | "audit", path: string, body: unknown, schema: z.ZodType) {
-    const token = await new SignJWT({}).setProtectedHeader({ alg: "HS256", typ: "JWT" }).setIssuer("dsh-agent-run-control")
-      .setAudience("dsh-agent-" + service).setIssuedAt().setExpirationTime("30s").sign(new TextEncoder().encode(service === "quota" ? config.quotaSecret : config.auditSecret));
+    const { kid, key } = (service === "quota" ? quotaKeyring : auditKeyring).signingKey();
+    const token = await new SignJWT({}).setProtectedHeader({ alg: "HS256", typ: "JWT", kid }).setIssuer("dsh-agent-run-control")
+      .setAudience("dsh-agent-" + service).setIssuedAt().setExpirationTime("30s").sign(key);
     try {
       const response = await fetch(new URL("/control/v1/" + path, service === "quota" ? config.quotaUrl : config.auditUrl), {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(2000), headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body) });

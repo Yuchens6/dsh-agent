@@ -80,13 +80,13 @@ const document = {
       ] }),
     },
     "/api/v1/workspaces/{workspaceId}/download": { get: {parameters:[workspaceId,filePath,{in:"query",name:"version",required:true,schema:{type:"string",format:"uuid"}}],
-      description:"下载本人工作区指定当前版本的原始文件字节，包括文本文件与 PPTX 草稿；Cookie（会话凭证）由 Web 代理转换身份。过期版本返回404，不生成公共对象链接，不自动切换版本。",
-      responses:{200:{description:"强制附件下载；PPTX 未通过视觉审核",headers:{"Content-Disposition":{schema:{type:"string"}}},content:{"image/png":{schema:{type:"string",format:"binary"}},"text/plain":{schema:{type:"string",format:"binary"}},"application/vnd.openxmlformats-officedocument.presentationml.presentation":{schema:{type:"string",format:"binary"}}}},...errors}} },
+      description:"下载本人工作区指定当前版本的原始文件字节，包括文本文件、离线交互 HTML 课件与 PPTX 草稿；Cookie（会话凭证）由 Web 代理转换身份。过期版本返回404，不生成公共对象链接，不自动切换版本。",
+      responses:{200:{description:"强制附件下载；PPTX 未通过视觉审核",headers:{"Content-Disposition":{schema:{type:"string"}}},content:{"image/png":{schema:{type:"string",format:"binary"}},"text/plain":{schema:{type:"string",format:"binary"}},"text/html":{schema:{type:"string",format:"binary"}},"application/vnd.openxmlformats-officedocument.presentationml.presentation":{schema:{type:"string",format:"binary"}}}},...errors}} },
     "/api/v1/workspaces/{workspaceId}/file": {
       parameters: [workspaceId],
       get: operation("TextFile", 200, { parameters: [filePath] }),
       put: operation("FileMetadata", 200, {
-        description: "UTF-8（统一字符编码）文本，最多 64 KiB。expectedVersion 为 null 时仅创建，否则为读取到的版本；冲突返回 409。",
+        description: "UTF-8（统一字符编码）文本，无单文件文本大小上限（仅受工作区总存储配额约束）。expectedVersion 为 null 时仅创建，否则为读取到的版本；冲突返回 409。",
         requestBody: { required: true, ...json("WriteTextFile") },
       }),
       delete: operation("DeleteFileResult", 200, { parameters: [filePath, fileVersion] }),

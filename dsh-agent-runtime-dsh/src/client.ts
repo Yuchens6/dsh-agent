@@ -1,10 +1,10 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { setTimeout as delay } from "node:timers/promises";
 import type { VisualRequest } from "@dsh-agent/ppt/visual-model";
-import { PptWorkflowProgress, ImagePreview, ImagePrepared, PresentationProgress, AgentToolResult } from "@dsh-agent/contracts";
+import { PptWorkflowProgress, ImagePreview, ImagePrepared, PresentationProgress, AgentToolResult, UPLOAD_JSON_MAX_BYTES } from "@dsh-agent/contracts";
 import type { GenerateImage } from "./image-provider.js";
 import { SignJWT } from "jose";
-import { ModelCallReport, WorkerProgress, EXECUTION_INPUT_MAX_BYTES, MODEL_OUTPUT_MAX_JSON_BYTES, KnowledgeSources, type RunProgress } from "@dsh-agent/contracts";
+import { ModelCallReport, WorkerProgress, EXECUTION_INPUT_MAX_BYTES, MODEL_OUTPUT_MAX_JSON_BYTES, KnowledgeSources, loadSecretKeyring, type RunProgress } from "@dsh-agent/contracts";
 import { UsageRecorded,SessionOwnership } from "@dsh-agent/contracts";
 import { z } from "zod";
 import { ClaimResult, ExecutionInput, Run, WorkspaceCapability, WorkspaceToolResult, KnowledgeToolResult, type ClaimedRun, type FinishRun, type AgentToolCall } from "@dsh-agent/contracts";
@@ -20,8 +20,8 @@ export function serviceOrigin(value: string) {
   return url;
 }
 export function runtimeClient(config: { runControlUrl: string; workspaceUrl: string; knowledgeUrl?: string; workerId: string; secret: string; generateImage?: GenerateImage; reviewImage?:VisualRequest }) {
-  const runUrl = serviceOrigin(config.runControlUrl), workspaceUrl = serviceOrigin(config.workspaceUrl), key = new TextEncoder().encode(config.secret);
-  if (key.length < 32) throw new Error("Worker key requires at least 32 bytes");
+  const runUrl = serviceOrigin(config.runControlUrl), workspaceUrl = serviceOrigin(config.workspaceUrl);
+  const keyring = loadSecretKeyring(config.secret);
   const knowledgeUrl = config.knowledgeUrl ? serviceOrigin(config.knowledgeUrl) : undefined;
   async function request<T>(url: URL, token: string, data: unknown, schema: z.ZodType<T>, signal?: AbortSignal, timeoutMs = 5000, maxBytes = 1024 * 1024): Promise<T> {
     try {
@@ -40,7 +40,8 @@ export function runtimeClient(config: { runControlUrl: string; workspaceUrl: str
     } catch (error) { if (error instanceof RuntimeError) throw error; throw new RuntimeError("DEPENDENCY_UNAVAILABLE"); }
   }
   async function control<T>(path: string, data: unknown, schema: z.ZodType<T>, signal?: AbortSignal, maxBytes = 1024 * 1024) {
-    const token = await new SignJWT({}).setProtectedHeader({ alg: "HS256", typ: "JWT" }).setIssuer("dsh-agent-runtime-dsh")
+    const { kid, key } = keyring.signingKey();
+    const token = await new SignJWT({}).setProtectedHeader({ alg: "HS256", typ: "JWT", kid }).setIssuer("dsh-agent-runtime-dsh")
       .setAudience("dsh-agent-run-control").setSubject(config.workerId).setIssuedAt().setExpirationTime("30s").sign(key);
     return request(new URL("/worker/v1" + path, runUrl), token, data, schema, signal, 5000, maxBytes);
   }
@@ -66,7 +67,7 @@ export function runtimeClient(config: { runControlUrl: string; workspaceUrl: str
         for(;;){
           signal.throwIfAborted();
           const cap=await control(path(claim)+"/workspace-capability",claim.lease,WorkspaceCapability,signal);
-          const result=await request(new URL("/execution/v1/ppt-workflow",workspaceUrl),cap.token,jobId?{jobId}:{input:call.arguments},PptWorkflowProgress,signal,10000,2*1024*1024);
+          const result=await request(new URL("/execution/v1/ppt-workflow",workspaceUrl),cap.token,jobId?{jobId}:{input:call.arguments},PptWorkflowProgress,signal,30000,UPLOAD_JSON_MAX_BYTES);
           jobId=result.jobId;
           if(result.state==="done"){if(!result.result)throw new RuntimeError("INVALID_TOOL_RESPONSE");return {tool:call.tool,result:result.result};}
           await delay(1000,undefined,{signal});
@@ -150,7 +151,7 @@ export function runtimeClient(config: { runControlUrl: string; workspaceUrl: str
       }
       // 不缓存能力，不自动重试写入；未知网络结果必须由上层终止运行并核对文件。
       const cap = await control(path(claim) + "/workspace-capability", claim.lease, WorkspaceCapability, signal);
-      const result = await request(new URL("/execution/v1/tools", workspaceUrl), cap.token, call, WorkspaceToolResult, signal, 15_000);
+      const result = await request(new URL("/execution/v1/tools", workspaceUrl), cap.token, call, WorkspaceToolResult, signal, 30_000, UPLOAD_JSON_MAX_BYTES);
       if (result.tool !== call.tool) throw new RuntimeError("INVALID_TOOL_RESPONSE");
       return result;
     },

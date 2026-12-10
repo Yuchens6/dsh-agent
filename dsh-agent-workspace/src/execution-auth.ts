@@ -1,11 +1,12 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { jwtVerify, SignJWT } from "jose";
-import { WorkspaceRunReference, WorkspaceAuthorization } from "@dsh-agent/contracts";
+import { assertDistinctKeyrings, loadSecretKeyring, WorkspaceRunReference, WorkspaceAuthorization } from "@dsh-agent/contracts";
 import { WorkspaceError } from "./errors.js";
 
 export function executionAuthorizer(config: { capabilitySecret: string; serviceSecret: string; runControlUrl: string }) {
-  const capabilityKey = new TextEncoder().encode(config.capabilitySecret), serviceKey = new TextEncoder().encode(config.serviceSecret);
-  if (capabilityKey.length < 32 || serviceKey.length < 32 || config.capabilitySecret === config.serviceSecret) throw new Error("Distinct service secrets required");
+  assertDistinctKeyrings([config.capabilitySecret, config.serviceSecret]);
+  const capabilityKeyring = loadSecretKeyring(config.capabilitySecret);
+  const serviceKeyring = loadSecretKeyring(config.serviceSecret);
   const base = new URL(config.runControlUrl);
   if (!["http:", "https:"].includes(base.protocol) || base.username || base.password || base.search || base.hash || base.pathname !== "/") {
     throw new Error("Run Control URL must be an HTTP origin");
@@ -13,7 +14,7 @@ export function executionAuthorizer(config: { capabilitySecret: string; serviceS
   async function verify(header?: string) {
     try {
       if (!header?.startsWith("Bearer ")) throw new Error();
-      const { payload } = await jwtVerify(header.slice(7), capabilityKey, { algorithms: ["HS256"],
+      const { payload } = await jwtVerify(header.slice(7), h => capabilityKeyring.verificationKey(h.kid), { algorithms: ["HS256"],
         issuer: "dsh-agent-run-control", audience: "dsh-agent-workspace-execution",
         requiredClaims: ["iat", "exp"], maxTokenAge: "30s" });
       if (payload.scope !== "workspace:execute" || payload.exp! - payload.iat! > 30) throw new Error();
@@ -22,9 +23,10 @@ export function executionAuthorizer(config: { capabilitySecret: string; serviceS
   }
   return async (header: string | undefined, tool: WorkspaceAuthorization["tool"]): Promise<WorkspaceAuthorization> => {
     const reference = await verify(header);
-    const token = await new SignJWT({ scope: "workspace:authorize" }).setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    const { kid, key } = serviceKeyring.signingKey();
+    const token = await new SignJWT({ scope: "workspace:authorize" }).setProtectedHeader({ alg: "HS256", typ: "JWT", kid })
       .setIssuer("dsh-agent-workspace").setAudience("dsh-agent-run-control-authorization")
-      .setIssuedAt().setExpirationTime("30s").sign(serviceKey);
+      .setIssuedAt().setExpirationTime("30s").sign(key);
     try {
       const response = await fetch(new URL("/authorization/v1/workspace", base), {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(2000),

@@ -5274,7 +5274,8 @@
                           "presentation.create",
                           "image.generate",
                           "image.inspect",
-                          "ppt.workflow"
+                          "ppt.workflow",
+                          "courseware.build"
                         ]
                       },
                       {
@@ -5895,7 +5896,8 @@
             "type": "string",
             "enum": [
               "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-              "image/png"
+              "image/png",
+              "text/html; charset=utf-8"
             ]
           }
         },
@@ -5990,7 +5992,8 @@
                           "type": "string",
                           "enum": [
                             "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                            "image/png"
+                            "image/png",
+                            "text/html; charset=utf-8"
                           ]
                         }
                       },
@@ -6431,8 +6434,7 @@
                   ]
                 },
                 "text": {
-                  "type": "string",
-                  "maxLength": 65536
+                  "type": "string"
                 },
                 "noNewline": {
                   "type": "boolean"
@@ -6854,7 +6856,8 @@
             "type": "string",
             "enum": [
               "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-              "image/png"
+              "image/png",
+              "text/html; charset=utf-8"
             ]
           },
           "content": {
@@ -6880,8 +6883,7 @@
             "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
           },
           "content": {
-            "type": "string",
-            "maxLength": 65536
+            "type": "string"
           },
           "expectedVersion": {
             "anyOf": [
@@ -6934,7 +6936,8 @@
                   "type": "string",
                   "enum": [
                     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                    "image/png"
+                    "image/png",
+                    "text/html; charset=utf-8"
                   ]
                 }
               },
@@ -7029,7 +7032,7 @@
             "additionalProperties": false
           },
           "tools": {
-            "maxItems": 9,
+            "maxItems": 10,
             "type": "array",
             "items": {
               "type": "string",
@@ -7042,7 +7045,8 @@
                 "presentation.create",
                 "image.generate",
                 "image.inspect",
-                "ppt.workflow"
+                "ppt.workflow",
+                "courseware.build"
               ]
             }
           },
@@ -7229,7 +7233,7 @@
                       "maximum": 50
                     },
                     "tools": {
-                      "maxItems": 9,
+                      "maxItems": 10,
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -7242,7 +7246,8 @@
                           "presentation.create",
                           "image.generate",
                           "image.inspect",
-                          "ppt.workflow"
+                          "ppt.workflow",
+                          "courseware.build"
                         ]
                       }
                     },
@@ -7308,7 +7313,7 @@
                   "maxLength": 1000
                 },
                 "tools": {
-                  "maxItems": 9,
+                  "maxItems": 10,
                   "type": "array",
                   "items": {
                     "type": "string",
@@ -7321,7 +7326,8 @@
                       "presentation.create",
                       "image.generate",
                       "image.inspect",
-                      "ppt.workflow"
+                      "ppt.workflow",
+                      "courseware.build"
                     ]
                   }
                 },
@@ -7402,7 +7408,7 @@
             "maxLength": 16000
           },
           "tools": {
-            "maxItems": 9,
+            "maxItems": 10,
             "type": "array",
             "items": {
               "type": "string",
@@ -7415,7 +7421,8 @@
                 "presentation.create",
                 "image.generate",
                 "image.inspect",
-                "ppt.workflow"
+                "ppt.workflow",
+                "courseware.build"
               ]
             }
           },
@@ -7567,7 +7574,7 @@
                       "maximum": 50
                     },
                     "tools": {
-                      "maxItems": 9,
+                      "maxItems": 10,
                       "type": "array",
                       "items": {
                         "type": "string",
@@ -7580,7 +7587,8 @@
                           "presentation.create",
                           "image.generate",
                           "image.inspect",
-                          "ppt.workflow"
+                          "ppt.workflow",
+                          "courseware.build"
                         ]
                       }
                     },
@@ -8222,6 +8230,15 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "cacheWriteTokens": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)$"
+          },
+          "cacheWriteReportedCalls": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -8786,8 +8803,7 @@
                 "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
               },
               "content": {
-                "type": "string",
-                "maxLength": 500000
+                "type": "string"
               },
               "source": {
                 "type": "object",
@@ -10107,7 +10123,7 @@
                 "additionalProperties": false
               },
               "tools": {
-                "maxItems": 9,
+                "maxItems": 10,
                 "type": "array",
                 "items": {
                   "type": "string",
@@ -10120,7 +10136,8 @@
                     "presentation.create",
                     "image.generate",
                     "image.inspect",
-                    "ppt.workflow"
+                    "ppt.workflow",
+                    "courseware.build"
                   ]
                 }
               },
@@ -10307,7 +10324,7 @@
                           "maximum": 50
                         },
                         "tools": {
-                          "maxItems": 9,
+                          "maxItems": 10,
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -10320,7 +10337,8 @@
                               "presentation.create",
                               "image.generate",
                               "image.inspect",
-                              "ppt.workflow"
+                              "ppt.workflow",
+                              "courseware.build"
                             ]
                           }
                         },
@@ -10837,7 +10855,8 @@
                         "type": "string",
                         "enum": [
                           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                          "image/png"
+                          "image/png",
+                          "text/html; charset=utf-8"
                         ]
                       }
                     },
@@ -11239,7 +11258,8 @@
               "presentation.create",
               "image.generate",
               "image.inspect",
-              "ppt.workflow"
+              "ppt.workflow",
+              "courseware.build"
             ]
           }
         },
@@ -11284,7 +11304,8 @@
               "presentation.create",
               "image.generate",
               "image.inspect",
-              "ppt.workflow"
+              "ppt.workflow",
+              "courseware.build"
             ]
           },
           "confirmedFingerprints": {
@@ -11539,8 +11560,7 @@
                     "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
                   },
                   "content": {
-                    "type": "string",
-                    "maxLength": 500000
+                    "type": "string"
                   },
                   "source": {
                     "type": "object",
@@ -11591,6 +11611,215 @@
                 "required": [
                   "project",
                   "operation"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "tool",
+              "arguments"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string",
+                "const": "courseware.build"
+              },
+              "arguments": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "subtitle": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "language": {
+                    "default": "zh-CN",
+                    "type": "string",
+                    "pattern": "^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$"
+                  },
+                  "theme": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "light",
+                          "dark"
+                        ]
+                      },
+                      "background": {
+                        "type": "string",
+                        "pattern": "^#?[0-9a-fA-F]{6}$"
+                      },
+                      "surface": {
+                        "type": "string",
+                        "pattern": "^#?[0-9a-fA-F]{6}$"
+                      },
+                      "surfaceAlt": {
+                        "type": "string",
+                        "pattern": "^#?[0-9a-fA-F]{6}$"
+                      },
+                      "ink": {
+                        "type": "string",
+                        "pattern": "^#?[0-9a-fA-F]{6}$"
+                      },
+                      "inkMuted": {
+                        "type": "string",
+                        "pattern": "^#?[0-9a-fA-F]{6}$"
+                      },
+                      "accent": {
+                        "type": "string",
+                        "pattern": "^#?[0-9a-fA-F]{6}$"
+                      },
+                      "accentSecondary": {
+                        "type": "string",
+                        "pattern": "^#?[0-9a-fA-F]{6}$"
+                      },
+                      "border": {
+                        "type": "string",
+                        "pattern": "^#?[0-9a-fA-F]{6}$"
+                      },
+                      "backdrop": {
+                        "type": "string",
+                        "enum": [
+                          "soft-glow",
+                          "dot-grid",
+                          "line-grid",
+                          "editorial-frame",
+                          "clean"
+                        ]
+                      },
+                      "fontHeading": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160,
+                        "pattern": "^[A-Za-z0-9\\u4e00-\\u9fff ,'\"_-]+$"
+                      },
+                      "fontBody": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160,
+                        "pattern": "^[A-Za-z0-9\\u4e00-\\u9fff ,'\"_-]+$"
+                      },
+                      "fontMono": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 160,
+                        "pattern": "^[A-Za-z0-9\\u4e00-\\u9fff ,'\"_-]+$"
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "background",
+                      "surface",
+                      "ink",
+                      "inkMuted",
+                      "accent"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "slides": {
+                    "minItems": 1,
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 160
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "cover",
+                            "concept",
+                            "simulation",
+                            "stepper",
+                            "explorer",
+                            "comparison",
+                            "quiz",
+                            "summary"
+                          ]
+                        },
+                        "layout": {
+                          "type": "string",
+                          "enum": [
+                            "hero-focus",
+                            "split-stage-left",
+                            "split-stage-right",
+                            "top-stage-bottom-console",
+                            "bento-asymmetric",
+                            "dual-contrast",
+                            "annotated-canvas",
+                            "diagnostic-focus"
+                          ]
+                        },
+                        "path": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512,
+                          "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
+                        },
+                        "version": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "notes": {
+                          "type": "string",
+                          "maxLength": 2000
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "title",
+                        "kind",
+                        "path",
+                        "version"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "outputPath": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
+                  },
+                  "expectedVersion": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "title",
+                  "language",
+                  "theme",
+                  "slides",
+                  "outputPath",
+                  "expectedVersion"
                 ],
                 "additionalProperties": false
               }
@@ -12437,8 +12666,7 @@
                     "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
                   },
                   "content": {
-                    "type": "string",
-                    "maxLength": 65536
+                    "type": "string"
                   },
                   "expectedVersion": {
                     "anyOf": [
@@ -12506,6 +12734,158 @@
             "properties": {
               "tool": {
                 "type": "string",
+                "const": "courseware.build"
+              },
+              "result": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ok": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "file": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
+                          },
+                          "version": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "sizeBytes": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          },
+                          "mediaType": {
+                            "type": "string",
+                            "enum": [
+                              "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                              "image/png",
+                              "text/html; charset=utf-8"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "version",
+                          "sizeBytes",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "slideCount": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "interactiveSlides": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "warnings": {
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 400
+                        }
+                      }
+                    },
+                    "required": [
+                      "ok",
+                      "file",
+                      "slideCount",
+                      "interactiveSlides",
+                      "warnings"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ok": {
+                        "type": "boolean",
+                        "const": false
+                      },
+                      "issues": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "DUPLICATE_SLIDE_ID",
+                                "LOW_CONTRAST",
+                                "EMPTY_SLIDE",
+                                "DOCUMENT_WRAPPER_FORBIDDEN",
+                                "UNBALANCED_TAG",
+                                "EXTERNAL_RESOURCE_FORBIDDEN",
+                                "NETWORK_API_FORBIDDEN",
+                                "SCRIPT_SYNTAX_ERROR",
+                                "MISSING_INTERACTIVITY",
+                                "SHALLOW_INTERACTIVITY",
+                                "MONOTONOUS_LAYOUT"
+                              ]
+                            },
+                            "slideId": {
+                              "type": "string",
+                              "maxLength": 64
+                            },
+                            "path": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 512,
+                              "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
+                            },
+                            "message": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "ok",
+                      "issues"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            },
+            "required": [
+              "tool",
+              "result"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string",
                 "const": "presentation.create"
               },
               "result": {
@@ -12537,7 +12917,8 @@
                         "type": "string",
                         "enum": [
                           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                          "image/png"
+                          "image/png",
+                          "text/html; charset=utf-8"
                         ]
                       }
                     },
@@ -12610,7 +12991,8 @@
                           "type": "string",
                           "enum": [
                             "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                            "image/png"
+                            "image/png",
+                            "text/html; charset=utf-8"
                           ]
                         }
                       },
@@ -12683,7 +13065,8 @@
                     "type": "string",
                     "enum": [
                       "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                      "image/png"
+                      "image/png",
+                      "text/html; charset=utf-8"
                     ]
                   },
                   "content": {
@@ -12739,7 +13122,8 @@
                     "type": "string",
                     "enum": [
                       "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                      "image/png"
+                      "image/png",
+                      "text/html; charset=utf-8"
                     ]
                   }
                 },
@@ -12799,6 +13183,158 @@
                 "properties": {
                   "tool": {
                     "type": "string",
+                    "const": "courseware.build"
+                  },
+                  "result": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ok": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "file": {
+                            "type": "object",
+                            "properties": {
+                              "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 512,
+                                "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
+                              },
+                              "version": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "sizeBytes": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "updatedAt": {
+                                "type": "string"
+                              },
+                              "mediaType": {
+                                "type": "string",
+                                "enum": [
+                                  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                                  "image/png",
+                                  "text/html; charset=utf-8"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "version",
+                              "sizeBytes",
+                              "updatedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "slideCount": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "interactiveSlides": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "warnings": {
+                            "maxItems": 32,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "maxLength": 400
+                            }
+                          }
+                        },
+                        "required": [
+                          "ok",
+                          "file",
+                          "slideCount",
+                          "interactiveSlides",
+                          "warnings"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "ok": {
+                            "type": "boolean",
+                            "const": false
+                          },
+                          "issues": {
+                            "minItems": 1,
+                            "maxItems": 32,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "code": {
+                                  "type": "string",
+                                  "enum": [
+                                    "DUPLICATE_SLIDE_ID",
+                                    "LOW_CONTRAST",
+                                    "EMPTY_SLIDE",
+                                    "DOCUMENT_WRAPPER_FORBIDDEN",
+                                    "UNBALANCED_TAG",
+                                    "EXTERNAL_RESOURCE_FORBIDDEN",
+                                    "NETWORK_API_FORBIDDEN",
+                                    "SCRIPT_SYNTAX_ERROR",
+                                    "MISSING_INTERACTIVITY",
+                                    "SHALLOW_INTERACTIVITY",
+                                    "MONOTONOUS_LAYOUT"
+                                  ]
+                                },
+                                "slideId": {
+                                  "type": "string",
+                                  "maxLength": 64
+                                },
+                                "path": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 512,
+                                  "pattern": "^(?!\\.{1,2}(?:\\/|$))(?!.*\\/\\.{1,2}(?:\\/|$))[^/\\\\%:\\u0000-\\u001f\\u007f]+(?:\\/[^/\\\\%:\\u0000-\\u001f\\u007f]+)*$"
+                                },
+                                "message": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 500
+                                }
+                              },
+                              "required": [
+                                "code",
+                                "message"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "ok",
+                          "issues"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "tool",
+                  "result"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "tool": {
+                    "type": "string",
                     "const": "presentation.create"
                   },
                   "result": {
@@ -12830,7 +13366,8 @@
                             "type": "string",
                             "enum": [
                               "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                              "image/png"
+                              "image/png",
+                              "text/html; charset=utf-8"
                             ]
                           }
                         },
@@ -12903,7 +13440,8 @@
                               "type": "string",
                               "enum": [
                                 "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                                "image/png"
+                                "image/png",
+                                "text/html; charset=utf-8"
                               ]
                             }
                           },
@@ -12976,7 +13514,8 @@
                         "type": "string",
                         "enum": [
                           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                          "image/png"
+                          "image/png",
+                          "text/html; charset=utf-8"
                         ]
                       },
                       "content": {
@@ -13032,7 +13571,8 @@
                         "type": "string",
                         "enum": [
                           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                          "image/png"
+                          "image/png",
+                          "text/html; charset=utf-8"
                         ]
                       }
                     },
@@ -13153,6 +13693,11 @@
                             "maximum": 1000000000
                           },
                           "cacheReadTokens": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1000000000
+                          },
+                          "cacheWriteTokens": {
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 1000000000
@@ -13447,7 +13992,8 @@
                           "presentation.create",
                           "image.generate",
                           "image.inspect",
-                          "ppt.workflow"
+                          "ppt.workflow",
+                          "courseware.build"
                         ]
                       },
                       {
@@ -13821,7 +14367,8 @@
                     "type": "string",
                     "enum": [
                       "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                      "image/png"
+                      "image/png",
+                      "text/html; charset=utf-8"
                     ]
                   }
                 },

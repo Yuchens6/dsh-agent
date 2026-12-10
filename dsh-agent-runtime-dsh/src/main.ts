@@ -49,13 +49,15 @@ const visual = process.env.DSH_PPT_VISUAL_CONFIG ? await loadVisualModel(process
   console.warn("PPT image review unavailable: check DSH_PPT_VISUAL_CONFIG");
   return undefined;
 }) : undefined;
+const app = Fastify({ logController: requestLogging(), logger: true });
+instrumentHttp(app, "dsh-agent-runtime-dsh");
 const client = runtimeClient({ runControlUrl: env.RUN_CONTROL_URL, workspaceUrl: env.WORKSPACE_URL,
-  knowledgeUrl: env.KNOWLEDGE_URL, generateImage: imageProvider(process.env), reviewImage: visual ? visualRequest(visual) : undefined,
+  knowledgeUrl: env.KNOWLEDGE_URL,
+  generateImage: imageProvider(process.env, undefined, usage => { app.log.info({ imageUsage: usage }, "Image generation usage recorded"); }),
+  reviewImage: visual ? visualRequest(visual) : undefined,
   workerId: env.WORKER_ID, secret: env.RUNTIME_RUN_CONTROL_SECRET });
 const modelCatalog = env.RUNTIME_ENABLED === "true" ? await discoverModelCatalog(env.DEEPSEEK_API_KEY!, base.href) : undefined;
 const stop = new AbortController();
-const app = Fastify({ logController: requestLogging(), logger: true });
-  instrumentHttp(app, "dsh-agent-runtime-dsh");
 const healthy = Array.from({length:env.RUNTIME_CONCURRENCY},()=>true);
 let affinityHealthy=env.RUNTIME_ENABLED!=="true";
 app.get("/health/live", async () => ({ status: "ok" }));

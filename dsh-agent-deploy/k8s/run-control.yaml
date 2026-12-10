@@ -39,8 +39,14 @@ spec:
             - { name: RUN_USER_ACTIVE, value: "2" }
             - { name: RUN_TENANT_ACTIVE, value: "32" }
             - { name: RUN_AGING_SECONDS, value: "60" }
+            - { name: RUN_SESSION_AFFINITY_SECONDS, value: "30" }
+            - { name: RUN_CONSUMER_SHARD_COUNT, value: "16" }
+            - { name: RUN_CONSUMER_SHARDS, value: "all" }
+            - { name: RUN_CONSUMER_MAX_ACK_PENDING, value: "32" }
             - { name: DB_POOL_MAX, value: "10" }
             - { name: DB_MAX_WAITING, value: "64" }
+            - { name: DB_BG_POOL_MAX, value: "4" }
+            - { name: DB_BG_MAX_WAITING, value: "32" }
             - { name: CHAT_URL, value: "http://dsh-agent-chat:8080" }
             - { name: CATALOG_URL, value: "http://dsh-agent-catalog:8080" }
             - { name: QUOTA_URL, value: "http://dsh-agent-quota:8080" }
@@ -84,4 +90,6 @@ spec:
             matchLabels: { app.kubernetes.io/name: dsh-agent-runtime-dsh }
         - podSelector:
             matchLabels: { app.kubernetes.io/name: dsh-agent-workspace }
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: dsh-agent-chat }
       ports: [{ protocol: TCP, port: 8080 }]

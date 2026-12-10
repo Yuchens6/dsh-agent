@@ -1,4 +1,10 @@
-# 高并发支持：第十二阶段
+# 高并发支持：第十二阶段与扩展性重构
+
+2026-12-08 已完成扩展与容错瓶颈修复（详见 [`production-hardening/README.md`](../dsh-agent-deploy/k8s/production-hardening/README.md)）：
+- **Run Control 去全局锁**：迁移 `012_scalable_scheduler.sql` 引入槽位表 `run_control.active_slots`、`pg_try_advisory_xact_lock` 租户级隔离锁与独立 `renewSessionOwnership` 续租，彻底移除 `scheduler.id=1` 全局单行锁；前后台拆分为独立数据库连接池，并将结果投影、支撑票据、事件发布改为三段式 Claim-Execute-Commit（事务外执行网络 I/O）。
+- **NATS 分片与并发消费**：`DSH_RUN_REQUESTS` 支持 `agent.commands.run.requested.v1.*` 按 `sessionId` 一致性哈希分片；消费者支持可配置 `RUN_CONSUMER_SHARD_COUNT` / `RUN_CONSUMER_SHARDS` / `RUN_CONSUMER_MAX_ACK_PENDING` 及同会话保序并发消费。
+- **全链路容量治理与 Quota 优化**：Run Control 暴露 `/capacity/v1/depth` 水位端点，Chat 支持可选队列背压门禁（放行幂等重放）；API 接入基于 Redis 的跨副本分布式限流（故障自动降级本地限流）；Quota 迁移 `004_quota_counters.sql` 拆分增量日计数表并解除 `close()` 的租户锁竞争。
+- **零停机密钥轮换与生产加固**：核心内部 JWT 边全部支持 `kid` 多密钥环与 `file:` 热重载；新增 K8s `production-hardening/`（Istio STRICT mTLS、L7 AuthorizationPolicy、PDB、HPA、PgBouncer）及原生 PostgreSQL 多连接锁竞争验收套件 `tests/pg-contention.integration.test.ts`。
 
 后续第十三阶段增加状态事件、实时正文预览，并将公开事件空闲发布间隔降至 100–124 毫秒。
 当前能力、额外负载和未完成边界见 [实时反馈说明](realtime-feedback.zh-CN.md)。

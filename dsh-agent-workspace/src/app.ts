@@ -6,7 +6,7 @@ import Fastify from "fastify";
 import { registerMetrics, type MetricsOptions } from "./metrics.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { ResourceId, FileQuery, DeleteFileQuery, FileListQuery, WriteTextFile, WorkspaceToolCall, ArtifactDownloadQuery, PresentationOperation, PresentationProgress, PresentationScope, type WorkspaceAuthorization } from "@dsh-agent/contracts";
+import { ResourceId, FileQuery, DeleteFileQuery, FileListQuery, WriteTextFile, WorkspaceToolCall, ArtifactDownloadQuery, PresentationOperation, PresentationProgress, PresentationScope, UPLOAD_JSON_MAX_BYTES, type WorkspaceAuthorization } from "@dsh-agent/contracts";
 import type { PresentationClient } from "./presentation.js";
 import { FileChangeQuery, SessionFileQuery } from "@dsh-agent/contracts";
 import { WorkspaceError } from "./errors.js";
@@ -15,6 +15,7 @@ import type { Caller } from "./auth.js";
 import { registerSummaryApi } from "./summary-api.js";
 import type { FileSummaries } from "./summaries.js";
 import { pptCreator } from "./ppt.js";
+import { coursewareBuilder } from "./html-courseware.js";
 import { generatedImage } from "./generated-image.js";
 export function createWorkspaceApp(options: {
   pptWorkflow?: {source:string;root:string;python:string;nodeModules?:string;attachmentRoot?:string};
@@ -30,7 +31,7 @@ export function createWorkspaceApp(options: {
   instrumentHttp(app, "dsh-agent-workspace");
   const workflow=options.pptWorkflow?pptWorkflowService(options.pptWorkflow,options.repository):undefined;
   if(workflow)app.addHook("onClose",async()=>workflow.close());
-  app.post("/execution/v1/ppt-workflow",{bodyLimit:2*1024*1024},async req=>{
+  app.post("/execution/v1/ppt-workflow",{bodyLimit:UPLOAD_JSON_MAX_BYTES},async req=>{
     if(!options.authorizeExecution)throw new WorkspaceError(401,"UNAUTHENTICATED");
     const token=req.headers.authorization,scope=await options.authorizeExecution(token,"ppt.workflow");
     if(!workflow)throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");
@@ -98,7 +99,7 @@ export function createWorkspaceApp(options: {
       const query = ArtifactDownloadQuery.parse(req.query);
       return options.repository.download(apiActor(req),id(req.params),query.path,query.version);
     });
-    routes.put("/workspaces/:workspaceId/file", async req => {
+    routes.put("/workspaces/:workspaceId/file", { bodyLimit: UPLOAD_JSON_MAX_BYTES }, async req => {
       z.object({}).strict().parse(req.query);
       return options.repository.write(apiActor(req), id(req.params), WriteTextFile.parse(req.body));
     });
@@ -150,6 +151,7 @@ export function createWorkspaceApp(options: {
     return success(status.jobId,file);
   });
   const createPpt=pptCreator(options.repository);
+  const buildCourseware=coursewareBuilder(options.repository);
   app.post("/execution/v1/image", {bodyLimit: 12 * 1024 * 1024}, async req => {
     const authorize = options.authorizeExecution;
     if (!authorize) throw new WorkspaceError(401, "UNAUTHENTICATED");
@@ -163,7 +165,7 @@ export function createWorkspaceApp(options: {
           current.workerId !== scope.workerId) throw new WorkspaceError(403, "FORBIDDEN");
     });
   });
-  app.post("/execution/v1/tools", {bodyLimit:12*1024*1024}, async (req,reply) => {
+  app.post("/execution/v1/tools", {bodyLimit:UPLOAD_JSON_MAX_BYTES}, async (req,reply) => {
     if (!options.authorizeExecution) throw new WorkspaceError(401, "UNAUTHENTICATED");
     z.object({}).strict().parse(req.query);
     const call = WorkspaceToolCall.parse(req.body);
@@ -192,6 +194,13 @@ export function createWorkspaceApp(options: {
         const disconnected=()=>{if(!reply.raw.writableEnded)stopped.abort();};
         reply.raw.once("close",disconnected);
         try{return {tool:call.tool,result:await createPpt(call.arguments,scope,guard,AbortSignal.any([stopped.signal,AbortSignal.timeout(12_000)]))};}
+        finally{reply.raw.removeListener("close",disconnected);}
+      }
+      case "courseware.build": {
+        const stopped=new AbortController();
+        const disconnected=()=>{if(!reply.raw.writableEnded)stopped.abort();};
+        reply.raw.once("close",disconnected);
+        try{return {tool:call.tool,result:await buildCourseware(call.arguments,scope,guard,AbortSignal.any([stopped.signal,AbortSignal.timeout(12_000)]))};}
         finally{reply.raw.removeListener("close",disconnected);}
       }
       case "workspace.list": return { tool: call.tool, result: await options.repository.list(scope.actor, scope.workspaceId, call.arguments, guard) };

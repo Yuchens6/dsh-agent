@@ -15,5 +15,8 @@ try { await db.transaction(async tx => {
  if (!(await tx.query("SELECT version FROM quota.schema_migrations WHERE version=3")).rows.length) {
   await tx.query(await readFile(new URL("../migrations/003_points.sql", import.meta.url), "utf8"));
  }
+ if (!(await tx.query("SELECT version FROM quota.schema_migrations WHERE version=4")).rows.length) {
+  await tx.query(await readFile(new URL("../migrations/004_quota_counters.sql", import.meta.url), "utf8"));
+ }
  await installCache(tx, "quota");
 }); } finally { await close(); }

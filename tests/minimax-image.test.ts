@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {imageProvider} from '../dsh-agent-runtime-dsh/src/image-provider.js';
+import {imageProvider, extractImageUsage} from '../dsh-agent-runtime-dsh/src/image-provider.js';
+import type {ImageUsage} from '@dsh-agent/contracts';
 
 const env={IMAGE_GENERATION_ENABLED:'true',IMAGE_GENERATION_MODEL:'MiniMax-H3-Image',
   IMAGE_GENERATION_URL:'https://api.minimax.cn/v1/images/generations',IMAGE_GENERATION_API_KEY:'test-key',
@@ -48,4 +49,63 @@ test('MiniMax H3: untrusted download hosts are rejected without download',async(
     const provider=imageProvider(env,async()=>{calls++;return Response.json({data:[{url}]});})!;
     await assert.rejects(()=>provider(input,new AbortController().signal),/Unexpected generated image host/);assert.equal(calls,1);
   }
+});
+
+test('MiniMax H3 & DashScope: captures structured image usage tokens and metadata without fabricating zeros', async () => {
+  const captured: ImageUsage[] = [];
+  const provider = imageProvider(
+    env,
+    async (_url, init) => {
+      if (init?.method === 'POST') {
+        return Response.json({
+          data: [{ url: 'https://filecdn.minimax.chat/generated.png?sig=ok' }],
+          usage: { input_tokens: 320, output_tokens: 1024, total_tokens: 1344 },
+          metadata: { success_count: 1 },
+        });
+      }
+      return new Response(new Uint8Array([9, 8, 7]));
+    },
+    usage => { captured.push(usage); },
+  )!;
+
+  assert.equal(await provider(input, new AbortController().signal, ['c3R5bGU=']), 'CQgH');
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0]!.provider, 'minimax');
+  assert.equal(captured[0]!.model, 'MiniMax-H3-Image');
+  assert.equal(captured[0]!.endpoint, 'edits');
+  assert.equal(captured[0]!.imagesGenerated, 1);
+  assert.equal(captured[0]!.referenceImages, 1);
+  assert.equal(captured[0]!.size, '2720x1536');
+  assert.equal(captured[0]!.inputTokens, 320);
+  assert.equal(captured[0]!.outputTokens, 1024);
+  assert.equal(captured[0]!.totalTokens, 1344);
+  assert.ok(captured[0]!.durationMs >= 0);
+
+  // When provider omits usage tokens, fields stay undefined (never fabricated as 0).
+  const noUsage = extractImageUsage(
+    { data: [{ url: 'https://filecdn.minimax.chat/x.png' }] },
+    { provider: 'minimax', model: 'MiniMax-H3-Image', endpoint: 'generations', referenceImages: 0, size: '2720x1536', durationMs: 120 },
+  );
+  assert.equal(noUsage.imagesGenerated, 1);
+  assert.equal(noUsage.inputTokens, undefined);
+  assert.equal(noUsage.outputTokens, undefined);
+  assert.equal(noUsage.totalTokens, undefined);
+
+  // DashScope image_count & usage callback errors must never fail or trigger regeneration.
+  const dsUsage = extractImageUsage(
+    { usage: { image_count: 1, input_tokens: 150, total_tokens: 150 } },
+    { provider: 'dashscope', model: 'qwen-image-3.0', endpoint: 'multimodal', referenceImages: 2, size: '1792x1008', durationMs: 85 },
+  );
+  assert.equal(dsUsage.imagesGenerated, 1);
+  assert.equal(dsUsage.inputTokens, 150);
+
+  const resilient = imageProvider(
+    env,
+    async (_url, init) =>
+      init?.method === 'POST'
+        ? Response.json({ data: [{ url: 'https://filecdn.minimax.chat/ok.png' }] })
+        : new Response(new Uint8Array([1, 2, 3])),
+    () => { throw new Error('telemetry sink offline'); },
+  )!;
+  assert.equal(await resilient(input, new AbortController().signal), 'AQID');
 });

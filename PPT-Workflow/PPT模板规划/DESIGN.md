@@ -1,68 +1,124 @@
-# 先设计、携带视觉参考生成整页底图的 PPT 工作流
+# 先设计、信息拓扑构图与零预设风格推导的 PPT 工作流
 
-新任务默认用 `command=design`。旧 `workflow/images/r28` 仅用于用户明确要求的旧项目续作或图片重建。无需阅读旧生产流程或查找测量模板。
+新任务默认使用 `command=design` 与 `"format": "ppt-design/v2"`（旧项目 `"ppt-design/v1"` 继续兼容）。旧 `workflow/images/r28` 仅用于用户明确要求的旧项目续作。无需读取旧生产流程或查找测量模板。
 
-## 一个数据源
+## 第一性原理：零预设视觉推导 + 信息拓扑决定空间构图
 
-在生成任何图片之前，写入整套页面的设计 JSON（结构化数据）。所有可见文字，包括标题、正文、图注、图中标签和页码，都写成 text（文本）对象。默认以 backgroundImage（整页背景图）生成连贯的全页无字画面，再叠加可编辑文字。背景图在所有对象下层，允许覆盖文字所在坐标；这些位置需要安静、低细节并适合文字颜色。前景 image（图片）仍避免遮挡文字。不要默认拆成一排卡片和几块孤立插画，也不要添加未要求的投影。预览直接从最终原生 PPT 渲染，因此预览和 PPT 使用同一份布局、文字与素材，不做 OCR（光学文字识别）、擦字或背景修补。
+在生成任何图片之前，一次性写入整套页面的结构化设计 JSON。画布固定 `1920×1080`，`box` 为 `[x, y, width, height]`，`fontSize` 为画布像素（`48` 像素 = PPT `24` 磅），明确指定本机已安装字体（如 `Microsoft YaHei`），长行主动换行，元素按从后到前层级绘制。整页底图严禁包含任何文字，不做带字生图与 OCR 擦字重建。
 
-画布固定 1920×1080。**box 为 `[x,y,width,height]`，即左上角坐标、宽、高**。fontSize（字号）单位为画布像素；48 像素对应 PPT 的 24 磅。明确 font（字体），中文推荐使用本机已安装字体。元素数组按从后到前的层级顺序绘制；程序不擅自缩小字体或改写文案。排版时留足空间，长行主动换行。
+工作流**不预设任何固定画风或学科风格清单**，所有视觉与排版决策直接从当前输入内容推导：
+
+1. **视觉风格零预设推导（`style` & `background`）**：
+   - 从本次主题的**内容本质、目标受众与表达语境**实时推导最契合的渲染媒介、材质纹理、光影氛围、背景明度（浅底或深底）与色彩体系。
+   - 通过全套唯一 `visualReference` 锁定统一的媒介质感与色调；每页必须声明不少于 6 个字符且全套不重复的具象 `visualMetaphor`（提炼本页核心信息的具体视觉载体），**严禁跨页克隆参考图中的具体物体，也严禁套用与当前主题无关的固定风格套路**。
+2. **按页面“信息逻辑拓扑”选择空间构图母版（`page.composition` 必填）**：
+   - 构图只取决于本页信息之间的逻辑关系，**相邻两页严禁重复同一母版**；`4～5` 页至少使用 **3 种**不同母版，`6` 页及以上至少使用 **4 种**不同母版，且真实坐标必须符合母版几何定义：
+   - **单核心统摄 / 抽象多观点列表** → `"split-right-stage"`（左文右景）或 `"split-left-stage"`（左景右文）：用一幅占 38%～52% 宽度的完整主视觉统摄全页语义（舞台与主文案重心左右分离），另一侧留白区通过字号反差、序号、细分割线组织结构化文本。**严禁把多个抽象观点硬拆成一排零碎小图标配字**。
+   - **序列 / 流程 / 阶段 / 因果演进** → `"continuous-flow"`：在一张整页底图中呈现不断开的连续视觉空间来串联各阶段（横向舞台跨度 `≥ 1050px` 或 2～4 个衔接 `focalZones`）；锚定 `anchorTextId` 的 3 段及以上阶段文案**必须在 `y` 坐标上高低错落（差值 `≥ 60px`）**嵌入留白气口，避免死板等高一字横排。
+   - **整体与局部要素解构** → `"focal-callout"`：中央或偏置摆放 1 个无字核心主体 `focalZones`，四周留白区空间展开至少 2 组批注文本，可按需搭配原生 `type: "line"` 矢量指引线关联主体对应部位。
+   - **二元对照 / 转折 / 正反比照** → `"dual-contrast"`：同一幅画面通过光影、空间或状态自然呈现两端差异（2 个 `focalZones` 或横向跨度 `≥ 1000px`），文案非对称嵌入各自留白区。
+   - **多独立实体外观横向比对** → `"parallel-grid"`：仅当各并列项**确有必须独立呈现的具体视觉外观**时使用（2 个及以上前景 `image` 或舞台，搭配 `decorativeOnly: true` 共享低细节底面与 `blend: "auto-matte"` 无框去底；相邻页禁止连续使用多图网格）。
+   - **开篇定调 / 核心表达 / 终章收束** → `"horizon-bleed"`（顶部或底部横贯全幅 `≥ 1100px` 的视觉带，与主文案纵向中心间距 `≥ 140px`，另一半大面积留白）或 `"framed-focus"`（2 个及以上边缘/对角视觉舞台环抱中心或偏置文案留白区）。
+3. **视觉舞台预算与原生图形排版原语**：
+   - 每页视觉舞台面积（`focalZones` 与前景 `image` 并集，不与 `text`/`wordmark` 重叠）占画布 **≥ 18%**（推荐 **32%～48%**）。
+   - `text`：所有标题、正文、标签、数据与页码的默认载体，支持 `letterSpacing`（字间距，画布像素 `-4~60`）、`lineSpacing`（行距倍数 `0.9~2.5`，推荐 `1.3~1.45`）、`italic`、`opacity`（`0~1`）。
+   - `rect`：支持 `fill` 与 `opacity`（用于 `1~3px` 细分割线，或按当前风格需要设置低透明度轻量信息底衬）。
+   - `line`：原生矢量直线 `{"id": "p1", "type": "line", "from": [x1, y1], "to": [x2, y2], "color": "HEX6", "width": 2, "opacity": 0.65}`，用于 `focal-callout` 等解构导览连线。
+   - `wordmark`（**可选主标题独立透明艺术字**）：仅当富有表现力的材质/造型字形能显著提升当前推导风格的封面或篇章短题（严格限**单行 1～8 个字符**，每页最多 1 个，6 页最多 2 个）时按需选用；若当前主题更适合克制利落的现代排版字体，则直接使用原生 `text`。`wordmark` 自动在纯平 `#<page.background>` 单色底上独立生成（`references=[]`），由引擎四分位边缘采样抠成透明 RGBA 图层（自适应浅底与深底）并写入 PPT Alt Text。
+
+## 中性结构契约示例（仅示意字段与几何关系，不代表任何预设风格）
 
 ```json
 {
-  "format": "ppt-design/v1",
-  "style": "温暖宣纸肌理，竹青与赭石，细腻水墨，画面自然融合，留白有层次",
-  "visualReference": {"path":"inbox/style.png"},
-  "pages": [{
-    "id": "P01",
-    "background": "F8F4EA",
-    "backgroundImage": {
-      "assetId":"cover",
-      "prompt":"整页连贯的水墨画面，诸葛亮持羽扇位于右侧，远山和竹叶自然融入米色宣纸底。左侧标题与正文位置保留浅色低细节区域，人物不侵入文字区域。不画字，不画卡片，不画边框。"
+  "format": "ppt-design/v2",
+  "style": "<根据当前主题本质、受众与语境实时推导的统一视觉媒介、表面肌理、光影氛围与主辅配色描述>",
+  "visualReference": {"assetId": "p01-bg"},
+  "pages": [
+    {
+      "id": "P01",
+      "background": "F5F6F8",
+      "composition": "split-right-stage",
+      "visualMetaphor": "<提炼封面核心主题的唯一具象视觉主体描述>",
+      "focalZones": [
+        {"id": "hero", "box": [1020, 80, 820, 920], "subject": "<右侧主视觉舞台的具体构图与主体细节，向左侧留白区自然过渡>", "anchorTextId": "title"}
+      ],
+      "backgroundImage": {
+        "assetId": "p01-bg",
+        "prompt": "<与 style 一致的整页无字画面描述：右侧呈现核心主体，左侧保持平整低细节背景以衬托文字，无文字无边框>"
+      },
+      "elements": [
+        {"id": "kicker", "type": "text", "box": [140, 220, 760, 44], "text": "SECTION / 导引眉题", "font": "Microsoft YaHei", "fontSize": 24, "letterSpacing": 4, "color": "556070"},
+        {"id": "title", "type": "wordmark", "assetId": "p01-wm", "box": [136, 280, 600, 170], "text": "核心短标题", "color": "1A2230", "stylePrompt": "<与整套 style 媒介材质完全一致的艺术字造型与质感描述>"},
+        {"id": "rule", "type": "rect", "box": [140, 470, 120, 3], "fill": "3A506B", "opacity": 0.5},
+        {"id": "sub", "type": "text", "box": [140, 505, 760, 180], "text": "副标题或核心导语第一行\n副标题或核心导语第二行", "font": "Microsoft YaHei", "fontSize": 34, "lineSpacing": 1.4, "color": "2C3540"}
+      ]
     },
-    "elements": [
-      {"id":"title","type":"text","box":[140,180,880,180],"text":"出师表","font":"Microsoft YaHei","fontSize":96,"bold":true,"color":"183D37"},
-      {"id":"body","type":"text","box":[140,440,880,300],"text":"理解劝谏的思路\n体会忠诚与担当","font":"Microsoft YaHei","fontSize":48,"color":"333333"}
-    ]
-  }]
+    {
+      "id": "P02",
+      "background": "F5F6F8",
+      "composition": "focal-callout",
+      "visualMetaphor": "<被解构的核心主体及各局部特征的具象视觉描述>",
+      "focalZones": [
+        {"id": "core", "box": [580, 220, 760, 680], "subject": "<居中核心无字主体，四周保留干净背景供批注与指引线使用>", "anchorTextId": "c1"}
+      ],
+      "backgroundImage": {
+        "assetId": "p02-bg",
+        "prompt": "<中央呈现核心无字主体结构，左右与顶部保持纯净低细节背景，无任何文字标签>"
+      },
+      "elements": [
+        {"id": "h", "type": "text", "box": [100, 80, 960, 80], "text": "核心主体解构页标题", "font": "Microsoft YaHei", "fontSize": 48, "bold": true, "color": "1A2230"},
+        {"id": "c1", "type": "text", "box": [90, 320, 430, 180], "text": "01 · 局部要素一\n该要素的核心特征与作用说明。", "font": "Microsoft YaHei", "fontSize": 26, "lineSpacing": 1.35, "color": "2C3540"},
+        {"id": "ptr1", "type": "line", "from": [525, 380], "to": [630, 430], "color": "3A506B", "width": 2, "opacity": 0.6},
+        {"id": "c2", "type": "text", "box": [1400, 420, 430, 180], "text": "02 · 局部要素二\n该要素的核心特征与作用说明。", "font": "Microsoft YaHei", "fontSize": 26, "lineSpacing": 1.35, "color": "2C3540"},
+        {"id": "ptr2", "type": "line", "from": [1390, 480], "to": [1260, 520], "color": "3A506B", "width": 2, "opacity": 0.6}
+      ]
+    },
+    {
+      "id": "P03",
+      "background": "F5F6F8",
+      "composition": "continuous-flow",
+      "visualMetaphor": "<三个连续演进阶段在同一空间内首尾贯通的具象视觉描述>",
+      "focalZones": [
+        {"id": "s1", "box": [60, 500, 560, 500], "subject": "<左段起点视觉状态，向右自然衔接>", "anchorTextId": "t1"},
+        {"id": "s2", "box": [680, 170, 560, 410], "subject": "<中段过渡/转化视觉状态，承左启右>", "anchorTextId": "t2"},
+        {"id": "s3", "box": [1300, 470, 560, 530], "subject": "<右段终点/结果视觉状态>", "anchorTextId": "t3"}
+      ],
+      "backgroundImage": {
+        "assetId": "p03-bg",
+        "prompt": "<一整幅连续贯通的画面串联左中右三段状态，左上、中下、右上保留干净低细节区域，严禁画成分格边框或孤立贴纸>"
+      },
+      "elements": [
+        {"id": "h", "type": "text", "box": [80, 55, 860, 80], "text": "连续演进页标题", "font": "Microsoft YaHei", "fontSize": 48, "bold": true, "color": "1A2230"},
+        {"id": "t1", "type": "text", "box": [80, 200, 520, 230], "text": "阶段一标题\n对应阶段的说明文案。", "font": "Microsoft YaHei", "fontSize": 27, "lineSpacing": 1.35, "color": "2C3540"},
+        {"id": "t2", "type": "text", "box": [680, 640, 560, 230], "text": "阶段二标题\n对应阶段的说明文案。", "font": "Microsoft YaHei", "fontSize": 27, "lineSpacing": 1.35, "color": "2C3540"},
+        {"id": "t3", "type": "text", "box": [1300, 165, 540, 230], "text": "阶段三标题\n对应阶段的说明文案。", "font": "Microsoft YaHei", "fontSize": 27, "lineSpacing": 1.35, "color": "2C3540"}
+      ]
+    }
+  ]
 }
 ```
 
-## 视觉参考是实际图片输入
+## 双色布局草图、深浅底自适应抠图与柔光护字
 
-visualReference（视觉参考）二选一，整套课件固定使用同一个参考，不沿着上一页逐页传递：
+- **双色语义布局草图（`layout_guide`）**：`plan` 自动为非 `decorativeOnly` 的整页底图生成结构草图：暖琥珀色（`#FDE6B8` / `#C97A2B`，`continuous-flow` 与 `dual-contrast` 自动绘制连贯流向带）标示主视觉舞台，冷蓝色（`#CFE9FA`）标示严禁景物侵入的静音文案留白区。
+- **深浅双色背景自适应抠图与双向柔光护字**：前景 `blend`（`"auto-matte"` / `"paper-ink"` / `"paper-multiply"`）与 `wordmark` 采用周边 12 点四分位采样，自适应浅底与深底透明提取；`build` 时 `readabilityVeil` 自动检测浅底深字与深底浅字下的底图压字风险，按需合成高斯羽化护字雾化层。
 
-- `{"path":"inbox/style.png"}`：将用户认可的旧页面或风格参考先 import（导入）到项目。允许参考图带字，但只参考配色、笔触、纹理和氛围，不能照抄文字或排版。
-- `{"assetId":"cover"}`：没有外部参考时，使用本设计中封面的素材标识。封面只接收自身布局草图，登记封面回图后，其余页面才允许生成，并始终参考这同一张封面。首次封面仍依赖文字风格描述，不声称已匹配某张未提供的参考图。
+## 参考图导出与固定操作顺序
 
-新整页背景必须指定视觉参考；旧版仅含独立素材的设计仍兼容。backgroundImage（整页背景图）每页使用独立 assetId（素材标识），宽高比固定 16:9，构建时铺满画布，源图比例略有偏差时居中裁切，不拉伸。
+`claim` 返回的 `references` 顺序固定为 `style`、`layout`（首次生成风格封面时只有 `layout`；`wordmark` 为 `[]`）。**必须先 `export` 这些项目相对路径到工作区，把真实返回的 `path/version` 填入 `image_generate.references`**。共享风格图导出一次复用版本，各页 `layout` 分别导出。
 
-plan（保存设计）根据每页实际 text（文字）坐标生成 layout（布局）PNG 草图：蓝色区域为文字留白区，棕色区域为可选前景插画预留区。草图不含正文，不是美术模板；生图指令明确要求不要复制这些色块和边框。任务同时提供文字区坐标和未来文字颜色。构图主题必须由当前页教学内容决定，例如“亲贤远佞”应指定两个有意义的对照场景，标签仍由 text 对象叠加。
+工具调用固定为 `operation=run, command=design`，`args` 省略脚本名和 `--project`：
 
-claim（领取任务）返回 references（参考图）数组，顺序为 style（风格图）、layout（布局图）；首次生成风格封面时只有布局图。**必须 export（导出）这些项目路径到工作区，并使用真实导出结果的 path/version（路径/版本）填入 image_generate.references。** 不能把项目相对路径直接当工作区路径，更不能只把参考图名称写进提示词。共享风格图导出一次后复用版本，每页只导出自己的布局图。当前 Qwen 原生接口接收实际图片字节，本流程最多使用两张参考图。
-
-外部参考图的内容摘要参与设计指纹。参考图变更需重新 plan 和确认；已用于后续页面的生成封面禁止原地替换，需要修订设计重新生成相关页面。这样恢复任务时不会悄悄混用两套风格。
-
-
-前景插画的同一个 assetId（素材标识）可跨页复用，但提示词和宽高比必须相同。前景 fit（适配方式）默认为 contain（完整展示）；cover（填满裁切）只在允许裁切插画时使用。文本不得被放进图片提示词充当图片文字。整页背景不参与前景图片与文字的重叠禁用检查，使用原生文字覆盖底图是预期行为。
-
-## 固定操作顺序
-
-工具 `operation=run, command=design`，args（参数数组）只传下列动作和参数，省略脚本名和 `--project`。路径相对当前项目，不需要宿主路径或文件哈希。
-
-1. 一次 `write inbox/design.json` 写整套设计；运行 `plan --spec inbox/design.json`。返回设计指纹、素材清单和下一步。设计变更立即使旧确认及预览失效。
-2. 展示设计内容，请用户发送 `确认 <fingerprint>`。收到真实确认后运行 `approve-design --fingerprint <fingerprint> --user-confirmed`。
-3. 对每个 ready（待生成）素材运行 `claim --id <assetId>`。只有返回 `generate:true` 才调用一次 image_generate，完整使用返回的 prompt（提示词）和按顺序导出的 references（参考图）。整页底图使用 `purpose=slide-background, aspectRatio=16:9`，前景素材用 illustration/icon（插画/图标），不使用会要求文字的 slide-design。若 state=blocked（阻塞），先完成 blockedBy（依赖列表）的风格封面并登记，再继续；不要轮询或生成阻塞素材。随后 import 实际返回的工作区文件到 inbox。默认并发为 2，出现 429 降低并发；不为每页重复生成共享参考图。
-4. 一次写素材登记数组到 inbox/assets.json：`[{"id":"cover","token":"claim返回的token","path":"inbox/cover.png"}]`；运行 `assets --manifest inbox/assets.json`。可分批登记以保存进度。
-5. 运行一次 `build`，程序批量构建全部页面并调用 PowerPoint 渲染实际 PPT。没有逐页模型测量，没有文件搜索，没有逐页 R28 操作。返回整套 PPT、预览页路径和 preview_fingerprint（预览指纹）。缺少渲染器时已生成 PPT 保留；修好渲染器后重试 build，不能重新生图。
-6. export 预览图片供用户查看。用户确认当前预览指纹后运行 `approve-preview --fingerprint <preview_fingerprint> --user-confirmed`。返回 stage=done（已完成），然后 export 返回的 pptx 到用户工作区。
+1. 一次 `write inbox/design.json` 写入整套 `ppt-design/v2` 设计；运行 `plan --spec inbox/design.json`。
+2. 展示逐页文案、推导的视觉风格、视觉隐喻与信息拓扑母版节奏，请用户发送独立一行 `确认 <fingerprint>`。收到真实确认后运行 `approve-design --fingerprint <fingerprint> --user-confirmed`。
+3. 对每个 `ready` 素材运行 `claim --id <assetId>`。仅当 `generate: true` 时调用一次 `image_generate`，完整传入返回的 `prompt` 和按顺序导出的 `references`。整页底图传 `purpose=slide-background, aspectRatio=16:9`；独立前景素材或 `wordmark`（`references=[]`）传 `purpose=illustration`（禁止使用整页带字的 `slide-design`）。`state=blocked` 时先完成并登记 `blockedBy` 中的风格锚点。默认并发上限为 2，遇 429 降并发。将回图 `import` 到 `inbox/`。
+4. 将回图清单写入 `inbox/assets.json`，运行 `assets --manifest inbox/assets.json`。
+5. 运行一次 `build` 批量生成原生 PPT 并调用 PowerPoint 渲染真实预览 PNG。缺少渲染器时 PPT 已保存，修复渲染器后重试 `build`，绝不重新生图。
+6. `export` 预览图供用户查看。收到当前 `preview_fingerprint` 确认后运行 `approve-preview --fingerprint <preview_fingerprint> --user-confirmed`，最后将 `stage=done` 返回的 `pptx` 导出交付。
 
 ## 续作与循环控制
 
-- 中断时只调用一次 `status`。按返回的 next（下一步）和 pending_assets（待处理素材）继续。
-- 已领取但未登记的素材返回 recover_existing_response（找回已有结果），不会再次允许生成；先找回已有回图并登记。无法找回时明确告知用户，不能偷偷重付费生成。
-- 同一个设计重复 plan 不重置进度；同一素材重复登记不清除预览；重复 build 复用同版本实际输出。
-- 不调用 list 查找内部目录、不读工作流源码、不循环查询 help；接口与数据格式以本文为准。
-- 相同输入失败后，先修正明确字段再重试。连续 3 次相同失败由平台熔断，必须改变输入或恢复依赖再继续。不得通过换项目名逃避错误，也不得降低门限或编造成功。
-
-此路线当前输出静态原生 PPT：文字、色块可编辑，背景与插画为独立可替换位图。预览依赖 Windows PowerPoint。新路线暂不继承旧 R28 路线的动画步骤，不能宣称自动附带动画。
+- 中断恢复只调用一次 `status`，按返回的 `next` 和 `pending_assets` 继续。
+- 已领取未登记素材返回 `recover_existing_response`，找回已有回图登记，禁止偷偷重复付费生图。
+- 不调用 `list` 探查内部目录、不读源码、不循环查 `help`；字段校验报错只修正对应设计字段后重试，连续 3 次相同失败会触发熔断。
+- 输出为静态原生可编辑 PPT，不承诺自动附带动画。

@@ -21,9 +21,23 @@ test("PPT workflow: independent definition and traversal rejection",async()=>{
   const definition=AgentDefinition.parse(JSON.parse(await readFile("dsh-agent-catalog/definitions/ppt-workflow-agent.v1.json","utf8")));
   assert.equal(definition.id,"ppt-workflow-agent");assert.ok(definition.tools.includes("ppt.workflow"));
   assert.ok(!definition.tools.includes("presentation.create"));
-  const current=AgentDefinition.parse(JSON.parse(await readFile("dsh-agent-catalog/definitions/ppt-workflow-agent.v3.json","utf8")));
-  assert.equal(current.version,3);assert.ok(current.systemPrompt.includes("command=design"));
+  const v3=AgentDefinition.parse(JSON.parse(await readFile("dsh-agent-catalog/definitions/ppt-workflow-agent.v3.json","utf8")));
+  assert.equal(v3.version,3);assert.ok(v3.systemPrompt.includes("command=design"));
+  assert.ok(v3.systemPrompt.includes("image_generate.references"));
+  const current=AgentDefinition.parse(JSON.parse(await readFile("dsh-agent-catalog/definitions/ppt-workflow-agent.v4.json","utf8")));
+  assert.equal(current.version,4);
+  assert.ok(current.systemPrompt.includes("ppt-design/v2"));
+  assert.ok(current.systemPrompt.includes("visualMetaphor"));
+  assert.ok(current.systemPrompt.includes("focalZones"));
+  assert.ok(current.systemPrompt.includes("composition"));
+  assert.ok(current.systemPrompt.includes("continuous-flow"));
+  assert.ok(current.systemPrompt.includes("focal-callout"));
+  assert.ok(current.systemPrompt.includes("split-left-stage"));
+  assert.ok(current.systemPrompt.includes("wordmark"));
   assert.ok(current.systemPrompt.includes("image_generate.references"));
+  assert.ok(!current.systemPrompt.includes("宣纸"));
+  assert.ok(!current.systemPrompt.includes("山水手卷"));
+  assert.ok(!current.systemPrompt.includes("Campbell Biology"));
   assert.equal(PptWorkflow.parse({operation:"run",command:"design",args:["status"]}).command,"design");
   const dir=await mkdtemp(join(tmpdir(),"ppt-path-"));
   try{await assert.rejects(()=>safeWorkflowPath(dir,"../outside"));
@@ -106,6 +120,47 @@ test("PPT workflow: real Python checkpoints, approval guard, scope isolation and
     const task=claimed.data as {purpose:string;references:{role:string;path:string}[]};
     assert.equal(task.purpose,"slide-background");assert.equal(task.references[0]!.role,"layout");
     assert.match(task.references[0]!.path,/design\/layouts\/.+\/P01.png/);
+
+    const v2Project="design-v2-test";
+    const invalidV2={
+      format:"ppt-design/v2",
+      style:"Song dynasty ink wash on Xuan paper",
+      visualReference:{assetId:"cover"},
+      pages:[{
+        id:"P01",
+        visualMetaphor:"军帐烛火下的竹简奏章与羽扇",
+        backgroundImage:{assetId:"cover",prompt:"Candlelit military tent desk"},
+        elements:[{id:"title",type:"text",box:[120,200,800,160],text:"出师表",font:"Microsoft YaHei",fontSize:88}]
+      }]
+    };
+    assert.equal((await call({project:v2Project,operation:"write",path:"inbox/design.json",content:JSON.stringify(invalidV2)})).ok,true);
+    const rejectedV2=await call({project:v2Project,operation:"run",command:"design",args:["plan","--spec","inbox/design.json"]});
+    assert.equal(rejectedV2.ok,false);
+    assert.match(rejectedV2.error??"",/composition/);
+
+    const validV2={
+      ...invalidV2,
+      pages:[{
+        ...invalidV2.pages[0]!,
+        composition:"split-right-stage",
+        focalZones:[{id:"hero",box:[1040,120,760,840],subject:"Candlelit desk with bamboo slips and feather fan",anchorTextId:"title"}],
+        elements:[
+          {id:"title",type:"wordmark",assetId:"title-wm",box:[120,200,620,170],text:"出师表",stylePrompt:"Song ink brush calligraphy"},
+          {id:"sub",type:"text",box:[120,420,760,140],text:"建兴五年北伐奏章",font:"Microsoft YaHei",fontSize:40}
+        ]
+      }]
+    };
+    assert.equal((await call({project:v2Project,operation:"write",path:"inbox/design.json",content:JSON.stringify(validV2)})).ok,true);
+    const plannedV2=await call({project:v2Project,operation:"run",command:"design",args:["plan","--spec","inbox/design.json"]});
+    assert.equal(plannedV2.ok,true,JSON.stringify(plannedV2));
+    const pendingV2=(plannedV2.data as {pending_assets:{id:string;prompt:string;references:unknown[]}[]}).pending_assets;
+    assert.equal(pendingV2.length,2);
+    const wmTask=pendingV2.find(t=>t.id==="title-wm")!;
+    const bgTask=pendingV2.find(t=>t.id==="cover")!;
+    assert.equal(wmTask.references.length,0);
+    assert.match(wmTask.prompt,/Render ONLY the exact characters "出师表"/);
+    assert.match(bgTask.prompt,/Editorial composition archetype \(split-right-stage\)/);
+    assert.match(bgTask.prompt,/PRIMARY NARRATIVE FOCAL STAGES/);
   }finally{service.close();await rm(directory,{recursive:true,force:true});}
 });
 

@@ -21,8 +21,10 @@ export async function serviceDatabase(...schemas: Array<"chat" | "workspace" | "
     if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/008_observability.sql", import.meta.url), "utf8"));
     if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/009_skill_calls.sql", import.meta.url), "utf8"));
     if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/011_session_affinity.sql", import.meta.url), "utf8"));
+    if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/012_scalable_scheduler.sql", import.meta.url), "utf8"));
     if (schema === "quota") await pg.exec(await readFile(new URL("../dsh-agent-quota/migrations/002_usage.sql", import.meta.url), "utf8"));
     if (schema === "quota") await pg.exec(await readFile(new URL("../dsh-agent-quota/migrations/003_points.sql", import.meta.url), "utf8"));
+    if (schema === "quota") await pg.exec(await readFile(new URL("../dsh-agent-quota/migrations/004_quota_counters.sql", import.meta.url), "utf8"));
     if (schema === "chat") await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/003_lifecycle.sql", import.meta.url), "utf8"));
     if (schema === "chat") await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/004_audit.sql", import.meta.url), "utf8"));
     if (schema === "chat") await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/005_admission.sql", import.meta.url), "utf8"));
@@ -37,6 +39,8 @@ export async function serviceDatabase(...schemas: Array<"chat" | "workspace" | "
     if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/006_session_files.sql", import.meta.url), "utf8"));
     if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/007_file_summaries.sql", import.meta.url), "utf8"));
     if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/008_generated_images.sql", import.meta.url), "utf8"));
+    if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/009_html_courseware.sql", import.meta.url), "utf8"));
+    if (schema === "workspace") await pg.exec(await readFile(new URL("../dsh-agent-workspace/migrations/010_unbounded_text_files.sql", import.meta.url), "utf8"));
     if (schema === "audit") await pg.exec(await readFile(new URL("../dsh-agent-audit/migrations/002_producers.sql", import.meta.url), "utf8"));
   }
   const db: Database = {

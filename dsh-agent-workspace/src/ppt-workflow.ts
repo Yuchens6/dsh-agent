@@ -68,7 +68,7 @@ export function pptWorkflowService(config:Config,repository:WorkspaceRepository)
       if(!input.path || input.path.startsWith("PPT模板规划/runs/"))throw new Error("Use read for project files");
       const resource=await safeWorkflowPath(root,input.path);
       if(![".md",".json",".txt",".py"].includes(extname(resource)))throw new Error("Text resource required");
-      const data=await readFile(resource,"utf8");if(data.length>500000)throw new Error("Read a smaller resource");return {ok:true,data};
+      const data=await readFile(resource,"utf8");return {ok:true,data};
     }
     if(input.operation==="list"){
       const directory=path??project;
@@ -76,7 +76,7 @@ export function pptWorkflowService(config:Config,repository:WorkspaceRepository)
     }
     if(input.operation==="read"){
       if(![".json",".md",".txt",".jsonl"].includes(extname(required())))throw new Error("Text file required; export images to inspect them");
-      const data=await readFile(required(),"utf8");if(data.length>500000)throw new Error("Read a smaller project file");return {ok:true,data};
+      const data=await readFile(required(),"utf8");return {ok:true,data};
     }
     if(input.operation==="write" || input.operation==="import"){
       if(!input.path?.startsWith("inbox/"))throw new Error("Inputs must be written beneath inbox/");

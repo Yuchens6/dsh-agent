@@ -28,7 +28,7 @@ if (new Set([env.API_WORKSPACE_SECRET, env.CHAT_WORKSPACE_SECRET, env.RUN_CONTRO
 }
 const { db, close } = postgres(env.DATABASE_URL);
 const storage = openStorage();
-const repository = new WorkspaceRepository(db, storage, {fileBytes:65_536, files:1024, workspaceBytes:env.WORKSPACE_STORAGE_QUOTA_BYTES, stagingBytes:env.WORKSPACE_STORAGE_QUOTA_BYTES});
+const repository = new WorkspaceRepository(db, storage, {fileBytes:null, files:1024, workspaceBytes:env.WORKSPACE_STORAGE_QUOTA_BYTES, stagingBytes:env.WORKSPACE_STORAGE_QUOTA_BYTES});
 if(env.RUNTIME_WORKSPACE_SUMMARY_SECRET && [env.API_WORKSPACE_SECRET,env.CHAT_WORKSPACE_SECRET,env.RUN_CONTROL_WORKSPACE_SECRET,env.WORKSPACE_RUN_CONTROL_SECRET,env.WORKSPACE_AUDIT_SECRET,env.WORKSPACE_METRICS_SECRET,env.WORKSPACE_PRESENTATION_SECRET].includes(env.RUNTIME_WORKSPACE_SUMMARY_SECRET))throw new Error("Distinct summary secret required");
 const app = createWorkspaceApp({
   pptWorkflow:process.env.PPT_WORKFLOW_SOURCE&&process.env.PPT_WORKFLOW_ROOT&&process.env.PPT_WORKFLOW_PYTHON?{
@@ -41,7 +41,7 @@ const app = createWorkspaceApp({
   authorizeExecution: executionAuthorizer({ capabilitySecret: env.RUN_CONTROL_WORKSPACE_SECRET,
     serviceSecret: env.WORKSPACE_RUN_CONTROL_SECRET, runControlUrl: env.RUN_CONTROL_URL }),
   ready: async () => {
-    const result = await db.query("SELECT version FROM workspace.schema_migrations WHERE version=8");
+    const result = await db.query("SELECT version FROM workspace.schema_migrations WHERE version=10");
     if (!result.rows.length) throw new Error("Missing migration");
     await storage.ready();
   },

@@ -1,13 +1,13 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import { z } from "zod";
-import { AgentDefinition, SkillSnapshot, ExecutionContext, AssistantMessage, ExecutionInput, EXECUTION_INPUT_MAX_BYTES, MODEL_OUTPUT_MAX_JSON_BYTES, type AssistantResult, type Principal, type Run } from "@dsh-agent/contracts";
+import { AgentDefinition, SkillSnapshot, ExecutionContext, AssistantMessage, ExecutionInput, EXECUTION_INPUT_MAX_BYTES, MODEL_OUTPUT_MAX_JSON_BYTES, assertDistinctKeyrings, loadSecretKeyring, type AssistantResult, type Principal, type Run } from "@dsh-agent/contracts";
 import { RunError } from "./repository.js";
 
 export function executionClient(config: { chatUrl: string; catalogUrl: string; chatSecret: string; catalogSecret: string }) {
-  if (config.chatSecret === config.catalogSecret || [config.chatSecret, config.catalogSecret].some(s => Buffer.byteLength(s) < 32)) {
-    throw new Error("Distinct service secrets required");
-  }
+  assertDistinctKeyrings([config.chatSecret, config.catalogSecret]);
+  const chatKeyring = loadSecretKeyring(config.chatSecret);
+  const catalogKeyring = loadSecretKeyring(config.catalogSecret);
   for (const value of [config.chatUrl, config.catalogUrl]) {
     const url = new URL(value);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
@@ -15,8 +15,8 @@ export function executionClient(config: { chatUrl: string; catalogUrl: string; c
     }
   }
   async function request<T>(service: "chat" | "catalog", actor: Principal, path: string, schema: z.ZodType<T>, body?: unknown, maxBytes = 1024 * 1024): Promise<T> {
-    const key = new TextEncoder().encode(service === "chat" ? config.chatSecret : config.catalogSecret);
-    const token = await new SignJWT({ actor }).setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    const { kid, key } = (service === "chat" ? chatKeyring : catalogKeyring).signingKey();
+    const token = await new SignJWT({ actor }).setProtectedHeader({ alg: "HS256", typ: "JWT", kid })
       .setIssuer("dsh-agent-run-control").setAudience("dsh-agent-" + service).setSubject(actor.uid)
       .setIssuedAt().setExpirationTime("30s").sign(key);
     try {

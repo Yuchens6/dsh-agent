@@ -25,11 +25,13 @@ test("浏览器下载：同源 Cookie、版本固定、中文文件名及原始�
   }
 });
 
-test("浏览器可以下载超过 8 MiB 的 PPTX",async()=>{
+test("浏览器可以下载超过 8 MiB 的 PPTX 与大体积文本/HTML 文件",async()=>{
   const bytes=new Uint8Array(9*1024*1024);
-  await downloadWorkspaceFile(workspace,{...file,path:"课件.pptx",sizeBytes:bytes.length},{
-    fetchImpl:async()=>new Response(bytes,{headers}),save:async(blob)=>assert.equal(blob.size,bytes.length)
-  });
+  for (const name of ["课件.pptx", "离线交互课件.html", "长文档.md"]) {
+    await downloadWorkspaceFile(workspace,{...file,path:name,sizeBytes:bytes.length},{
+      fetchImpl:async()=>new Response(bytes,{headers}),save:async(blob)=>assert.equal(blob.size,bytes.length)
+    });
+  }
 });
 
 test("浏览器下载：权限、过期版本、错误响应与截断内容不保存", async () => {

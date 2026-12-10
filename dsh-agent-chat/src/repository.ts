@@ -1,7 +1,7 @@
 import { traceparent } from "@dsh-agent/observability";
 import { createHash } from "node:crypto";
 import { v7 as uuid } from "uuid";
-import { SessionBinding, AssistantResult, ExecutionContext, EXECUTION_HISTORY_MAX_BYTES, type Principal, type Session, type Message, type PublicEvent } from "@dsh-agent/contracts";
+import { SessionBinding, AssistantResult, ExecutionContext, EXECUTION_HISTORY_MAX_BYTES, runRequestSubject, type Principal, type Session, type Message, type PublicEvent } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 import { UpdateSession, DefinitionReference, StartConversation } from "@dsh-agent/contracts";
 import { enqueueAudit, publishAuditBatch } from "./audit.js";
@@ -28,10 +28,36 @@ const message = (r: Record<string, unknown>): Message => ({
   ...(r.role === "assistant" ? { runId: String(r.run_id), replyToMessageId: String(r.reply_to_message_id) } : {}),
   content: String(r.content), createdAt: timestamp(r.created_at),
 });
+export interface ChatRepositoryOptions {
+  /** Number of NATS run request shards (1 preserves legacy single subject). */
+  runRequestShards?: number;
+  /** Dedicated background database pool for outbox/audit delivery loops. */
+  backgroundDb?: Database;
+  /** Optional end-to-end queue backpressure guard checked before accepting new messages. */
+  checkQueueBackpressure?: (actor: Principal) => Promise<void>;
+}
+
 export class ChatRepository {
   readonly projects: ProjectRepository;
-  constructor(private db: Database, private provision: (actor: Principal, definition?: DefinitionReference, workspaceId?: string) => Promise<SessionBinding>, private admission: AdmissionPolicy = defaultAdmission,
-    ensureProjectWorkspace?: (actor: Principal, projectId: string) => Promise<Workspace>) { validateAdmission(admission); this.projects = new ProjectRepository(db, ensureProjectWorkspace); }
+  private readonly bgDb: Database;
+  private readonly runRequestShards: number;
+  private readonly checkQueueBackpressure?: (actor: Principal) => Promise<void>;
+  constructor(
+    private db: Database,
+    private provision: (actor: Principal, definition?: DefinitionReference, workspaceId?: string) => Promise<SessionBinding>,
+    private admission: AdmissionPolicy = defaultAdmission,
+    ensureProjectWorkspace?: (actor: Principal, projectId: string) => Promise<Workspace>,
+    options: ChatRepositoryOptions = {},
+  ) {
+    validateAdmission(admission);
+    this.projects = new ProjectRepository(db, ensureProjectWorkspace);
+    this.bgDb = options.backgroundDb ?? db;
+    this.runRequestShards = options.runRequestShards ?? 1;
+    if (!Number.isInteger(this.runRequestShards) || this.runRequestShards < 1 || this.runRequestShards > 256) {
+      throw new Error("Invalid runRequestShards configuration");
+    }
+    this.checkQueueBackpressure = options.checkQueueBackpressure;
+  }
   private async binding(actor: Principal, definition?: DefinitionReference, projectId?: string) {
     const project = projectId ? await this.projects.get(actor, projectId) : undefined;
     const binding = SessionBinding.parse(await this.provision(actor, definition, project?.workspaceId));
@@ -170,7 +196,7 @@ export class ChatRepository {
     if (eventType === "conversation.message.accepted.v1") {
       const command = { ...envelope, eventId: uuid() };
       await tx.query("INSERT INTO chat.conversation_outbox(event_id,session_id,subject,envelope) VALUES($1,$2,$3,$4)",
-        [command.eventId, id, "agent.commands.run.requested.v1", JSON.stringify(command)]);
+        [command.eventId, id, runRequestSubject(id, this.runRequestShards), JSON.stringify(command)]);
     }
   }
   async create(actor: Principal, title: string, key: string, traceId: string, selection?: DefinitionReference, projectId?: string) {
@@ -217,6 +243,8 @@ export class ChatRepository {
     const prior = (await this.db.query("SELECT * FROM chat.conversations WHERE tenant_id=$1 AND owner_uid=$2 AND idempotency_key=$3",
       [actor.tenantId, actor.uid, key])).rows[0];
     if (prior) return replay(this.db, prior);
+    // Check downstream queue backpressure before provisioning or opening write transaction.
+    await this.checkQueueBackpressure?.(actor);
     // Provisioning is idempotent per user and stays outside the chat transaction / row locks.
     const binding = await this.binding(actor, data.definition, data.projectId);
     return this.db.transaction(async tx => {
@@ -237,6 +265,16 @@ export class ChatRepository {
     });
   }
   async send(actor: Principal, id: string, content: string, key: string, traceId: string,attachmentIds?:string[]) {
+    // Allow idempotent replays through even when downstream queue backpressure is active.
+    if (this.checkQueueBackpressure) {
+      const prior = await this.db.query(
+        "SELECT 1 FROM chat.conversation_messages WHERE session_id=$1 AND tenant_id=$2 AND owner_uid=$3 AND idempotency_key=$4",
+        [id, actor.tenantId, actor.uid, key],
+      );
+      if (!prior.rows[0]) {
+        await this.checkQueueBackpressure(actor);
+      }
+    }
     return this.db.transaction(tx => this.sendInTransaction(tx, actor, id, content, key, traceId,attachmentIds));
   }
   private async sendInTransaction(tx: Sql, actor: Principal, id: string, content: string, key: string, traceId: string,attachmentIds?:string[]) {
@@ -262,8 +300,8 @@ export class ChatRepository {
       return message(rows[0]!);
   }
   async publishBatch(publish: (subject: string, event: PublicEvent) => Promise<void>) {
-    // 与消息写入共用会话行锁；多发布器不会倒序发布同一会话的事件。
-    return this.db.transaction(async tx => {
+    // 与消息写入共用会话行锁；使用独立后台连接池防止发布突发阻塞前台读写。
+    return this.bgDb.transaction(async tx => {
       const chosen = await tx.query(
         "SELECT c.id FROM chat.conversations c WHERE EXISTS " +
         "(SELECT 1 FROM chat.conversation_outbox o WHERE o.session_id=c.id AND o.published_at IS NULL) " +
@@ -283,7 +321,7 @@ export class ChatRepository {
     await enqueueAudit(tx, { eventId: uuid(), occurredAt: new Date().toISOString(), producer: "dsh-agent-chat",
       tenantId: actor.tenantId, ownerUid: actor.uid, sessionId, subjectId, action, ...extra });
   }
-  publishAuditBatch(deliver: (record: ChatAuditRecord) => Promise<void>) { return publishAuditBatch(this.db, deliver); }
+  publishAuditBatch(deliver: (record: ChatAuditRecord) => Promise<void>) { return publishAuditBatch(this.bgDb, deliver); }
   async metrics(): Promise<Record<string, number>> {
     const row = (await this.db.query("SELECT " +
       "(SELECT count(*) FROM chat.audit_outbox WHERE delivered_at IS NULL) AS audit_pending," +

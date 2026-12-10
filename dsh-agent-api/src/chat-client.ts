@@ -1,7 +1,7 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import type { z } from "zod";
-import { ErrorEnvelope, MODEL_OUTPUT_MAX_JSON_BYTES, BinaryFile, type Principal, type ErrorCode } from "@dsh-agent/contracts";
+import { ErrorEnvelope, MODEL_OUTPUT_MAX_JSON_BYTES, BinaryFile, TextFile, FileDiff, FileMetadata, loadSecretKeyring, type Principal, type ErrorCode } from "@dsh-agent/contracts";
 import { DownloadFile } from "@dsh-agent/contracts";
 import { AttachmentBytes,UploadedAttachment } from "@dsh-agent/contracts";
 
@@ -17,30 +17,31 @@ export function chatClient(baseUrl: string, secret: string): ChatClient {
 }
 export function serviceClient(baseUrl: string, secret: string,
   audience: "dsh-agent-chat" | "dsh-agent-workspace" | "dsh-agent-catalog" | "dsh-agent-run-control" | "dsh-agent-quota" | "dsh-agent-audit"): ChatClient {
-  const serviceKey = new TextEncoder().encode(secret);
-  if (serviceKey.length < 32) throw new Error("Service secret requires at least 32 bytes");
+  const keyring = loadSecretKeyring(secret);
   const origin = new URL(baseUrl);
   if (!["http:", "https:"].includes(origin.protocol) || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) throw new Error("Service origin required");
   return async (ctx, method, path, schema, body, key) => {
+    const { kid, key: signingKey } = keyring.signingKey();
     const token = await new SignJWT({ actor: ctx.actor })
-      .setProtectedHeader({ alg: "HS256", typ: "JWT" }).setIssuer("dsh-agent-api")
-      .setAudience(audience).setIssuedAt().setExpirationTime("30s").sign(serviceKey);
+      .setProtectedHeader({ alg: "HS256", typ: "JWT", kid }).setIssuer("dsh-agent-api")
+      .setAudience(audience).setIssuedAt().setExpirationTime("30s").sign(signingKey);
     try {
       const headers: Record<string, string> = {
         authorization: "Bearer " + token, "x-request-id": ctx.requestId,
       };
       if (body !== undefined) headers["content-type"] = "application/json";
       if (key) headers["idempotency-key"] = key;
+      const unboundedPayload = Object.is(schema, AttachmentBytes) || Object.is(schema, BinaryFile) || Object.is(schema, DownloadFile) || Object.is(schema, TextFile) || Object.is(schema, FileDiff) || Object.is(schema, FileMetadata) || Object.is(schema, UploadedAttachment);
       const response = await fetch(new URL("/internal/v1" + path, baseUrl), {
         method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(Object.is(schema,UploadedAttachment)?30000:5000)]), redirect: "error",
+        signal: AbortSignal.any([ctx.signal, AbortSignal.timeout(unboundedPayload ? 30000 : 5000)]), redirect: "error",
       });
       const readJson = async () => {
         const reader = response.body?.getReader(); if (!reader) throw new Error("Missing response");
         const chunks: Uint8Array[] = []; let size = 0;
         try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength;
           // 一页会话历史最多一百条、每条三万二千字符，需容纳最坏的 UTF-8 编码。
-          if (size > (response.ok ? Object.is(schema,AttachmentBytes) || Object.is(schema,BinaryFile) || Object.is(schema,DownloadFile) ? Number.MAX_SAFE_INTEGER : MODEL_OUTPUT_MAX_JSON_BYTES * 2 : 16 * 1024)) throw new Error("Response too large"); chunks.push(part.value);
+          if (size > (response.ok ? unboundedPayload ? Number.MAX_SAFE_INTEGER : MODEL_OUTPUT_MAX_JSON_BYTES * 2 : 16 * 1024)) throw new Error("Response too large"); chunks.push(part.value);
         } } finally { await reader.cancel().catch(() => undefined); reader.releaseLock(); }
         return JSON.parse(Buffer.concat(chunks).toString("utf8"));
       };

@@ -1,7 +1,7 @@
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import { z } from "zod";
-import { ChatAuditRecord } from "@dsh-agent/contracts";
+import { ChatAuditRecord, loadSecretKeyring } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 export async function enqueueAudit(tx: Sql, value: ChatAuditRecord) {
  const record = ChatAuditRecord.parse(value);
@@ -23,11 +23,13 @@ export async function publishAuditBatch(db: Database, deliver: (record: ChatAudi
  });
 }
 export function auditClient(baseUrl: string, secret: string) {
- const url = new URL(baseUrl), key = new TextEncoder().encode(secret);
- if (!["http:", "https:"].includes(url.protocol) || url.pathname !== "/" || url.username || url.password || url.hash || url.search || key.length < 32) throw new Error("Audit origin and strong service key required");
+ const url = new URL(baseUrl);
+ const keyring = loadSecretKeyring(secret);
+ if (!["http:", "https:"].includes(url.protocol) || url.pathname !== "/" || url.username || url.password || url.hash || url.search) throw new Error("Audit origin and strong service key required");
  return async (value: ChatAuditRecord) => {
   const record = ChatAuditRecord.parse(value);
-  const token = await new SignJWT({}).setProtectedHeader({ alg: "HS256", typ: "JWT" })
+  const { kid, key } = keyring.signingKey();
+  const token = await new SignJWT({}).setProtectedHeader({ alg: "HS256", typ: "JWT", kid })
    .setIssuer("dsh-agent-chat").setAudience("dsh-agent-audit").setIssuedAt().setExpirationTime("30s").sign(key);
   const response = await fetch(new URL("/control/v1/records", url), { method: "POST", redirect: "error", signal: AbortSignal.timeout(2000),
    headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(record) });

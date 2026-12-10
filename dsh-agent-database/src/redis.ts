@@ -7,11 +7,22 @@ export interface SharedCache {
   close(): void;
 }
 
+export interface RateLimitCounter {
+  increment(key: string, windowMs: number): Promise<{ count: number; ttlMs: number }>;
+  close(): void;
+}
+
 // Bound response allocation and inspect expiry atomically, including when an operator has
 // accidentally written an oversized/non-expiring entry into this cache namespace.
 const readScript = `local n=redis.call('STRLEN',KEYS[1])
 if n>tonumber(ARGV[1]) then return {false,-1} end
 return {redis.call('GET',KEYS[1]),redis.call('PTTL',KEYS[1])}`;
+
+const rateLimitScript = `local c=redis.call('INCR',KEYS[1])
+if c==1 then redis.call('PEXPIRE',KEYS[1],tonumber(ARGV[1])) end
+local ttl=redis.call('PTTL',KEYS[1])
+if ttl<0 then redis.call('PEXPIRE',KEYS[1],tonumber(ARGV[1])); ttl=tonumber(ARGV[1]) end
+return {c,ttl}`;
 
 export function redisCache(url: string, options: { timeoutMs?: number; retryMs?: number; maxInFlight?: number } = {}): SharedCache {
   const timeoutMs = options.timeoutMs ?? 200, retryMs = options.retryMs ?? 5000, maxInFlight = options.maxInFlight ?? 64;
@@ -58,5 +69,84 @@ export function redisCache(url: string, options: { timeoutMs?: number; retryMs?:
     },
     async set(key, bytes, ttlMs) { await observed("redis.set", () => command(["SET", key, bytes, "PX", String(ttlMs)]), {"db.system.name":"redis"}); },
     close() { closed = true; if (client) discard(client); },
+  };
+}
+
+/**
+ * Atomic fixed-window counter backed by Redis with hard deadline & circuit-breaker semantics.
+ */
+export function redisRateLimitCounter(
+  url: string,
+  options: { timeoutMs?: number; retryMs?: number; maxInFlight?: number } = {},
+): RateLimitCounter {
+  const timeoutMs = options.timeoutMs ?? 150;
+  const retryMs = options.retryMs ?? 5000;
+  const maxInFlight = options.maxInFlight ?? 128;
+  for (const n of [timeoutMs, retryMs, maxInFlight]) {
+    if (!Number.isSafeInteger(n) || n < 1) throw new Error("Invalid Redis rate-limit options");
+  }
+  const makeClient = () =>
+    createClient({
+      url,
+      RESP: 2,
+      disableClientInfo: true,
+      disableOfflineQueue: true,
+      commandsQueueMaxLength: maxInFlight,
+      socket: { connectTimeout: timeoutMs, reconnectStrategy: false },
+    }).on("error", () => {});
+  type Client = ReturnType<typeof makeClient>;
+  let client: Client | undefined;
+  let connecting: Promise<unknown> | undefined;
+  let retryAt = 0;
+  let active = 0;
+  let closed = false;
+
+  function discard(target: Client) {
+    if (client !== target) return;
+    client = undefined;
+    connecting = undefined;
+    retryAt = Date.now() + retryMs;
+    if (target.isOpen) target.destroy();
+  }
+
+  return {
+    async increment(key: string, windowMs: number) {
+      if (closed || Date.now() < retryAt || active >= maxInFlight) {
+        throw new Error("Rate-limit store unavailable");
+      }
+      active++;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let target: Client | undefined;
+      try {
+        if (!client) {
+          client = makeClient();
+          connecting = client.connect();
+        }
+        target = client;
+        const result = await Promise.race([
+          (async () => {
+            await connecting;
+            return target!.sendCommand<[number, number]>(["EVAL", rateLimitScript, "1", key, String(windowMs)]);
+          })(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("Rate-limit timeout")), timeoutMs);
+          }),
+        ]);
+        if (!Array.isArray(result) || !Number.isFinite(Number(result[0])) || !Number.isFinite(Number(result[1]))) {
+          throw new Error("Unexpected rate-limit reply");
+        }
+        return { count: Number(result[0]), ttlMs: Math.max(1, Number(result[1])) };
+      } catch {
+        if (target) discard(target);
+        throw new Error("Rate-limit store unavailable");
+      } finally {
+        if (timer) clearTimeout(timer);
+        active--;
+      }
+    },
+    close() {
+      closed = true;
+      if (client) discard(client);
+    },
   };
 }

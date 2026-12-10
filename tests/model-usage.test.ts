@@ -6,7 +6,7 @@ import { ExecutionInput, ModelCallReport, ModelTokens, type Principal } from "@d
 import { meterStream } from "../dsh-agent-runtime-dsh/src/usage.js";
 import { RunRepository } from "../dsh-agent-run-control/src/repository.js";
 import { QuotaRepository } from "../dsh-agent-quota/src/repository.js";
-import { PointsRepository } from "../dsh-agent-quota/src/points.js";
+import { PointsRepository, priceTokens } from "../dsh-agent-quota/src/points.js";
 import { supportClient } from "../dsh-agent-run-control/src/support-client.js";
 import { createRunControlApp } from "../dsh-agent-run-control/src/app.js";
 import { authenticators as runAuth } from "../dsh-agent-run-control/src/auth.js";
@@ -164,4 +164,53 @@ test("用量 HTTP：执行凭据绑定、可靠转发确认丢失重传、聚合
   await rdb.db.query("UPDATE run_control.support_outbox SET next_attempt_at=clock_timestamp() WHERE kind='quota-close'");
   while(await runs.supportBatch(async(kind,payload)=>{if(kind!=="audit") await support.deliver(kind,payload);})!=="idle") {}
   assert.equal((await api.inject("/api/v1/points")).json().held,"0.000000");
+});
+
+test("Messages API 缓存写入计量：cacheWriteTokens 保留并参与统计与计费，不静默置空", async t => {
+  const reports: ModelCallReport[] = [];
+  const withCacheWrite = { inputTokens: 100, outputTokens: 40, cacheReadTokens: 20, cacheWriteTokens: 80, reasoningTokens: 10 };
+  const source = async function* (): AsyncIterable<StreamChunk> {
+    yield { type: "usage", usage: { ...withCacheWrite, totalTokens: 240 } };
+    yield { type: "finish", reason: { kind: "stop" } };
+  };
+  for await (const _ of meterStream(source, 1, async report => { reports.push(report); })) {}
+  assert.deepEqual(reports[1], { call: 1, phase: "finished", tokens: withCacheWrite });
+
+  // Also verify cacheWriteTokens = 0 (common on cache hits) does not null out tokens.
+  const zeroCacheWrite = { inputTokens: 50, outputTokens: 20, cacheReadTokens: 200, cacheWriteTokens: 0 };
+  reports.length = 0;
+  for await (const _ of meterStream(async function* () {
+    yield { type: "usage", usage: zeroCacheWrite };
+    yield { type: "finish", reason: { kind: "stop" } };
+  }, 2, async report => { reports.push(report); })) {}
+  assert.deepEqual(reports[1], { call: 2, phase: "finished", tokens: zeroCacheWrite });
+
+  // Verify QuotaRepository aggregates cacheWriteTokens and priceTokens bills uncached input + cacheWriteTokens.
+  const { pg, db } = await serviceDatabase("quota");
+  t.after(() => pg.close());
+  const quota = new QuotaRepository(db);
+  const runId = randomUUID();
+  const day = "2026-12-08";
+  await quota.reserve({ runId, actor: alice, outputTokenBudget: 5000, deadlineAt: new Date(Date.now() + 60_000).toISOString() });
+  await quota.recordModelUsage({
+    eventId: randomUUID(), runId, actor: alice, attempt: 1,
+    provider: "deepseek-official", model: "deepseek-flash", startedAt: day + "T08:00:00.000Z",
+    report: { call: 1, phase: "finished", tokens: withCacheWrite },
+  });
+  const summary = await quota.modelUsage(alice, day);
+  assert.equal(summary.reportedCalls, 1);
+  assert.equal(summary.unknownCalls, 0);
+  assert.equal(summary.inputTokens, "100");
+  assert.equal(summary.cacheWriteTokens, "80");
+  assert.equal(summary.cacheWriteReportedCalls, 1);
+
+  const policy = {
+    id: randomUUID(), provider: "deepseek-official" as const, model: "deepseek-flash",
+    currency: "CNY" as const, inputPerMillion: "2.000000", cacheReadPerMillion: "0.200000",
+    outputPerMillion: "8.000000", pointsPerYuan: "100.000000", reservePointsPerRun: "1.000000",
+  };
+  // cacheWriteTokens is billed at the uncached input rate (same as inputTokens).
+  const pricedWithWrite = priceTokens(policy, withCacheWrite)!;
+  const pricedEquivalent = priceTokens(policy, { inputTokens: 180, outputTokens: 40, cacheReadTokens: 20, reasoningTokens: 10 })!;
+  assert.deepEqual(pricedWithWrite, pricedEquivalent);
 });

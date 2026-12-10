@@ -1,0 +1,77 @@
+# PgBouncer transaction-pooling deployment template.
+# All platform locks use row locks or pg_advisory_xact_lock (transaction-scoped),
+# making transaction pooling safe while capping backend PostgreSQL connections.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pgbouncer-config
+  namespace: agent-platform
+data:
+  pgbouncer.ini: |
+    [databases]
+    agent = host=postgres.agent-platform.svc.cluster.local port=5432 dbname=agent
+
+    [pgbouncer]
+    listen_addr = 0.0.0.0
+    listen_port = 6432
+    auth_type = scram-sha-256
+    auth_file = /etc/pgbouncer/userlist.txt
+    pool_mode = transaction
+    max_client_conn = 1000
+    default_pool_size = 32
+    min_pool_size = 8
+    reserve_pool_size = 10
+    reserve_pool_timeout = 3
+    server_reset_query = DISCARD ALL
+    max_prepared_statements = 0
+    ignore_startup_parameters = extra_float_digits
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgbouncer
+  namespace: agent-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/name: pgbouncer }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: pgbouncer }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: pgbouncer
+          image: edoburu/pgbouncer:v1.23.1-p0
+          ports: [{ name: postgres, containerPort: 6432 }]
+          volumeMounts:
+            - { name: config, mountPath: /etc/pgbouncer/pgbouncer.ini, subPath: pgbouncer.ini, readOnly: true }
+            - { name: auth, mountPath: /etc/pgbouncer/userlist.txt, subPath: userlist.txt, readOnly: true }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+      volumes:
+        - name: config
+          configMap: { name: pgbouncer-config }
+        - name: auth
+          secret: { secretName: pgbouncer-auth }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgbouncer
+  namespace: agent-platform
+spec:
+  type: ClusterIP
+  selector: { app.kubernetes.io/name: pgbouncer }
+  ports: [{ name: postgres, port: 6432, targetPort: postgres }]

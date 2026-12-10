@@ -1,5 +1,5 @@
 import { v7 as uuid } from "uuid";
-import { WorkspacePath, WriteTextFile, FileMetadata as FileMetadataSchema, PPTX_MEDIA_TYPE, ARTIFACT_MAX_BYTES, type Principal, type Workspace, type FileMetadata } from "@dsh-agent/contracts";
+import { WorkspacePath, WriteTextFile, FileMetadata as FileMetadataSchema, PPTX_MEDIA_TYPE, HTML_COURSEWARE_MEDIA_TYPE, ARTIFACT_MAX_BYTES, type Principal, type Workspace, type FileMetadata } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 import type { BlobStore } from "./storage.js";
 import { WorkspaceError } from "./errors.js";
@@ -11,7 +11,7 @@ const CHANGE_COLUMNS = "id,workspace_id,path,source,run_id,attempt,kind,created_
 const iso = (v: unknown) => new Date(v as string).toISOString();
 const metadata = (r: Record<string, unknown>): FileMetadata => ({
   path: String(r.path), version: String(r.blob_id), sizeBytes: Number(r.size_bytes), updatedAt: iso(r.updated_at),
-  ...(r.media_type === PPTX_MEDIA_TYPE || r.media_type === "image/png" ? {mediaType:r.media_type} : {}),
+  ...(r.media_type === PPTX_MEDIA_TYPE || r.media_type === "image/png" || r.media_type === HTML_COURSEWARE_MEDIA_TYPE ? {mediaType:r.media_type} : {}),
 });
 const view = (r: Record<string, unknown>): Workspace => ({
   id: String(r.id), directoryName: String(r.project_id ?? r.owner_uid), usedBytes: Number(r.used_bytes),
@@ -25,7 +25,8 @@ function path(input: string) {
 }
 export class WorkspaceRepository {
   constructor(private db: Database, private blobs: BlobStore,
-    private limits = { fileBytes: 65_536, workspaceBytes: 16 * 1024 * 1024, files: 1024, stagingBytes: 16 * 1024 * 1024 }) {}
+    private limits: { fileBytes?: number | null; workspaceBytes: number; files: number; stagingBytes: number } =
+      { fileBytes: null, workspaceBytes: 16 * 1024 * 1024, files: 1024, stagingBytes: 16 * 1024 * 1024 }) {}
   private async own(tx: Sql, actor: Principal, id: string, lock = false) {
     const result = await tx.query("SELECT * FROM workspace.workspaces WHERE id=$1 AND tenant_id=$2 AND owner_uid=$3" +
       (lock ? " FOR UPDATE" : ""), [id, actor.tenantId, actor.uid]);
@@ -76,7 +77,7 @@ export class WorkspaceRepository {
     if(result.mediaType===TEXT_MEDIA_TYPE){
       const blob=(await tx.query("SELECT object_key FROM workspace.blobs WHERE workspace_id=$1 AND id=$2",[workspaceId,result.version])).rows[0];
       try {
-        if(!blob || result.bytes>65_536)throw new Error("Invalid snapshot size");
+        if(!blob)throw new Error("Missing snapshot blob");
         const bytes=await this.blobs.get(String(blob.object_key),result.bytes);
         if(bytes.length!==result.bytes)throw new Error("Incomplete snapshot");
         result.content=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
@@ -106,12 +107,12 @@ export class WorkspaceRepository {
         "ON b.id=f.blob_id WHERE f.workspace_id=$1 AND f.path=$2", [id, filename]);
       const row = result.rows[0];
       if (!row) throw new WorkspaceError(404, "NOT_FOUND");
-      if (row.media_type && row.media_type !== "text/plain; charset=utf-8") throw new WorkspaceError(400,"INVALID_REQUEST");
+      if (row.media_type && row.media_type !== "text/plain; charset=utf-8" && row.media_type !== HTML_COURSEWARE_MEDIA_TYPE) throw new WorkspaceError(400,"INVALID_REQUEST");
       await authorize?.();
       let bytes: Uint8Array;
       try { bytes = await this.blobs.get(String(row.object_key), Number(row.size_bytes)); }
       catch { throw new WorkspaceError(503, "DEPENDENCY_UNAVAILABLE"); }
-      if (bytes.byteLength !== Number(row.size_bytes) || bytes.byteLength > this.limits.fileBytes) {
+      if (bytes.byteLength !== Number(row.size_bytes) || (typeof this.limits.fileBytes === "number" && bytes.byteLength > this.limits.fileBytes)) {
         throw new WorkspaceError(503, "DEPENDENCY_UNAVAILABLE");
       }
       await authorize?.();
@@ -137,7 +138,7 @@ export class WorkspaceRepository {
     const filename = path(data.path);
     if (!data.content.isWellFormed() || data.content.includes("\0")) throw new WorkspaceError(400, "INVALID_REQUEST");
     const bytes = Buffer.from(data.content, "utf8");
-    if (bytes.length > this.limits.fileBytes) throw new WorkspaceError(400, "INVALID_REQUEST");
+    if (typeof this.limits.fileBytes === "number" && bytes.length > this.limits.fileBytes) throw new WorkspaceError(400, "INVALID_REQUEST");
     return this.writeBytes(actor,id,filename,data.expectedVersion,bytes,"text/plain; charset=utf-8",authorize,undefined,origin);
   }
   async exportReceipt(actor: Principal, id: string, jobId: string, runScope: string) {
@@ -161,6 +162,10 @@ export class WorkspaceRepository {
     if (!filename.endsWith(".pptx") || bytes.length < 4 || bytes.readUInt32LE(0)!==0x04034b50) throw new WorkspaceError(400,"INVALID_REQUEST");
     return this.writeBytes(actor,id,path(filename),expectedVersion,bytes,PPTX_MEDIA_TYPE,authorize,{jobId,runScope},origin);
   }
+  async writeCourseware(actor: Principal, id: string, filename: string, expectedVersion: string | null, bytes: Buffer, jobId: string, runScope: string, authorize: () => Promise<void>, origin?: ChangeOrigin) {
+    if (!filename.endsWith(".html") || bytes.length === 0) throw new WorkspaceError(400, "INVALID_REQUEST");
+    return this.writeBytes(actor, id, path(filename), expectedVersion, bytes, HTML_COURSEWARE_MEDIA_TYPE, authorize, { jobId, runScope }, origin);
+  }
   async download(actor:Principal,id:string,filename:string,version:string,requiredType?: "image/png") {
     return this.db.transaction(async tx=>{
       await this.own(tx,actor,id,true);
@@ -168,7 +173,7 @@ export class WorkspaceRepository {
       if (!row || row.blob_id!==version) throw new WorkspaceError(404,"NOT_FOUND");
       const mediaType=String(row.media_type??TEXT_MEDIA_TYPE),size=Number(row.size_bytes);
       if (requiredType && mediaType !== requiredType) throw new WorkspaceError(400,"INVALID_REQUEST");
-      if (![TEXT_MEDIA_TYPE,PPTX_MEDIA_TYPE,"image/png"].includes(mediaType) || (mediaType!==PPTX_MEDIA_TYPE && size>(mediaType===TEXT_MEDIA_TYPE?65_536:ARTIFACT_MAX_BYTES))) throw new WorkspaceError(400,"INVALID_REQUEST");
+      if (![TEXT_MEDIA_TYPE,PPTX_MEDIA_TYPE,"image/png",HTML_COURSEWARE_MEDIA_TYPE].includes(mediaType) || (mediaType==="image/png" && size>ARTIFACT_MAX_BYTES)) throw new WorkspaceError(400,"INVALID_REQUEST");
       let bytes:Uint8Array;
       try{bytes=await this.blobs.get(String(row.object_key),size);}catch{throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");}
       if (bytes.length!==Number(row.size_bytes)) throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");

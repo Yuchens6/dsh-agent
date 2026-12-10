@@ -1,0 +1,85 @@
+# High-availability PodDisruptionBudgets and HorizontalPodAutoscalers.
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: dsh-agent-api-pdb, namespace: agent-platform }
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: dsh-agent-api }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: dsh-agent-chat-pdb, namespace: agent-platform }
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: dsh-agent-chat }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: dsh-agent-run-control-pdb, namespace: agent-platform }
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: dsh-agent-run-control }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: dsh-agent-stream-pdb, namespace: agent-platform }
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: dsh-agent-stream }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: dsh-agent-api-hpa, namespace: agent-platform }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: dsh-agent-api }
+  minReplicas: 2
+  maxReplicas: 12
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 65 }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: dsh-agent-chat-hpa, namespace: agent-platform }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: dsh-agent-chat }
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 65 }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: dsh-agent-run-control-hpa, namespace: agent-platform }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: dsh-agent-run-control }
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 65 }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: dsh-agent-stream-hpa, namespace: agent-platform }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: dsh-agent-stream }
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 60 }
