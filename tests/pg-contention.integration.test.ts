@@ -64,6 +64,7 @@ test(
       "010_expired_lease_quota.sql",
       "011_session_affinity.sql",
       "012_scalable_scheduler.sql",
+      "013_execution_pool.sql",
     ];
     for (const file of runMigrations) {
       await pool.query(await readFile(new URL("../dsh-agent-run-control/migrations/" + file, import.meta.url), "utf8"));

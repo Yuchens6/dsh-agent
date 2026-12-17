@@ -67,6 +67,36 @@ test("热会话复用同一进程与原生 Agent，每轮工具、计量和预�
   assert.doesNotMatch(JSON.stringify(model.requests[4]!.tools??[]),/workspace_read/);
 });
 
+test("换版复用热进程时仅从聊天记录续接，旧版原生工具状态保持隔离", async t => {
+  const root = await mkdtemp(join(tmpdir(), "dsh-version-"));
+  const model = await modelServer([{ tool: "workspace_read", args: { path: "notes.txt" } }, { text: "ANSWER" }, { text: "CONTINUED" }]);
+  const pool = residentExecutor({ apiKey: "test-key", baseUrl: model.url, maxToolCalls: 2, sessionRoot: root,
+    maxSessions: 1, idleMs: 60000, maxRssBytes: 1024 ** 3 });
+  t.after(async () => { await pool.close(); await model.close(); await rm(root, { recursive: true, force: true }); });
+  const first = input(), user = first.context.messages[0]!;
+  first.definition.tools = ["workspace.read"];
+  await pool.execute(first, async () => ({ tool: "workspace.read", result: { path: "notes.txt", content: "TOOL-ONLY",
+    version: randomUUID(), sizeBytes: 9, updatedAt: new Date().toISOString() } }), AbortSignal.timeout(15000));
+  const pid = pool.stats()[0]!.pid, id = randomUUID();
+  const next = ExecutionInput.parse({ ...first, runId: randomUUID(), definition: { ...first.definition, version: 2 },
+    context: { ...first.context, binding: { ...first.context.binding, agentDefinitionVersion: 2 }, messageId: id,
+      messages: [user, { ...user, id: randomUUID(), role: "assistant", content: "ANSWER" }, { ...user, id, content: "NEXT" }] } });
+  const f = fakeClient(next), modes: string[] = [];
+  f.client.input = async (_claim, _signal, mode = "full") => {
+    modes.push(mode);
+    return mode === "full" ? next : { ...next, context: { ...next.context, historyMode: "native", messages: [next.context.messages.at(-1)!] } };
+  };
+  await executeClaim(f.client, f.claim, pool.execute, AbortSignal.timeout(15000));
+  assert.deepEqual(modes, ["native", "full"]);
+  assert.equal(pool.stats()[0]!.pid, pid);
+  assert.equal(pool.stats()[0]!.engineStarts, 2);
+  const messages = JSON.stringify(model.requests[2]!.messages);
+  assert.match(messages, /Read notes.txt/);
+  assert.match(messages, /ANSWER/);
+  assert.match(messages, /NEXT/);
+  assert.doesNotMatch(messages, /TOOL-ONLY/);
+});
+
 test("热会话容量回收与空闲回收后从原生日志恢复",async t=>{
   const root=await mkdtemp(join(tmpdir(),"dsh-hot-evict-"));
   const model=await modelServer([{text:"MEMORY-A"},{text:"MEMORY-B"},{text:"RESUMED-A"},{text:"AFTER-IDLE"}]);

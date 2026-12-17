@@ -1,3 +1,5 @@
+import { brokerOptions } from "@dsh-agent/contracts";
+import { maintainEvents } from "@dsh-agent/database";
 import { connect } from "@nats-io/transport-node";
 import { flushTelemetry, observed } from "@dsh-agent/observability";
 import { assertDistinctKeyrings } from "@dsh-agent/contracts";
@@ -7,20 +9,24 @@ import { postgres } from "./database.js";
 import { ChatRepository } from "./repository.js";
 import { createChatApp } from "./app.js";
 import { serviceVerifier, executionVerifier, capabilitySigner } from "./auth.js";
-import { bindingResolver, projectWorkspaceResolver } from "./binding-client.js";
+import { bindingResolver, projectWorkspaceResolver, upgradeResolver } from "./binding-client.js";
 import { auditClient } from "./audit.js";
 import { backgroundWorkers } from "./background.js";
 import { AttachmentRetentionEnv } from "./attachment-retention.js";
 import { NativeAttachments } from "./attachments.js";
 import { queueBackpressureGuard } from "./backpressure.js";
 
+import { pressureEnv, brokerPressure } from "./broker-pressure.js";
+import { monitorBroker } from "./broker-monitor.js";
+
 const env = z.object({
+  ...pressureEnv.shape,
   ...AttachmentRetentionEnv.shape,
   DATABASE_URL: z.string().min(1),
   API_CHAT_SECRET: z.string().min(1),
   DSH_ATTACHMENT_ROOT: z.string().min(1).optional(),
   CHAT_CAPABILITY_SECRET: z.string().min(1),
-  NATS_URL: z.string().url(),
+  NATS_URL: z.string().min(1),
   NATS_TOKEN: z.string().min(1),
   PORT: z.coerce.number().int().default(8080),
   HOST: z.enum(["127.0.0.1", "0.0.0.0"]).default("0.0.0.0"),
@@ -37,6 +43,7 @@ const env = z.object({
   CHAT_PENDING_PER_SESSION: z.coerce.number().int().min(1).max(1000000).default(100),
   CHAT_PUBLISH_WORKERS: z.coerce.number().int().min(1).max(8).default(2),
   RUN_REQUEST_SHARDS: z.coerce.number().int().min(1).max(256).default(1),
+  RUN_CONTROL_URL: z.url(),
   RUN_CONTROL_CAPACITY_URL: z.url().optional(),
   CHAT_RUN_CONTROL_CAPACITY_SECRET: z.string().min(1).optional(),
   CHAT_MAX_QUEUED_GLOBAL: z.coerce.number().int().min(1).max(1_000_000).default(2000),
@@ -55,8 +62,9 @@ assertDistinctKeyrings([
   ...(env.CHAT_RUN_CONTROL_CAPACITY_SECRET ? [env.CHAT_RUN_CONTROL_CAPACITY_SECRET] : []),
 ]);
 
+const guard = brokerPressure(env);
 const { db, backgroundDb, close, snapshot } = postgres(env.DATABASE_URL);
-const nc = await connect({ servers: env.NATS_URL, token: env.NATS_TOKEN, timeout: 3000 });
+const nc = await connect(brokerOptions(env.NATS_URL, env.NATS_TOKEN));
 const js = jetstream(nc, { timeout: 3000 });
 
 const checkQueueBackpressure =
@@ -88,6 +96,10 @@ const repository = new ChatRepository(
     runRequestShards: env.RUN_REQUEST_SHARDS,
     backgroundDb,
     checkQueueBackpressure,
+    checkBroker: guard.check,
+    upgrades: upgradeResolver({ catalogUrl: env.CATALOG_URL, catalogSecret: env.CHAT_CATALOG_SECRET,
+      runControlUrl: env.RUN_CONTROL_URL,
+      runControlSecret: env.RUN_CONTROL_CHAT_SECRET }),
   },
 );
 
@@ -101,21 +113,28 @@ const app = createChatApp({
   attachments,
   metrics: {
     secret: env.CHAT_METRICS_SECRET,
-    snapshot: async () => ({ ...(await repository.metrics()), ...snapshot() }),
+    snapshot: async () => ({ ...(await repository.metrics()), ...snapshot(), ...guard.metrics() }),
   },
   authenticateExecution: executionVerifier(env.RUN_CONTROL_CHAT_SECRET),
   signCapability: capabilitySigner(env.CHAT_CAPABILITY_SECRET),
   logger: true,
   ready: async () => {
-    const migrated = await db.query("SELECT version FROM chat.schema_migrations WHERE version=9");
+    const migrated = await db.query("SELECT version FROM chat.schema_migrations WHERE version=11");
     if (!migrated.rows.length) throw new Error("Database migration is missing");
-    if (nc.isClosed()) throw new Error();
-    await nc.flush();
+    // Keep reads, projections and idempotent replays routable during an outage.
+    // The local guard owns new-work admission once monitoring is enabled.
+    if (!guard.enabled) {
+      if (nc.isClosed()) throw new Error();
+      await nc.flush();
+    }
   },
 });
 
 let stopping = false;
 const stopped = new AbortController();
+const monitor = monitorBroker(nc, backgroundDb, guard, stopped.signal,
+  () => app.log.warn("Broker pressure probe unavailable"));
+const retention = maintainEvents(backgroundDb, "chat", stopped.signal, () => app.log.warn("Event cleanup deferred"));
 const attachmentCleaner = attachments
   ? backgroundWorkers(
       1,
@@ -157,7 +176,8 @@ async function stop() {
   stopping = true;
   stopped.abort();
   await app.close();
-  await Promise.all([publisher, auditPublisher, attachmentCleaner]);
+  await retention;
+  await Promise.all([publisher, auditPublisher, attachmentCleaner, monitor]);
   await nc.drain();
   await close();
   await flushTelemetry();

@@ -1,3 +1,5 @@
+import type { ModelGate } from "./model-gate.js";
+import { createReporters } from "./reporting.js";
 import { observed, diagnostic, observeQueueWait } from "@dsh-agent/observability";
 import { setTimeout as pause } from "node:timers/promises";
 import type { ClaimedRun, ExecutionInput, AgentToolCall, AgentToolResult, FinishRun } from "@dsh-agent/contracts";
@@ -8,13 +10,15 @@ import { restrictKnowledge } from "./knowledge.js";
 import { MODEL_OUTPUT_MAX_CHARS } from "@dsh-agent/contracts";
 export type Executor = (input: ExecutionInput, tool: (call: AgentToolCall, toolSignal?: AbortSignal) => Promise<AgentToolResult>, signal: AbortSignal, reportUsage?: UsageReporter, reportProgress?: ProgressReporter) => Promise<string>;
 
+interface WorkerOptions { heartbeatMs: number; maxToolCalls: number; modelGate?: ModelGate; toolLimit?: (name: string) => ModelGate | undefined }
+
 export async function executeClaim(client: RuntimeClient, claim: ClaimedRun, execute: Executor, stopping: AbortSignal,
-  config = { heartbeatMs: 5000, maxToolCalls: 100 }) {
+  config: WorkerOptions = { heartbeatMs: 5000, maxToolCalls: 100 }) {
   observeQueueWait((Date.now()-Date.parse(claim.run.createdAt))/1000);
   return observed("agent.run",()=>executeClaimBody(client,claim,execute,stopping,config),{"run.id":claim.run.id,"run.attempt":claim.run.attempt},claim.traceparent);
 }
 async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execute: Executor, stopping: AbortSignal,
-  config: { heartbeatMs: number; maxToolCalls: number }) {
+  config: WorkerOptions) {
   const canceled = new AbortController();
   let deadline = Date.parse(claim.deadlineAt), leaseEnd = Date.parse(claim.leaseExpiresAt), timedOut = false, lost = false;
   const signal = AbortSignal.any([canceled.signal, stopping]);
@@ -47,6 +51,7 @@ async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execut
       catch { if (signal.aborted) return; throw new Error("Heartbeat timer failed"); }
     }
   })();
+  const { reportUsage, reportProgress, started, dispose } = createReporters(client, claim, signal, checkLimits, config.modelGate, () => canceled.abort());
   let result: FinishRun;
   try {
     let input = await client.input(claim, signal,"native");
@@ -54,7 +59,7 @@ async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execut
     deadline = Math.min(deadline, Date.now() + input.definition.execution.timeoutSeconds * 1000);
     checkLimits();
     signal.throwIfAborted();
-    let toolCalls = 0, toolActive = false,modelStarted=false;
+    let toolCalls = 0, toolActive = false;
     const tool: Parameters<Executor>[1] = async (call, toolSignal) => {
       checkLimits();
       signal.throwIfAborted();
@@ -62,37 +67,22 @@ async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execut
       toolActive = true;
       try {
         const active = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal;
-        const result = await observed("agent.tool",()=>client.tool(claim, call, active),{"tool.name":call.tool});
+        const result = await observed("agent.tool", async () => {
+          const release = await config.toolLimit?.(call.tool)?.acquire(active, () => canceled.abort());
+          try {
+            active.throwIfAborted();
+            return await client.tool(claim, call, active);
+          } finally { await release?.(); }
+        }, { "tool.name": call.tool });
+        if (["workspace.write", "presentation.export", "presentation.create", "image.generate", "ppt.workflow", "courseware.build"].includes(result.tool) && !("error" in result)) {
+          await reportProgress({ kind: "files" });
+        }
         if (result.tool === "knowledge.search" && "error" in result.result)
           await reportProgress({ kind: "warning", code: result.result.error.code });
         return result;
       }
       catch (error) { canceled.abort(); throw error; }
       finally { toolActive = false; }
-    };
-    const reportUsage: UsageReporter = async report => {
-      if(report.phase==="started")modelStarted=true;
-      for (let attempt = 0; ; attempt++) {
-        // 终态计量不使用执行取消信号；补记用量不会恢复执行权限。
-        if (report.phase === "started") { checkLimits(); signal.throwIfAborted(); }
-        try { await client.usage(claim, report, report.phase === "started" ? signal : undefined); return; }
-        catch (error) {
-          if (attempt >= 2 || error instanceof RuntimeError && error.status === 409) throw error;
-          await pause(100 * (attempt + 1));
-        }
-      }
-    };
-    let sequence = 0;
-    const reportProgress: ProgressReporter = async report => {
-      const current = ++sequence;
-      for (let attempt = 0; ; attempt++) {
-        checkLimits(); signal.throwIfAborted();
-        try { await client.progress(claim, current, report, signal); return; }
-        catch (error) {
-          if (attempt >= 2 || error instanceof RuntimeError && error.status >= 400 && error.status < 500) throw error;
-          await pause(100 * (attempt + 1), undefined, { signal });
-        }
-      }
     };
     if (input.definition.tools.includes("knowledge.search")) {
       let sources: string[], unavailable = false;
@@ -111,9 +101,13 @@ async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execut
     let output:string;
     try{output=await execute(input, tool, signal, reportUsage, reportProgress);}
     catch(error){
-      if(!(error instanceof RuntimeError) || error.code!=="NATIVE_HISTORY_REQUIRED" || input.context.historyMode!=="native" || toolCalls || modelStarted)throw error;
+      if(!(error instanceof RuntimeError) || error.code!=="NATIVE_HISTORY_REQUIRED" || input.context.historyMode!=="native" || toolCalls || started())throw error;
       const full=await client.input(claim,signal,"full");
-      if(full.context.historyMode==="native" || full.context.sessionId!==claim.run.sessionId || full.context.messageId!==claim.run.messageId)throw new Error("Invalid history bootstrap");
+      const pin = input.context.binding, restored = full.context.binding;
+      if (full.runId !== claim.run.id || full.context.historyMode === "native" || full.context.sessionId !== claim.run.sessionId ||
+          full.context.messageId !== claim.run.messageId || restored.workspaceId !== pin.workspaceId ||
+          restored.agentDefinitionId !== pin.agentDefinitionId || restored.agentDefinitionVersion !== pin.agentDefinitionVersion)
+        throw new Error("Invalid history bootstrap");
       input={...input,context:full.context};
       output=await execute(input,tool,signal,reportUsage,reportProgress);
     }
@@ -122,7 +116,7 @@ async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execut
     if (!output || output.length > MODEL_OUTPUT_MAX_CHARS || !output.isWellFormed() || output.includes("\0")) throw new Error("Invalid output");
     result = { ...claim.lease, state: "succeeded", output };
   } catch (error) { diagnostic("agent.run",error,{runId:claim.run.id}); result = { ...claim.lease, state: "failed", failureCode: timedOut ? "TIMEOUT" : error instanceof RuntimeError && error.code === "MODEL_OUTPUT_LIMIT" ? "MODEL_OUTPUT_LIMIT" : error instanceof RuntimeError && error.status === 429 ? "QUOTA_EXCEEDED" : "EXECUTION_FAILED" }; }
-  finally { clearInterval(timer); canceled.abort(); await heartbeat; }
+  finally { clearInterval(timer); canceled.abort(); await dispose(); await heartbeat; }
   if (lost || stopping.aborted) return; // 不宣称进程之外的远程写操作已清空，不发送 release 确认。
   for (let attempt = 0; attempt < 3 && Date.now() < leaseEnd && Date.now() < Date.parse(claim.deadlineAt); attempt++) {
     try { await client.finish(claim, result); return; }

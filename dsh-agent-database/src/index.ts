@@ -1,10 +1,12 @@
+export { maintainEvents } from "./retention.js";
+export { previewCache, checkRedisUrl } from "./preview-cache.js";
 import { createHash, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { serialize, deserialize } from "node:v8";
 import { redisCache, type SharedCache } from "./redis.js";
 import { observeDatabase } from "@dsh-agent/observability";
 import { cacheKey } from "./cache-key.js";
 import { installScopedTable, normalizeScope, scopeColumns, scopeRevisionSql, validateScope } from "./scopes.js";
-export { redisCache, redisRateLimitCounter, type SharedCache, type RateLimitCounter } from "./redis.js";
+export { redisCommands, redisCache, redisRateLimitCounter, type SharedCache, type RateLimitCounter } from "./redis.js";
 
 export interface Sql {
   query<T extends Record<string, unknown> = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<{ rows: T[] }>;

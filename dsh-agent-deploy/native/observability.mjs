@@ -25,8 +25,19 @@ async function setup(){
     jobs.push({job_name:"dsh-"+name,metrics_path:"/observability/metrics",follow_redirects:false,
       authorization:{type:"Bearer",credentials_file:path},static_configs:[{targets:[`127.0.0.1:${ports[name]}`]}]});
   }
+  const platform = JSON.parse(await readFile(resolve(state, "platform.json"), "utf8"));
+  for (const name of ["chat", "run-control", "workspace"]) {
+    const key = name.toUpperCase().replaceAll("-", "_") + "_METRICS_SECRET";
+    const credential = platform.secrets[key];
+    if (typeof credential !== "string" || credential.length < 32) throw new Error("Missing business metrics credential: " + name);
+    const path = resolve(dir, name + "-business.token");
+    await writeFile(path, credential, { mode: 0o600 });
+    jobs.push({ job_name: "dsh-" + name + "-business", metrics_path: "/metrics", follow_redirects: false,
+      authorization: { type: "Bearer", credentials_file: path },
+      static_configs: [{ targets: ["127.0.0.1:" + ports[name]] }] });
+  }
   await writeFile(resolve(dir,"prometheus.yaml"),JSON.stringify({global:{scrape_interval:"5s",scrape_timeout:"3s",evaluation_interval:"5s"},
-    rule_files:[resolve(root,"dsh-agent-deploy/monitoring/http-rules.yaml")],scrape_configs:jobs},null,2)+"\n",{mode:0o600});
+    rule_files:["http-rules.yaml","alerts.yaml"].map(file => resolve(root,"dsh-agent-deploy/monitoring",file)),scrape_configs:jobs},null,2)+"\n",{mode:0o600});
   const jaeger={extensions:{jaeger_storage:{backends:{local:{memory:{max_traces:5000}}}},jaeger_query:{storage:{traces:"local"},http:{endpoint:"127.0.0.1:16686"}}},
     receivers:{otlp:{protocols:{http:{endpoint:"127.0.0.1:4318"},grpc:{endpoint:"127.0.0.1:4317"}}}},processors:{batch:{timeout:"1s",send_batch_size:128,send_batch_max_size:256}},
     exporters:{jaeger_storage_exporter:{trace_storage:"local"}},service:{extensions:["jaeger_storage","jaeger_query"],pipelines:{traces:{receivers:["otlp"],processors:["batch"],exporters:["jaeger_storage_exporter"]}},telemetry:{logs:{level:"warn"},metrics:{level:"none"}}}};

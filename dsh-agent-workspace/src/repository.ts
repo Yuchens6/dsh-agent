@@ -1,5 +1,5 @@
 import { v7 as uuid } from "uuid";
-import { WorkspacePath, WriteTextFile, FileMetadata as FileMetadataSchema, PPTX_MEDIA_TYPE, HTML_COURSEWARE_MEDIA_TYPE, ARTIFACT_MAX_BYTES, type Principal, type Workspace, type FileMetadata } from "@dsh-agent/contracts";
+import { WorkspacePath, WriteTextFile, FileMetadata as FileMetadataSchema, PPTX_MEDIA_TYPE, HTML_COURSEWARE_MEDIA_TYPE, ARTIFACT_MAX_BYTES, type Principal, type Workspace, type FileMetadata, type WorkspaceAuthorization, type CoursewareBuild } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 import type { BlobStore } from "./storage.js";
 import { WorkspaceError } from "./errors.js";
@@ -166,6 +166,58 @@ export class WorkspaceRepository {
     if (!filename.endsWith(".html") || bytes.length === 0) throw new WorkspaceError(400, "INVALID_REQUEST");
     return this.writeBytes(actor, id, path(filename), expectedVersion, bytes, HTML_COURSEWARE_MEDIA_TYPE, authorize, { jobId, runScope }, origin);
   }
+  async cleanupCoursewareFragments(
+    scope: WorkspaceAuthorization,
+    input: Pick<CoursewareBuild, "slides" | "cleanFragments" | "outputPath">,
+    authorize: () => Promise<void>,
+  ): Promise<number> {
+    if (input.cleanFragments === false || scope.tool !== "courseware.build" || !scope.sessionId) return 0;
+    const { actor, workspaceId: id } = scope;
+    const protectedPath = path(input.outputPath);
+    const uniqueTargets = new Map<string, string>();
+    for (const item of input.slides) {
+      const normalized = path(item.path);
+      if (/^slides\/[^/]+\.html$/.test(normalized) && normalized !== protectedPath && !uniqueTargets.has(normalized)) {
+        uniqueTargets.set(normalized, item.version);
+      }
+    }
+    if (uniqueTargets.size === 0) return 0;
+
+    return this.db.transaction(async tx => {
+      await this.own(tx, actor, id, true);
+      await authorize();
+      let cleaned = 0;
+      for (const [filename, expectedVersion] of uniqueTargets) {
+        // The slide reference only selects a candidate. Follow the exact version
+        // chain back to creation, allowing repairs but never adopting an existing file.
+        const row = (await tx.query(`
+          WITH RECURSIVE writes AS (
+            SELECT id, before_version, after_version, kind FROM workspace.file_changes
+            WHERE workspace_id=$1 AND path=$2 AND source='agent' AND run_id=$5
+              AND attempt=$6 AND after_media_type=$7
+          ), lineage AS (
+            SELECT w.* FROM writes w WHERE w.after_version=$3 AND w.id=(
+              SELECT last_change_id FROM workspace.session_files
+              WHERE workspace_id=$1 AND session_id=$4 AND path=$2 AND last_version=$3 AND last_run_id=$5
+            )
+            UNION
+            SELECT w.* FROM writes w JOIN lineage l ON w.after_version=l.before_version
+          )
+          SELECT * FROM workspace.files WHERE workspace_id=$1 AND path=$2 AND blob_id=$3 AND media_type=$7
+            AND EXISTS (SELECT 1 FROM lineage WHERE kind='added' AND before_version IS NULL)
+        `, [id, filename, expectedVersion, scope.sessionId, scope.runId, scope.attempt, TEXT_MEDIA_TYPE])).rows[0];
+        if (!row || !await this.deleteVersion(tx, actor, id, filename, row, scope)) continue;
+        await tx.query("DELETE FROM workspace.file_summaries WHERE workspace_id=$1 AND path=$2 AND version=$3",
+          [id, filename, expectedVersion]);
+        await tx.query(
+          "DELETE FROM workspace.session_files WHERE workspace_id=$1 AND session_id=$2 AND path=$3 AND last_version=$4 AND last_run_id=$5",
+          [id, scope.sessionId, filename, expectedVersion, scope.runId],
+        );
+        cleaned++;
+      }
+      return cleaned;
+    });
+  }
   async download(actor:Principal,id:string,filename:string,version:string,requiredType?: "image/png") {
     return this.db.transaction(async tx=>{
       await this.own(tx,actor,id,true);
@@ -246,14 +298,21 @@ export class WorkspaceRepository {
       const row = result.rows[0];
       if (!row) throw new WorkspaceError(404, "NOT_FOUND");
       if (String(row.blob_id) !== expectedVersion) throw new WorkspaceError(409, "VERSION_CONFLICT");
-      const before=await this.changeBefore(tx,id,row);
-      await tx.query("DELETE FROM workspace.files WHERE workspace_id=$1 AND path=$2", [id, filename]);
-      await tx.query("UPDATE workspace.blobs SET state='retired',retired_at=now() WHERE id=$1", [row.blob_id]);
-      await tx.query("UPDATE workspace.workspaces SET used_bytes=used_bytes-$2,file_count=file_count-1 WHERE id=$1", [id, row.size_bytes]);
-      await this.audit(tx, actor, id, "file.deleted", { version: String(row.blob_id), sizeBytes: Number(row.size_bytes) });
-      await recordChange(tx,id,filename,before,null);
+      if (!await this.deleteVersion(tx, actor, id, filename, row)) throw new WorkspaceError(409, "VERSION_CONFLICT");
     });
     return { deleted: true as const };
+  }
+  // Caller holds the workspace lock. Only a successful versioned delete retires the blob and changes accounting.
+  private async deleteVersion(tx: Sql, actor: Principal, id: string, filename: string, row: Record<string, unknown>, origin?: ChangeOrigin) {
+    const before = await this.changeBefore(tx, id, row);
+    const deleted = await tx.query("DELETE FROM workspace.files WHERE workspace_id=$1 AND path=$2 AND blob_id=$3 RETURNING blob_id",
+      [id, filename, row.blob_id]);
+    if (!deleted.rows.length) return false;
+    await tx.query("UPDATE workspace.blobs SET state='retired',retired_at=now() WHERE id=$1", [row.blob_id]);
+    await tx.query("UPDATE workspace.workspaces SET used_bytes=used_bytes-$2,file_count=file_count-1 WHERE id=$1", [id, row.size_bytes]);
+    await this.audit(tx, actor, id, "file.deleted", { version: String(row.blob_id), sizeBytes: Number(row.size_bytes) });
+    await recordChange(tx, id, filename, before, null, origin);
+    return true;
   }
   async collectOne() {
     return this.db.transaction(async tx => {

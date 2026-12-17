@@ -28,6 +28,7 @@ export class StudioRepository {
       if (data.tools.some(tool => !base.tools.includes(tool)) || new Set(data.tools).size !== data.tools.length)
         throw new CatalogError(403, "FORBIDDEN");
       const candidate = AgentDefinition.parse({ id, version: data.expectedVersion + 1,
+        ...(data.compatibleFrom ? { compatibleFrom: data.compatibleFrom } : {}),
         name: data.name, description: data.description, systemPrompt: data.systemPrompt,
         model: base.model, execution: base.execution, tools: data.tools, skills: data.skills,
         ...(data.skillLibrary ? { skillLibrary: data.skillLibrary } : {}),

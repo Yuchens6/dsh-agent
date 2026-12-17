@@ -10,7 +10,8 @@ export async function enqueueSummary(tx:Sql,workspaceId:string,path:string,versi
     "SET version=EXCLUDED.version,state='pending',summary=NULL,partial=false,attempts=0,lease_id=NULL,lease_until=NULL,available_at=now(),updated_at=now() WHERE workspace.file_summaries.version<>EXCLUDED.version",[workspaceId,path,version]);
 }
 export class FileSummaries {
-  constructor(private db:Database,private blobs:BlobStore){}
+  constructor(private db: Database, private blobs: BlobStore,
+    private changed?: (workspace: string, path: string) => Promise<void>) {}
   async claim(){
     const row=await this.db.transaction(async tx=>{
       await tx.query("UPDATE workspace.file_summary_attempts SET state='unknown',finished_at=now() WHERE state='running' AND started_at<now()-interval '2 minutes'");
@@ -40,7 +41,7 @@ export class FileSummaries {
   async finish(input:unknown){
     const data=FileSummaryFinish.parse(input);
     if(data.text && (!data.text.isWellFormed() || data.text.includes("\0")))throw new WorkspaceError(400,"INVALID_REQUEST");
-    return this.db.transaction(async tx=>{
+    const result = await this.db.transaction(async tx=>{
       const attempt=(await tx.query("SELECT * FROM workspace.file_summary_attempts WHERE lease_id=$1 AND workspace_id=$2 AND version=$3 FOR UPDATE",[data.leaseId,data.workspaceId,data.version])).rows[0];
       if(!attempt)throw new WorkspaceError(409,"LEASE_LOST");
       if(attempt.state==='ready' || attempt.state==='failed'){
@@ -54,5 +55,7 @@ export class FileSummaries {
         [data.workspaceId,data.path,data.version,data.leaseId,data.state,data.state==='ready'?data.text:null]);
       return {accepted:changed.rows.length>0};
     });
+    if (result.accepted) void this.changed?.(data.workspaceId, data.path).catch(() => {});
+    return result;
   }
 }

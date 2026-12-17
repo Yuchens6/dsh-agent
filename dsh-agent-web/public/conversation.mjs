@@ -22,3 +22,20 @@ export function submitFirstMessage(draft, content, api, maxCharacters = 32000,at
     }).finally(() => { draft.inFlight = null; });
   return draft.inFlight;
 }
+
+// The preflight is read-only. Freeze the exact choice alongside the key before the first POST.
+export async function submitNextMessage(attempt, api, decide) {
+  const path = `/sessions/${attempt.session}`;
+  if (!attempt.body) {
+    const plan = await api(path + "/upgrade");
+    if (plan.sessionId !== attempt.session) throw new Error("会话已切换，请重新发送。");
+    if (plan.idle === false) throw new Error("上一轮仍在处理或同步结果，请稍后再发送。");
+    const action = plan.targetVersion === plan.fromVersion ? "keep" :
+      plan.compatible ? "upgrade" : await decide(plan);
+    if (action !== "upgrade" && action !== "keep") return null;
+    attempt.body = { content: attempt.content,
+      ...(attempt.attachmentIds.length ? { attachmentIds: [...attempt.attachmentIds] } : {}),
+      versionChoice: { ...plan, action } };
+  }
+  return api(path + "/messages", "POST", structuredClone(attempt.body), attempt.key);
+}

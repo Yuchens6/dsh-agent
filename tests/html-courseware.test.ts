@@ -418,15 +418,23 @@ Courseware.bindControls(slideRoot, { omega: 2.0 }, state => {
 
     assert.equal(parsed.result.slideCount, 3);
     assert.equal(parsed.result.interactiveSlides, 2);
+    assert.equal(parsed.result.cleanedFragments, 3);
     assert.equal(parsed.result.file.path, "courseware/harmonic-motion.html");
     assert.equal(parsed.result.file.mediaType, HTML_COURSEWARE_MEDIA_TYPE);
-    // Verify compiled bundle exceeds the 65,536-byte WriteTextFile cap cleanly!
+    // Verify compiled bundle exceeds 65,536 bytes cleanly!
     assert.ok(
       parsed.result.file.sizeBytes > 65_536,
-      `Expected compiled HTML (${parsed.result.file.sizeBytes} bytes) to exceed 64 KiB text cap`,
+      `Expected compiled HTML (${parsed.result.file.sizeBytes} bytes) to exceed 64 KiB`,
     );
 
-    // Idempotent replay with same scope + arguments returns identical version without extra blob write
+    // Verify all 3 intermediate slides/*.html fragments were automatically cleaned from workspace.files!
+    const remainingWorkspaceFiles = await repository.list(alice, workspace.id, { limit: 20 });
+    assert.deepEqual(
+      remainingWorkspaceFiles.items.map(f => f.path),
+      ["courseware/harmonic-motion.html"],
+    );
+
+    // Idempotent replay with same scope + arguments STILL returns identical version even after fragments were cleaned!
     const putsBeforeReplay = blobs.puts;
     const replayRes = await app.inject({
       method: "POST",
@@ -440,10 +448,28 @@ Courseware.bindControls(slideRoot, { omega: 2.0 }, state => {
     assert.equal(replayParsed.result.ok, true);
     if (replayParsed.result.ok) {
       assert.equal(replayParsed.result.file.version, parsed.result.file.version);
+      assert.equal(replayParsed.result.cleanedFragments, 0);
     }
     assert.equal(blobs.puts, putsBeforeReplay);
 
-    // Stale slide version check -> 409 VERSION_CONFLICT
+    // A new draft can reuse the original path. The old receipt must leave both
+    // the current file and its newer session association intact.
+    const replacement = await repository.write(alice, workspace.id, {
+      path: s1.path, expectedVersion: null, content: "<h1>New draft</h1>",
+    }, undefined, scope);
+    const later = await app.inject({ method: "POST", url: "/execution/v1/tools", payload: callPayload });
+    assert.equal(later.statusCode, 200, later.body);
+    assert.equal(later.json().result.cleanedFragments, 0);
+    assert.equal((await repository.read(alice, workspace.id, s1.path)).version, replacement.version);
+    const links = await repository.sessionFiles(alice, workspace.id, sessionId, { limit: 20 });
+    assert.equal(links.items.find(item => item.path === s1.path)?.lastVersion, replacement.version);
+
+    // Stale slide version check -> 409 VERSION_CONFLICT on an uncleaned fragment
+    const tempSlide = await repository.write(alice, workspace.id, {
+      path: "slides/temp-stale.html",
+      expectedVersion: null,
+      content: "<div class='cw-slide-inner'><h1>Temp</h1></div>",
+    });
     const staleBuilder = coursewareBuilder(repository);
     await assert.rejects(
       () =>
@@ -451,7 +477,7 @@ Courseware.bindControls(slideRoot, { omega: 2.0 }, state => {
           {
             ...buildArgs,
             outputPath: "courseware/stale.html",
-            slides: [{ ...buildArgs.slides[0]!, version: randomUUID() }],
+            slides: [{ id: "temp", title: "Temp", kind: "cover", path: tempSlide.path, version: randomUUID() }],
           },
           scope,
           async () => {},
@@ -459,6 +485,7 @@ Courseware.bindControls(slideRoot, { omega: 2.0 }, state => {
         ),
       (err: { status?: number; code?: string }) => err.status === 409 && err.code === "VERSION_CONFLICT",
     );
+    await repository.delete(alice, workspace.id, tempSlide.path, tempSlide.version);
 
     // Download & summaryText verification
     const downloaded = DownloadFile.parse(
@@ -480,10 +507,13 @@ Courseware.bindControls(slideRoot, { omega: 2.0 }, state => {
     assert.ok(extracted.content.includes("幻灯片 3:"));
     assert.ok(!extracted.content.includes("Courseware.setupCanvas"));
 
-    // Session file tree registration check
+    // The deliverable and the new draft remain. The other two original fragments have no stale links.
     const sessionFiles = await repository.sessionFiles(alice, workspace.id, sessionId, { limit: 20 });
-    const htmlEntry = sessionFiles.items.find(item => item.path === "courseware/harmonic-motion.html");
-    assert.ok(htmlEntry);
+    assert.deepEqual(
+      sessionFiles.items.map(item => item.path),
+      ["courseware/harmonic-motion.html", s1.path],
+    );
+    const htmlEntry = sessionFiles.items[0]!;
     assert.equal(htmlEntry.current?.mediaType, HTML_COURSEWARE_MEDIA_TYPE);
 
     // Run-control workspaceCapability & authorizeWorkspace check for definition with only ["courseware.build"]
@@ -544,6 +574,58 @@ Courseware.bindControls(slideRoot, { omega: 2.0 }, state => {
   } finally {
     await pg.close();
   }
+});
+
+test("Workspace cleans only generated slide versions from the current session and attempt", async t => {
+  const { pg, db } = await serviceDatabase("workspace");
+  t.after(() => pg.close());
+  const repository = new WorkspaceRepository(db, new MemoryBlobs());
+  const workspace = await repository.ensure(alice);
+  const scope: WorkspaceAuthorization = {
+    actor: alice, workspaceId: workspace.id, runId: randomUUID(), sessionId: randomUUID(),
+    attempt: 1, leaseId: randomUUID(), workerId: "worker-1", tool: "courseware.build",
+    leaseExpiresAt: new Date(Date.now() + 120_000).toISOString(),
+  };
+  const app = createWorkspaceApp({
+    repository, ready: async () => {},
+    authenticate: async () => ({ service: "dsh-agent-api", actor: alice }),
+    authorizeExecution: async (_header, tool) => ({ ...scope, tool }),
+  });
+  t.after(() => app.close());
+  const content = '<div class="cw-slide-inner"><h1>课程导学</h1></div>';
+  const write = (path: string, origin?: WorkspaceAuthorization, expectedVersion: string | null = null) =>
+    repository.write(alice, workspace.id, { path, content, expectedVersion }, undefined, origin);
+  const user = await write("slides/user.html");
+  const older = await write("slides/previous.html", { ...scope, runId: randomUUID() });
+  const other = await write("slides/shared.html", { ...scope, sessionId: randomUUID(), runId: randomUUID() });
+  const previousAttempt = await write("slides/retry.html", { ...scope, attempt: 2 });
+  const source = await write("slides/source.html");
+  const edited = await write(source.path, scope, source.version);
+  const reference = await write("resources/lesson.html", scope);
+  const keep = await write("slides/keep.html", scope);
+  const generated = await write("slides/generated.html", scope);
+  const sources = [user, older, other, previousAttempt, edited, reference, keep, generated];
+  for (const [i, file] of sources.entries()) {
+    const response = await app.inject({
+      method: "POST", url: "/execution/v1/tools",
+      payload: { tool: "courseware.build", arguments: {
+        title: "课程导学", outputPath: `courseware/lesson-${i}.html`, expectedVersion: null,
+        theme: { mode: "dark", background: "#0F172A", surface: "#1E293B", ink: "#F8FAFC", inkMuted: "#94A3B8", accent: "#38BDF8" },
+        slides: [{ id: "cover", title: "课程导学", kind: "cover", path: file.path, version: file.version }],
+        cleanFragments: file !== keep,
+      } },
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.json().result.ok, true, response.body);
+    assert.equal(response.json().result.cleanedFragments, file === generated ? 1 : 0, file.path);
+    if (file !== generated) assert.equal((await repository.read(alice, workspace.id, file.path)).version, file.version);
+  }
+  const links = await repository.sessionFiles(alice, workspace.id, scope.sessionId, { limit: 30 });
+  assert.equal(links.items.find(item => item.path === older.path)?.lastVersion, older.version);
+  assert.equal(links.items.some(item => item.path === generated.path), false);
+  const files = await repository.list(alice, workspace.id, { limit: 30 });
+  assert.equal(files.items.some(item => item.path === generated.path), false);
+  assert.equal((await repository.get(alice, workspace.id)).usedBytes, files.items.reduce((sum, f) => sum + f.sizeBytes, 0));
 });
 
 test("HTML courseware DSH runtime loop: loads inline skill, self-heals JS syntax error on ok=false, and compiles final .html", async t => {
@@ -747,8 +829,10 @@ test("HTML courseware DSH runtime loop: loads inline skill, self-heals JS syntax
   assert.ok(progressEvents.some(p => p.kind === "tool" && p.tool === "courseware.build"));
   assert.match(JSON.stringify(requests[3]), /SCRIPT_SYNTAX_ERROR/);
 
-  const listed = await repository.list(alice, workspace.id, { prefix: "courseware", limit: 10 });
-  assert.equal(listed.items.length, 1);
-  assert.equal(listed.items[0]!.path, "courseware/self-healed.html");
+  const listed = await repository.list(alice, workspace.id, { limit: 10 });
+  assert.deepEqual(
+    listed.items.map(f => f.path),
+    ["courseware/self-healed.html"],
+  );
   assert.equal(listed.items[0]!.mediaType, HTML_COURSEWARE_MEDIA_TYPE);
 });

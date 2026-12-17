@@ -5,7 +5,7 @@
       "rules": [
         {
           "alert": "DshScrapeFailed",
-          "expr": "max by (job) (up{job=~\"dsh-(chat|workspace|run-control)\"}) == 0",
+          "expr": "max by (job) (up{job=~\"dsh-(chat|workspace|run-control)(-business)?\"}) == 0",
           "for": "2m",
           "labels": {
             "severity": "critical"
@@ -78,6 +78,83 @@
           },
           "annotations": {
             "summary": "DSH 对象回收存在持续积压"
+          }
+        },
+        {
+          "alert": "DshBrokerCapacity60",
+          "expr": "max by (job) (dsh_chat_broker_usage_percent) >= 60 and max by (job) (dsh_chat_broker_usage_percent) < 80",
+          "for": "2m",
+          "labels": {
+            "severity": "info"
+          },
+          "annotations": {
+            "summary": "DSH 任务流已使用至少 60% 容量"
+          }
+        },
+        {
+          "alert": "DshBrokerCapacity80",
+          "expr": "max by (job) (dsh_chat_broker_usage_percent) >= 80 and max by (job) (dsh_chat_broker_usage_percent) < 90",
+          "for": "1m",
+          "labels": {
+            "severity": "warning"
+          },
+          "annotations": {
+            "summary": "DSH 任务流已使用至少 80% 容量"
+          }
+        },
+        {
+          "alert": "DshBrokerCapacity90",
+          "expr": "max by (job) (dsh_chat_broker_usage_percent) >= 90 and max by (job) (dsh_chat_broker_usage_percent) < 95",
+          "for": "30s",
+          "labels": {
+            "severity": "critical"
+          },
+          "annotations": {
+            "summary": "DSH 任务流已使用至少 90% 容量"
+          }
+        },
+        {
+          "alert": "DshBrokerCapacity95",
+          "expr": "max by (job) (dsh_chat_broker_usage_percent) >= 95",
+          "for": "0s",
+          "labels": {
+            "severity": "critical"
+          },
+          "annotations": {
+            "summary": "DSH 任务流已使用至少 95% 容量"
+          }
+        },
+        {
+          "alert": "DshBrokerGateClosed",
+          "expr": "max by (job) (dsh_chat_broker_blocked) > 0",
+          "for": "30s",
+          "labels": {
+            "severity": "critical"
+          },
+          "annotations": {
+            "summary": "DSH 新消息因消息代理积压或探测超时被限流"
+          }
+        },
+        {
+          "alert": "DshBrokerStale",
+          "expr": "max by (job) (dsh_chat_broker_probe_stale) > 0",
+          "for": "30s",
+          "labels": {
+            "severity": "critical"
+          },
+          "annotations": {
+            "summary": "DSH 消息代理探测持续失败"
+          }
+        },
+        {
+          "alert": "DshBrokerReplicaLoss",
+          "expr": "max by (job) (dsh_chat_broker_missing_replicas) > 0",
+          "for": "30s",
+          "labels": {
+            "severity": "critical"
+          },
+          "annotations": {
+            "summary": "DSH 消息流副本离线或未追平"
           }
         }
       ]

@@ -1,0 +1,16 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: dsh-agent-runtime-hpa, namespace: agent-platform }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: dsh-agent-runtime-dsh }
+  minReplicas: 2
+  maxReplicas: 12
+  metrics:
+    - type: External
+      external:
+        metric: { name: dsh_requested_slots }
+        target: { type: AverageValue, averageValue: "1" }
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 900
+      policies: [{ type: Pods, value: 1, periodSeconds: 180 }]

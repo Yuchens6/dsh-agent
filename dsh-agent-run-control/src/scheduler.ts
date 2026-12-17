@@ -1,3 +1,4 @@
+import type { ExecutionPool } from "@dsh-agent/contracts";
 import { randomUUID } from "node:crypto";
 import type { Sql } from "./database.js";
 
@@ -89,6 +90,7 @@ async function selectCandidate(
   affinitySeconds: number,
   skippedRunIds: string[],
   skippedTenants: string[],
+  pool: ExecutionPool,
 ): Promise<Record<string, unknown> | null> {
   const candidate = await tx.query<Record<string, unknown>>(
     "WITH user_load AS MATERIALIZED (" +
@@ -101,7 +103,7 @@ async function selectCandidate(
     "SELECT r.* FROM run_control.runs r " +
     "LEFT JOIN user_load u ON u.tenant_id = r.tenant_id AND u.owner_uid = r.owner_uid " +
     "LEFT JOIN tenant_load t ON t.tenant_id = r.tenant_id " +
-    "WHERE r.state = 'queued' " +
+    "WHERE r.state = 'queued' AND ($8::text = 'mixed' OR r.execution_pool = $8) " +
       "AND NOT (r.id = ANY($6::uuid[])) " +
       "AND NOT (r.tenant_id = ANY($7::text[])) " +
       "AND COALESCE(u.n, 0) < $1 AND COALESCE(t.n, 0) < $2 " +
@@ -132,6 +134,7 @@ async function selectCandidate(
       workerId,
       skippedRunIds,
       skippedTenants,
+      pool,
     ],
   );
   return candidate.rows[0] ?? null;
@@ -236,6 +239,7 @@ export async function claimNextRun(
   config: SchedulerConfig,
   dispatch: DispatchLimits,
   affinitySeconds: number,
+  pool: ExecutionPool = "mixed",
 ): Promise<Record<string, unknown> | null> {
   await ensureActiveSlots(tx, config.maxActive);
 
@@ -262,6 +266,7 @@ export async function claimNextRun(
       affinitySeconds,
       skippedRunIds,
       skippedTenants,
+      pool,
     );
     if (!chosen) break;
 

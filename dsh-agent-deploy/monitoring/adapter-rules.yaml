@@ -1,0 +1,22 @@
+# Merge into the prometheus-adapter config, not a Kubernetes resource.
+rules:
+  - seriesQuery: 'dsh_http_in_flight{job="dsh-stream",namespace!="",pod!=""}'
+    resources:
+      overrides:
+        namespace: { resource: namespace }
+        pod: { resource: pod }
+    name: { matches: "^dsh_http_in_flight$", as: "dsh_stream_in_flight" }
+    metricsQuery: 'max by (<<.GroupBy>>) (dsh_http_in_flight{job="dsh-stream",<<.LabelMatchers>>})'
+externalRules:
+  - seriesQuery: 'dsh_chat_broker_requests_pending{namespace!=""}'
+    resources:
+      overrides:
+        namespace: { resource: namespace }
+    name: { matches: "^dsh_chat_broker_requests_pending$", as: "dsh_pending_requests" }
+    metricsQuery: 'max by (namespace) (dsh_chat_broker_requests_pending{<<.LabelMatchers>>} and on(namespace,instance) (dsh_chat_broker_probe_stale == 0) and on(namespace,instance) (dsh_chat_broker_guard_enabled == 1))'
+  - seriesQuery: 'dsh_run_control_runs_queued{namespace!=""}'
+    resources:
+      overrides:
+        namespace: { resource: namespace }
+    name: { matches: "^dsh_run_control_runs_queued$", as: "dsh_requested_slots" }
+    metricsQuery: 'max by (namespace) (dsh_run_control_runs_queued{<<.LabelMatchers>>}) + max by (namespace) (dsh_run_control_runs_running{<<.LabelMatchers>>})'

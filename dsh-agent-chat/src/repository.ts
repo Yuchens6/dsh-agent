@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import type { SessionUpgrade, UpgradeCandidate, VersionChoice } from "@dsh-agent/contracts";
 import { traceparent } from "@dsh-agent/observability";
 import { createHash } from "node:crypto";
 import { v7 as uuid } from "uuid";
@@ -29,18 +31,25 @@ const message = (r: Record<string, unknown>): Message => ({
   content: String(r.content), createdAt: timestamp(r.created_at),
 });
 export interface ChatRepositoryOptions {
+  upgrades?: {
+    candidate(actor: Principal, ref: DefinitionReference): Promise<UpgradeCandidate>;
+    settled(actor: Principal, sessionId: string): Promise<{ digest: string | null }>;
+  };
   /** Number of NATS run request shards (1 preserves legacy single subject). */
   runRequestShards?: number;
   /** Dedicated background database pool for outbox/audit delivery loops. */
   backgroundDb?: Database;
+  checkBroker?: () => void;
   /** Optional end-to-end queue backpressure guard checked before accepting new messages. */
   checkQueueBackpressure?: (actor: Principal) => Promise<void>;
 }
 
 export class ChatRepository {
   readonly projects: ProjectRepository;
+  private readonly upgrades: ChatRepositoryOptions["upgrades"];
   private readonly bgDb: Database;
   private readonly runRequestShards: number;
+  private readonly checkBroker?: () => void;
   private readonly checkQueueBackpressure?: (actor: Principal) => Promise<void>;
   constructor(
     private db: Database,
@@ -50,12 +59,14 @@ export class ChatRepository {
     options: ChatRepositoryOptions = {},
   ) {
     validateAdmission(admission);
+    this.upgrades = options.upgrades;
     this.projects = new ProjectRepository(db, ensureProjectWorkspace);
     this.bgDb = options.backgroundDb ?? db;
     this.runRequestShards = options.runRequestShards ?? 1;
     if (!Number.isInteger(this.runRequestShards) || this.runRequestShards < 1 || this.runRequestShards > 256) {
       throw new Error("Invalid runRequestShards configuration");
     }
+    this.checkBroker = options.checkBroker;
     this.checkQueueBackpressure = options.checkQueueBackpressure;
   }
   private async binding(actor: Principal, definition?: DefinitionReference, projectId?: string) {
@@ -121,6 +132,8 @@ export class ChatRepository {
       const target = await tx.query("SELECT * FROM chat.conversation_messages WHERE id=$1 AND session_id=$2 AND role='user'",
         [messageId, id]);
       if (!target.rows[0]) throw new ChatError(404, "NOT_FOUND");
+      const binding = { workspaceId: conversation.workspace_id, agentDefinitionId: conversation.agent_definition_id,
+        agentDefinitionVersion: Number(target.rows[0].agent_definition_version ?? conversation.agent_definition_version) };
       if(mode==="native"){
         const attachmentMessages:NonNullable<ExecutionContext["attachmentMessages"]>=[];
         let after:unknown=null,size=0;
@@ -132,7 +145,7 @@ export class ChatRepository {
         }while(true);
         return ExecutionContext.parse({sessionId:id,messageId,historyMode:"native",messages:[message(target.rows[0])],attachmentMessages,truncated:false,
           ...(attachmentMessages.length?{attachmentScope:attachmentScope(actor)}:{}),
-          binding:{workspaceId:conversation.workspace_id,agentDefinitionId:conversation.agent_definition_id,agentDefinitionVersion:Number(conversation.agent_definition_version)}});
+          binding });
       }
       const messages: Message[] = [];
       let cursor: unknown = null, bytes = 2;
@@ -156,8 +169,7 @@ export class ChatRepository {
       }
       return ExecutionContext.parse({ sessionId: id, messageId, messages, truncated: false,
         ...(messages.some(m=>m.attachments?.length)?{attachmentScope:attachmentScope(actor)}:{}),
-        binding: { workspaceId: conversation.workspace_id, agentDefinitionId: conversation.agent_definition_id,
-          agentDefinitionVersion: Number(conversation.agent_definition_version) } });
+        binding });
     });
   }
   async appendAssistant(actor: Principal, id: string, input: unknown) {
@@ -183,7 +195,7 @@ export class ChatRepository {
     });
   }
   private async event(tx: Sql, actor: Principal, id: string, subjectId: string,
-    eventType: "conversation.created.v1" | "conversation.message.accepted.v1", traceId: string) {
+    eventType: "conversation.created.v1" | "conversation.message.accepted.v1", traceId: string, definitionId?: string) {
     await this.audit(tx, actor, id, subjectId, eventType === "conversation.created.v1" ? "session.created" : "message.accepted");
     const envelope = {
       eventId: uuid(), eventType, occurredAt: new Date().toISOString(),
@@ -194,7 +206,7 @@ export class ChatRepository {
     await tx.query("INSERT INTO chat.conversation_outbox(event_id,session_id,subject,envelope) VALUES($1,$2,$3,$4)",
       [envelope.eventId, id, "agent.events." + actor.tenantId + "." + actor.uid + "." + id, JSON.stringify(envelope)]);
     if (eventType === "conversation.message.accepted.v1") {
-      const command = { ...envelope, eventId: uuid() };
+      const command = { ...envelope, eventId: uuid(), payload: { messageId: subjectId, definitionId } };
       await tx.query("INSERT INTO chat.conversation_outbox(event_id,session_id,subject,envelope) VALUES($1,$2,$3,$4)",
         [command.eventId, id, runRequestSubject(id, this.runRequestShards), JSON.stringify(command)]);
     }
@@ -244,6 +256,7 @@ export class ChatRepository {
       [actor.tenantId, actor.uid, key])).rows[0];
     if (prior) return replay(this.db, prior);
     // Check downstream queue backpressure before provisioning or opening write transaction.
+    this.checkBroker?.();
     await this.checkQueueBackpressure?.(actor);
     // Provisioning is idempotent per user and stays outside the chat transaction / row locks.
     const binding = await this.binding(actor, data.definition, data.projectId);
@@ -260,11 +273,66 @@ export class ChatRepository {
       }
       const id = String(row.id);
       await this.event(tx, actor, id, id, "conversation.created.v1", traceId);
-      const first = await this.sendInTransaction(tx, actor, id, data.content, key, traceId,data.attachmentIds);
+      const first = await this.sendInTransaction(tx, actor, id, data.content, key, traceId, data.attachmentIds, true);
       return { session: session(row), message: first };
     });
   }
-  async send(actor: Principal, id: string, content: string, key: string, traceId: string,attachmentIds?:string[]) {
+  async upgrade(actor: Principal, id: string) {
+    return this.db.transaction(async tx => {
+      const current = session(await this.own(tx, actor, id, true));
+      if (current.archived) throw new ChatError(409, "INVALID_STATE");
+      return this.plan(tx, actor, current);
+    });
+  }
+
+  // Caller holds the conversation lock. No new message or projection can interleave.
+  private async plan(tx: Sql, actor: Principal, current: Session): Promise<SessionUpgrade> {
+    if (!this.upgrades) throw new ChatError(503, "DEPENDENCY_UNAVAILABLE");
+    const ref = { id: current.agentDefinitionId, version: current.agentDefinitionVersion };
+    const candidate = await this.upgrades.candidate(actor, ref);
+    if (candidate.definitionId !== ref.id || candidate.fromVersion !== ref.version || candidate.targetVersion < ref.version)
+      throw new ChatError(503, "DEPENDENCY_UNAVAILABLE");
+    let idle: boolean | null = null;
+    if (candidate.targetVersion > ref.version) {
+      // A published outbox row isn't evidence that Run Control has consumed it.
+      // Compare all accepted IDs with the monotonic set of settled IDs, without a page limit.
+      const { rows } = await tx.query(
+        "SELECT encode(sha256(convert_to(string_agg(id::text,'' ORDER BY id),'UTF8')),'hex') AS digest " +
+        "FROM chat.conversation_messages WHERE session_id=$1 AND role='user'", [current.id]);
+      const digest = rows[0]!.digest;
+      idle = digest === null || digest === (await this.upgrades.settled(actor, current.id)).digest;
+    }
+    return { ...candidate, sessionId: current.id, idle };
+  }
+
+  private async chooseVersion(tx: Sql, actor: Principal, current: Session, choice?: VersionChoice) {
+    // Legacy embedded repositories without service clients can only retain their binding.
+    if (!this.upgrades && !choice) return current.agentDefinitionVersion;
+    const plan = await this.plan(tx, actor, current);
+    if (choice) {
+      const { action, ...expected } = choice;
+      if (!isDeepStrictEqual(expected, plan) || (action === "upgrade" && plan.idle !== true))
+        throw new ChatError(409, "VERSION_CONFLICT");
+    }
+    if (!plan.idle || (choice ? choice.action === "keep" : !plan.compatible)) return current.agentDefinitionVersion;
+
+    // Freeze legacy rows from mixed-version writers before advancing the session.
+    await tx.query("UPDATE chat.conversation_messages SET agent_definition_version=$2 " +
+      "WHERE session_id=$1 AND role='user' AND agent_definition_version IS NULL", [current.id, plan.fromVersion]);
+    const latest = await this.upgrades!.candidate(actor, { id: plan.definitionId, version: plan.fromVersion });
+    if (!isDeepStrictEqual({ ...latest, sessionId: current.id, idle: true }, plan))
+      throw new ChatError(409, "VERSION_CONFLICT");
+    const updated = await tx.query("UPDATE chat.conversations SET agent_definition_version=$2, revision=revision+1 " +
+      "WHERE id=$1 AND agent_definition_version=$3 AND agent_definition_version<$2 RETURNING revision",
+      [current.id, plan.targetVersion, plan.fromVersion]);
+    if (!updated.rows.length) throw new ChatError(409, "VERSION_CONFLICT");
+    await this.audit(tx, actor, current.id, current.id, "session.updated", {
+      revision: Number(updated.rows[0]!.revision), archived: false,
+    });
+    return plan.targetVersion;
+  }
+
+  async send(actor: Principal, id: string, content: string, key: string, traceId: string, attachmentIds?: string[], choice?: VersionChoice) {
     // Allow idempotent replays through even when downstream queue backpressure is active.
     if (this.checkQueueBackpressure) {
       const prior = await this.db.query(
@@ -275,11 +343,12 @@ export class ChatRepository {
         await this.checkQueueBackpressure(actor);
       }
     }
-    return this.db.transaction(tx => this.sendInTransaction(tx, actor, id, content, key, traceId,attachmentIds));
+    return this.db.transaction(tx => this.sendInTransaction(tx, actor, id, content, key, traceId, attachmentIds, false, choice));
   }
-  private async sendInTransaction(tx: Sql, actor: Principal, id: string, content: string, key: string, traceId: string,attachmentIds?:string[]) {
+  private async sendInTransaction(tx: Sql, actor: Principal, id: string, content: string, key: string, traceId: string,
+    attachmentIds?: string[], first = false, choice?: VersionChoice) {
       const conversation = await this.own(tx, actor, id, true);
-      const requestHash = hash({ content,...(attachmentIds?.length?{attachmentIds}:{}) });
+      const requestHash = hash({ content, ...(attachmentIds?.length ? { attachmentIds } : {}), ...(choice ? { versionChoice: choice } : {}) });
       const old = await tx.query(
         "SELECT * FROM chat.conversation_messages WHERE session_id=$1 AND tenant_id=$2 AND owner_uid=$3 AND idempotency_key=$4",
         [id, actor.tenantId, actor.uid, key]);
@@ -289,14 +358,17 @@ export class ChatRepository {
       }
       // 归档阻止新消息，已经接受的消息重放、在途回答投影和历史读取继续有效。
       if (conversation.archived) throw new ChatError(409, "INVALID_STATE");
+      this.checkBroker?.();
+      const version = first ? Number(conversation.agent_definition_version)
+        : await this.chooseVersion(tx, actor, session(conversation), choice);
       await admitMessage(tx,actor,id,this.admission);
       const attachments=attachmentIds?.length?await resolveAttachments(tx,actor,attachmentIds):[];
       const { rows } = await tx.query(
-        "INSERT INTO chat.conversation_messages(id,session_id,tenant_id,owner_uid,role,content,idempotency_key,request_hash,attachments) " +
-        "VALUES($1,$2,$3,$4,'user',$5,$6,$7,$8) RETURNING *",
-        [uuid(), id, actor.tenantId, actor.uid, content, key, requestHash,JSON.stringify(attachments)]);
+        "INSERT INTO chat.conversation_messages(id,session_id,tenant_id,owner_uid,role,content,idempotency_key,request_hash,attachments,agent_definition_version) " +
+        "VALUES($1,$2,$3,$4,'user',$5,$6,$7,$8,$9) RETURNING *",
+        [uuid(), id, actor.tenantId, actor.uid, content, key, requestHash, JSON.stringify(attachments), version]);
       for(const attachment of attachments)await tx.query("INSERT INTO chat.message_attachments(session_id,message_id,attachment_id) VALUES($1,$2,$3)",[id,rows[0]!.id,attachment.id]);
-      await this.event(tx, actor, id, String(rows[0]!.id), "conversation.message.accepted.v1", traceId);
+      await this.event(tx, actor, id, String(rows[0]!.id), "conversation.message.accepted.v1", traceId, String(conversation.agent_definition_id));
       return message(rows[0]!);
   }
   async publishBatch(publish: (subject: string, event: PublicEvent) => Promise<void>) {

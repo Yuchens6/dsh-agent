@@ -1,3 +1,4 @@
+import { nativeBroker, throughput } from "./throughput.mjs";
 // Native Windows deployment helper. Secrets stay in the ACL-restricted .local/native directory.
 import { readFile, writeFile, mkdir, access, unlink } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -36,7 +37,7 @@ const grants = {
   knowledge: "RUN_CONTROL_KNOWLEDGE_SECRET KNOWLEDGE_RUN_CONTROL_SECRET",
   web: "WEB_SESSION_ENCRYPTION_KEY",
 };
-const urls = { api:["chat","workspace","catalog","run-control","quota","audit"], chat:["workspace","catalog","audit"],
+const urls = { api:["chat","workspace","catalog","run-control","quota","audit"], chat:["workspace","catalog","audit","run-control"],
   workspace:["run-control","audit"], "run-control":["chat","catalog","quota","audit"], "runtime-dsh":["run-control","workspace","knowledge"], knowledge:["run-control"] };
 const dbPrefixes = {chat:"CHAT",workspace:"WORKSPACE",catalog:"CATALOG_READ","run-control":"RUN_CONTROL",quota:"QUOTA",audit:"AUDIT_WRITER",web:"WEB"};
 async function nativeEnv() { return parseEnv(await readFile(resolve(state,".env"),"utf8")); }
@@ -58,11 +59,11 @@ export async function serviceEnvironment(name) {
   for(const key of grants[name].split(" ").filter(Boolean)) { assert.ok(config.secrets[key],`Missing ${key}`); env[key] = config.secrets[key]; }
   for(const service of urls[name] ?? []) env[service.toUpperCase().replaceAll("-","_")+"_URL"] = origin(service);
   if (dbPrefixes[name]) env.DATABASE_URL = native[dbPrefixes[name]+"_DATABASE_URL"];
+  const cacheFile = resolve(state,"redis-cache.json");
+  const cache = await exists(cacheFile) ? await json(cacheFile) : {};
   // Only data services receive Redis credentials. Explicit native .env settings override
   // portable Redis configuration; no provider keys are passed to the cache helper.
   if ((dbPrefixes[name] && name !== "web") || name === "knowledge") {
-    const cacheFile = resolve(state,"redis-cache.json");
-    const cache = await exists(cacheFile) ? await json(cacheFile) : {};
     for (const key of ["DB_CACHE_ENABLED", "DB_CACHE_TTL_MS", "DB_CACHE_MAX_ENTRIES", "DB_CACHE_MAX_BYTES", "DB_CACHE_MAX_ENTRY_BYTES",
       "DB_CACHE_REDIS_URL", "DB_CACHE_ENCRYPTION_KEY", "DB_CACHE_NAMESPACE", "DB_CACHE_L1_ENABLED", "DB_CACHE_L1_TTL_MS", "DB_CACHE_REDIS_TIMEOUT_MS"])
       if (native[key] !== undefined || cache[key] !== undefined) env[key] = native[key] ?? cache[key];
@@ -72,7 +73,6 @@ export async function serviceEnvironment(name) {
   if (name === "web") Object.assign(env,{API_URL:origin("api"),STREAM_URL:origin("stream"),IAM_ISSUER:issuer,WEB_ORIGIN:"http://localhost:3000",IAM_CLIENT_ID:"agent-web"});
   if (name === "web" && config.emailLoginEnabled) env.IAM_EMAIL_CLIENT_ID = "agent-web-email";
   if (["api","stream"].includes(name)) Object.assign(env,{IAM_ISSUER:issuer,IAM_JWKS_URL:issuer+"/protocol/openid-connect/certs",IAM_AUDIENCE:"agent-platform"});
-  if (["stream","chat","run-control"].includes(name)) env.NATS_URL = "nats://127.0.0.1:4222";
   if (name === "workspace") for(const key of ["S3_ENDPOINT","S3_REGION","S3_BUCKET","S3_ACCESS_KEY","S3_SECRET_KEY"]) env[key] = native[key];
   if(name==="workspace" && await exists(resolve(root,".tools/ppt-workflow/venv/Scripts/python.exe"))){
     env.PPT_WORKFLOW_SOURCE=native.PPT_WORKFLOW_SOURCE||resolve(root,"PPT-Workflow");
@@ -118,9 +118,10 @@ export async function serviceEnvironment(name) {
       break;
     }
     const provider = await model();
-    Object.assign(env,{DEEPSEEK_API_KEY:provider.key,DEEPSEEK_BASE_URL:provider.base,RUNTIME_ENABLED:"true",WORKER_ID:"native-local-"+randomUUID(),RUNTIME_CONCURRENCY:"1",RUNTIME_MAX_TOOL_CALLS:"1000",RUNTIME_MODEL_MAX_RETRIES:"1"});
+    Object.assign(env,{DEEPSEEK_API_KEY:provider.key,DEEPSEEK_BASE_URL:provider.base,RUNTIME_ENABLED:"true",WORKER_ID:"native-local-"+randomUUID(),RUNTIME_CONCURRENCY:"2",RUNTIME_MAX_TOOL_CALLS:"1000",RUNTIME_MODEL_MAX_RETRIES:"1"});
   }
   if (name === "knowledge") Object.assign(env,{KNOWLEDGE_SOURCES_FILE:resolve(state,"knowledge-sources.json"),KNOWLEDGE_DATABASE_URL:native.KNOWLEDGE_READ_DATABASE_URL,KNOWLEDGE_DB_POOL_MAX:"2",KNOWLEDGE_DB_MAX_WAITING:"8",KNOWLEDGE_MAX_IN_FLIGHT:"8"});
+  throughput(name, env, native, cache, config.secrets);
   return env;
 }
 async function runNode(relative, args=[], extra={}) {
@@ -256,7 +257,11 @@ async function serve(name) {
 }
 async function initStreams() {
   const config = await settings();
-  await runNode("dsh-agent-deploy/init-stream.mjs",[],{NATS_URL:"nats://127.0.0.1:4222",NATS_TOKEN:config.secrets.NATS_TOKEN});
+  const native = await nativeEnv();
+  await runNode("dsh-agent-deploy/init-stream.mjs", [], {
+    ...nativeBroker(native, config.secrets),
+    ...(native.NATS_REPLICAS ? { NATS_REPLICAS: native.NATS_REPLICAS } : {}),
+  });
   console.log("NATS JetStream streams ready");
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -264,9 +269,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const [action,arg] = process.argv.slice(2);
     if(action === "configure") await configure(arg);
     else if(action === "migrate") await migrate();
-    else if(action === "seed") { await seed(); await publishPreset("illustrated-agent.v4.json"); await publishPreset("html-courseware-agent.v1.json"); if ((await settings()).studioEnabled) await runNode("dsh-agent-deploy/native/ppt-plugin.mjs",["--publish"]); else await publishPreset("ppt-agent.v2.json"); }
+    else if(action === "seed") { await seed(); await publishPreset("illustrated-agent.v4.json"); await runNode("dsh-agent-deploy/native/html-courseware.mjs", ["--publish"]); if ((await settings()).studioEnabled) await runNode("dsh-agent-deploy/native/ppt-plugin.mjs",["--publish"]); else await publishPreset("ppt-agent.v2.json"); }
     else if(action === "publish-illustrated") await publishPreset("illustrated-agent.v4.json");
-    else if(action === "publish-courseware") await publishPreset("html-courseware-agent.v1.json");
+    else if(action === "publish-courseware") await runNode("dsh-agent-deploy/native/html-courseware.mjs", ["--publish"]);
+    else if(action === "broker-mode") console.log((await nativeEnv()).NATS_URL ? "external" : "local");
     else if(action === "streams") await initStreams();
     else if(action === "default") await setDefault(arg);
     else if(action === "serve") await serve(arg);

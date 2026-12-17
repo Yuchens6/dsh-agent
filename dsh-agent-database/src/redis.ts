@@ -24,7 +24,8 @@ local ttl=redis.call('PTTL',KEYS[1])
 if ttl<0 then redis.call('PEXPIRE',KEYS[1],tonumber(ARGV[1])); ttl=tonumber(ARGV[1]) end
 return {c,ttl}`;
 
-export function redisCache(url: string, options: { timeoutMs?: number; retryMs?: number; maxInFlight?: number } = {}): SharedCache {
+type RedisOptions = { timeoutMs?: number; retryMs?: number; maxInFlight?: number };
+export function redisCommands(url: string, options: RedisOptions = {}) {
   const timeoutMs = options.timeoutMs ?? 200, retryMs = options.retryMs ?? 5000, maxInFlight = options.maxInFlight ?? 64;
   for (const n of [timeoutMs, retryMs, maxInFlight]) if (!Number.isSafeInteger(n) || n < 1) throw new Error("Invalid Redis limits");
   const makeClient = () => createClient({ url, RESP: 2, disableClientInfo: true, disableOfflineQueue: true, commandsQueueMaxLength: maxInFlight,
@@ -61,6 +62,11 @@ export function redisCache(url: string, options: { timeoutMs?: number; retryMs?:
       throw new Error("Shared cache unavailable");
     } finally { if (timer) clearTimeout(timer); active--; }
   }
+  return { command, close() { closed = true; if (client) discard(client); } };
+}
+
+export function redisCache(url: string, options: RedisOptions = {}): SharedCache {
+  const { command, close } = redisCommands(url, options);
   return {
     async get(key, maxBytes) {
       const result = await observed("redis.get", () => command<[Buffer | null, number]>(["EVAL", readScript, "1", key, String(maxBytes)]), {"db.system.name":"redis"});
@@ -68,7 +74,7 @@ export function redisCache(url: string, options: { timeoutMs?: number; retryMs?:
       return { bytes: result[0], ttlMs: result[1] };
     },
     async set(key, bytes, ttlMs) { await observed("redis.set", () => command(["SET", key, bytes, "PX", String(ttlMs)]), {"db.system.name":"redis"}); },
-    close() { closed = true; if (client) discard(client); },
+    close,
   };
 }
 

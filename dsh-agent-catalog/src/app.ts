@@ -85,6 +85,10 @@ export function createCatalogApp(options: {
       return options.studio.publish(actor, req.body);
     });
     routes.get("/definitions/default", async req => options.repository.getDefault(actors.get(req)!));
+    routes.get("/definitions/:id/versions/:version/upgrade", async req => {
+      const params = z.object({ id: IdentityId, version: z.coerce.number().int().positive() }).parse(req.params);
+      return options.repository.upgradeCandidate(actors.get(req)!, params.id, params.version);
+    });
     routes.get("/definitions/:id/versions/:version", async req => {
       const params = z.object({ id: IdentityId, version: z.coerce.number().int().positive() }).parse(req.params);
       return options.repository.get(actors.get(req)!, params.id, params.version);

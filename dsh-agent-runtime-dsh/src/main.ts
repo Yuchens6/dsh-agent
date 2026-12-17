@@ -1,3 +1,7 @@
+import { toolLimits } from "./tool-limits.js";
+import { ExecutionPool } from "@dsh-agent/contracts";
+import { schedulerWake } from "./wake.js";
+import { modelGate } from "./model-gate.js";
 import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
@@ -16,6 +20,10 @@ import { discoverModelCatalog } from "./model-catalog.js";
 import {loadVisualModel,visualRequest} from "@dsh-agent/ppt/visual-model";
 import { imageProvider } from "./image-provider.js";
 const env = z.object({
+  RUNTIME_POOL: ExecutionPool.default("mixed"),
+  SCHEDULER_NATS_URL: z.string().optional(),
+  SCHEDULER_NATS_TOKEN: z.string().optional(),
+  LIVE_PREVIEW: z.enum(["true","false"]).default("true"),
   RUNTIME_ENABLED: z.enum(["true", "false"]).default("false"),
   DSH_SESSION_ROOT:z.string().refine(isAbsolute,"DSH_SESSION_ROOT must be absolute").optional(),
   DSH_ATTACHMENT_ROOT:z.string().min(1).optional(),
@@ -51,7 +59,7 @@ const visual = process.env.DSH_PPT_VISUAL_CONFIG ? await loadVisualModel(process
 }) : undefined;
 const app = Fastify({ logController: requestLogging(), logger: true });
 instrumentHttp(app, "dsh-agent-runtime-dsh");
-const client = runtimeClient({ runControlUrl: env.RUN_CONTROL_URL, workspaceUrl: env.WORKSPACE_URL,
+const client = runtimeClient({ pool: env.RUNTIME_POOL, livePreview: env.LIVE_PREVIEW === "true", runControlUrl: env.RUN_CONTROL_URL, workspaceUrl: env.WORKSPACE_URL,
   knowledgeUrl: env.KNOWLEDGE_URL,
   generateImage: imageProvider(process.env, undefined, usage => { app.log.info({ imageUsage: usage }, "Image generation usage recorded"); }),
   reviewImage: visual ? visualRequest(visual) : undefined,
@@ -65,13 +73,36 @@ app.get("/health/ready", async (_req, reply) => reply.code(affinityHealthy && he
 await app.listen({ host: env.HOST, port: env.PORT });
 const loop = (async () => {
   if (env.RUNTIME_ENABLED !== "true") { app.log.info("Runtime disabled; no tasks will be claimed"); return; }
+  const gate = modelGate(env.RUNTIME_CONCURRENCY), toolLimit = toolLimits();
+  const wake = env.SCHEDULER_NATS_URL && env.SCHEDULER_NATS_TOKEN
+    ? await schedulerWake(env.SCHEDULER_NATS_URL, env.SCHEDULER_NATS_TOKEN, env.RUNTIME_POOL, env.WORKER_ID)
+      .catch(() => { app.log.warn("Wake channel unavailable, using polling"); return undefined; })
+    : undefined;
   const pool = residentExecutor({ apiKey: env.DEEPSEEK_API_KEY!, baseUrl: base.href, maxToolCalls: env.RUNTIME_MAX_TOOL_CALLS, modelRetry, modelCatalog,
     sessionRoot:env.DSH_SESSION_ROOT!,attachmentRoot:env.DSH_ATTACHMENT_ROOT,maxSessions:env.RUNTIME_HOT_SESSIONS,idleMs:env.RUNTIME_SESSION_IDLE_SECONDS*1000,maxRssBytes:env.RUNTIME_SESSION_MAX_RSS_MB*1024*1024 });
   const affinity=maintainSessionAffinity(client.renewSessions,pool,stop.signal,value=>{affinityHealthy=value;});
-  try{await runSlots({concurrency:env.RUNTIME_CONCURRENCY,signal:stop.signal,claim:signal=>affinityHealthy?client.claim(signal):Promise.resolve(null),
-    execute:(claim,signal)=>executeClaim(client,claim,pool.execute,signal,{heartbeatMs:5000,maxToolCalls:env.RUNTIME_MAX_TOOL_CALLS}),
-    health:(slot,value)=>{healthy[slot]=value;if(!value)app.log.warn("Run acquisition failed; no execution retry performed");}});
-  }finally{stop.abort();await affinity;await pool.close();}
+  try {
+    await runSlots({
+      concurrency: env.RUNTIME_CONCURRENCY,
+      signal: stop.signal,
+      idleMs: wake ? 5000 : 1000,
+      wait: wake ? (ms, signal) => wake.wait(affinityHealthy ? ms : 250, signal) : undefined,
+      claim: signal => affinityHealthy ? client.claim(signal) : Promise.resolve(null),
+      execute: (claim, signal) => executeClaim(client, claim, pool.execute, signal, {
+        heartbeatMs: 5000, modelGate: gate, toolLimit, maxToolCalls: env.RUNTIME_MAX_TOOL_CALLS,
+      }),
+      health(slot, value) {
+        healthy[slot] = value;
+        if (!value) app.log.warn("Run acquisition failed; no execution retry performed");
+      },
+    });
+  } finally {
+    stop.abort();
+    await affinity;
+    await pool.close();
+    await wake?.close();
+    gate.close();
+  }
 })();
 async function shutdown() { if (stop.signal.aborted) return; stop.abort(); await loop; await app.close(); }
 process.once("SIGTERM", () => void shutdown()); process.once("SIGINT", () => void shutdown());

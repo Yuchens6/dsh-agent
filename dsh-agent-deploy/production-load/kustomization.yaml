@@ -1,0 +1,50 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: agent-platform
+resources:
+  - ../production
+patches:
+  - patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: dsh-agent-config
+        namespace: agent-platform
+      data:
+        RUN_REQUEST_SHARDS: "16"
+        CHAT_BROKER_GUARD: "true"
+  - target: { kind: Deployment, name: dsh-agent-stream }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OBS_METRICS_SECRET
+          valueFrom:
+            secretKeyRef: { name: dsh-agent-stream-metrics, key: OBS_METRICS_SECRET }
+  - target: { kind: HorizontalPodAutoscaler, name: dsh-agent-stream-hpa }
+    patch: |-
+      - op: replace
+        path: /spec/maxReplicas
+        value: 16
+      - op: add
+        path: /spec/metrics/-
+        value:
+          type: Pods
+          pods:
+            metric: { name: dsh_stream_in_flight }
+            target: { type: AverageValue, averageValue: "700" }
+      - op: add
+        path: /spec/behavior
+        value:
+          scaleDown:
+            stabilizationWindowSeconds: 600
+            policies: [{ type: Pods, value: 1, periodSeconds: 120 }]
+  - target: { kind: HorizontalPodAutoscaler, name: dsh-agent-run-control-hpa }
+    patch: |-
+      - op: add
+        path: /spec/metrics/-
+        value:
+          type: External
+          external:
+            metric: { name: dsh_pending_requests }
+            target: { type: AverageValue, averageValue: "100" }

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SignJWT } from "jose";
+import { readFile } from "node:fs/promises";
+import { AgentDefinition, StartedConversation } from "@dsh-agent/contracts";
 import { createWorkspaceApp } from "../dsh-agent-workspace/src/app.js";
 import { WorkspaceRepository } from "../dsh-agent-workspace/src/repository.js";
 import { serviceVerifier as workspaceVerifier } from "../dsh-agent-workspace/src/auth.js";
@@ -69,7 +71,7 @@ test("HTTP: API → Chat → Workspace/Catalog 绑定、隔离、版本钉住和
     headers: { ...headers, authorization: "Bearer " + await iam.token(otherTenant) } });
   assert.equal(unauthorizedTenant.statusCode, 503, "未获定义授权时不创建可运行会话");
   assert.equal((await db.query("SELECT * FROM chat.conversations")).rows.length, 1);
-  await catalogRepo.publish({ ...definition, version: 2 }, alice.tenantId, true);
+  await catalogRepo.publishPreset({ ...definition, name: "Updated default" }, alice.tenantId);
   assert.equal((await api.inject(create)).json().agentDefinitionVersion, 1);
   const newer = await api.inject({ ...create, headers: { ...headers, "idempotency-key": "provision-session-002" } });
   assert.equal(newer.json().agentDefinitionVersion, 2);
@@ -77,6 +79,33 @@ test("HTTP: API → Chat → Workspace/Catalog 绑定、隔离、版本钉住和
   const definitions = await api.inject({ url: "/api/v1/definitions", headers });
   assert.equal(definitions.statusCode, 200, definitions.body);
   assert.equal(definitions.json().items.length, 2);
+  // The courseware card follows its newest grant independently of the tenant default.
+  const preset = AgentDefinition.parse(JSON.parse(await readFile("dsh-agent-catalog/definitions/html-courseware-agent.v1.json", "utf8")));
+  const { latestDefinitions } = await import(new URL("../dsh-agent-web/public/model.mjs", import.meta.url).href);
+  const { conversationDraft, submitFirstMessage } = await import(new URL("../dsh-agent-web/public/conversation.mjs", import.meta.url).href);
+  async function startFromCard() {
+    const page = await api.inject({ url: "/api/v1/definitions", headers });
+    const item = latestDefinitions(page.json().items).find((candidate: { id: string }) => candidate.id === preset.id);
+    return StartedConversation.parse(await submitFirstMessage(conversationDraft(item), "生成课件",
+      async (path: string, method: "POST", payload: object, key: string) => {
+        const response = await api.inject({ method, url: "/api/v1" + path, headers: { ...headers, "idempotency-key": key }, payload });
+        assert.equal(response.statusCode, 202, response.body);
+        return response.json();
+      }));
+  }
+  await catalogRepo.publishPreset(preset, alice.tenantId);
+  const first = await startFromCard();
+  assert.equal(first.session.agentDefinitionVersion, 1);
+  const update = { ...preset, name: "新版课件" };
+  assert.equal((await catalogRepo.publishPreset(update, alice.tenantId)).version, 2);
+  assert.equal((await catalogRepo.publishPreset(update, alice.tenantId)).version, 2);
+  assert.equal((await catalogRepo.getDefault(alice)).id, definition.id);
+  assert.equal((await startFromCard()).session.agentDefinitionVersion, 2);
+  assert.equal((await catalogRepo.get(alice, first.session.agentDefinitionId, first.session.agentDefinitionVersion)).version, 1);
+  await catalogRepo.revoke(alice.tenantId, preset.id, 2);
+  await assert.rejects(catalogRepo.publishPreset(update, alice.tenantId), /NOT_FOUND/);
+  await assert.rejects(catalogRepo.get(alice, preset.id, 2), /NOT_FOUND/);
+
   await catalog.close();
   assert.equal((await api.inject(create)).statusCode, 201, "旧幂等请求不依赖定义中心");
   assert.equal((await api.inject({ ...create, headers: { ...headers, "idempotency-key": "provision-session-003" } })).statusCode, 503);

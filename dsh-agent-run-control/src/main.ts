@@ -1,3 +1,7 @@
+import { brokerOptions } from "@dsh-agent/contracts";
+import { maintainEvents } from "@dsh-agent/database";
+import { previewCache } from "@dsh-agent/database";
+import { previewIngress } from "./preview.js";
 import { z } from "zod";
 import { flushTelemetry, observed } from "@dsh-agent/observability";
 import { assertDistinctKeyrings, parseShardList } from "@dsh-agent/contracts";
@@ -7,7 +11,8 @@ import { postgres } from "./database.js";
 import { RunRepository } from "./repository.js";
 import { createRunControlApp } from "./app.js";
 import { authenticators } from "./auth.js";
-import { consumeWithSessionOrder, openShardedConsumers, processRequest } from "./consumer.js";
+import { requestWorkers } from "./request-workers.js";
+import { openRequestConsumer, processRequest } from "./consumer.js";
 import { executionClient } from "./execution-client.js";
 import { workspaceCapabilitySigner, workspaceServiceVerifier } from "./workspace-auth.js";
 import { supportClient } from "./support-client.js";
@@ -18,14 +23,15 @@ const env = z.object({
   DATABASE_URL: z.string().min(1),
   API_RUN_CONTROL_SECRET: z.string().min(1),
   RUNTIME_RUN_CONTROL_SECRET: z.string().min(1),
-  NATS_URL: z.url(),
+  NATS_URL: z.string().min(1),
   NATS_TOKEN: z.string().min(1),
   PORT: z.coerce.number().int().default(8080),
   HOST: z.enum(["127.0.0.1", "0.0.0.0"]).default("0.0.0.0"),
   RUN_LEASE_SECONDS: z.coerce.number().int().positive().default(30),
   RUN_SESSION_AFFINITY_SECONDS: z.coerce.number().int().min(10).max(600).default(30),
   RUN_TIMEOUT_SECONDS: z.coerce.number().int().positive().max(3600).default(120),
-  RUN_MAX_ACTIVE: z.coerce.number().int().positive().max(1000).default(64),
+  RUN_MAX_ACTIVE: z.coerce.number().int().positive().max(100000).default(64),
+  RUN_HEAVY_DEFINITIONS: z.string().default("ppt-workflow-agent,ppt-agent,presentation-draft-agent,html-courseware-agent"),
   CHAT_URL: z.url(),
   CATALOG_URL: z.url(),
   RUN_CONTROL_CHAT_SECRET: z.string().min(1),
@@ -71,7 +77,7 @@ assertDistinctKeyrings([
 
 const assignedShards = parseShardList(env.RUN_CONSUMER_SHARDS, env.RUN_CONSUMER_SHARD_COUNT);
 const { db, backgroundDb, close, snapshot } = postgres(env.DATABASE_URL);
-const nc = await connect({ servers: env.NATS_URL, token: env.NATS_TOKEN, timeout: 3000, maxReconnectAttempts: -1 });
+const nc = await connect(brokerOptions(env.NATS_URL, env.NATS_TOKEN));
 const js = jetstream(nc, { timeout: 3000 });
 const repository = new RunRepository(
   db,
@@ -79,11 +85,14 @@ const repository = new RunRepository(
   { userActive: env.RUN_USER_ACTIVE, tenantActive: env.RUN_TENANT_ACTIVE, agingSeconds: env.RUN_AGING_SECONDS },
   env.RUN_SESSION_AFFINITY_SECONDS,
   backgroundDb,
+  new Set(env.RUN_HEAVY_DEFINITIONS.split(",").map(v => v.trim()).filter(Boolean)),
+  (pool, owner) => nc.publish("agent.scheduler.ready." + (owner ? "worker." + owner : pool)),
 );
 const auth = authenticators(
   env.API_RUN_CONTROL_SECRET,
   env.RUNTIME_RUN_CONTROL_SECRET,
   env.CHAT_RUN_CONTROL_CAPACITY_SECRET,
+  env.RUN_CONTROL_CHAT_SECRET,
 );
 const execution = executionClient({
   chatUrl: env.CHAT_URL,
@@ -99,13 +108,15 @@ const support = supportClient({
 });
 
 let stopping = false;
-let consuming = false;
 const stopped = new AbortController();
-let activeConsumers: Awaited<ReturnType<typeof openShardedConsumers>> = [];
+const retention = maintainEvents(backgroundDb, "run_control", stopped.signal, () => app.log.warn("Event cleanup deferred"));
 
+const checkpoints = previewCache();
 const app = createRunControlApp({
+  preview: previewIngress(db, nc, checkpoints),
   repository,
   authenticateApi: auth.api,
+  authenticateChat: auth.chat,
   authenticateWorker: auth.worker,
   authenticateCapacity: auth.capacity,
   logger: true,
@@ -124,49 +135,23 @@ const app = createRunControlApp({
       }
     : {}),
   ready: async () => {
-    if (!consuming || nc.isClosed()) throw new Error("Consumer unavailable");
-    const result = await db.query("SELECT version FROM run_control.schema_migrations WHERE version=12");
+    if (!consumers.ready() || nc.isClosed()) throw new Error("Consumer unavailable");
+    const result = await db.query("SELECT version FROM run_control.schema_migrations WHERE version=13");
     if (!result.rows.length) throw new Error("Missing migration");
     await nc.flush();
   },
 });
 
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-const consumerTask = (async () => {
-  while (!stopping) {
-    try {
-      activeConsumers = await openShardedConsumers(nc, {
-        shardCount: env.RUN_CONSUMER_SHARD_COUNT,
-        shards: assignedShards,
-        maxAckPending: env.RUN_CONSUMER_MAX_ACK_PENDING,
-        includeLegacy: env.RUN_CONSUMER_INCLUDE_LEGACY === "true",
-      });
-      if (stopping) {
-        for (const handle of activeConsumers) void handle.messages.close().catch(() => undefined);
-        break;
-      }
-      consuming = true;
-      await Promise.all(
-        activeConsumers.map(handle =>
-          consumeWithSessionOrder(
-            handle.messages,
-            env.RUN_CONSUMER_MAX_ACK_PENDING,
-            message => processRequest(repository, message),
-            () => app.log.warn({ shard: handle.label }, "Run admission failed; request remains retryable"),
-            () => stopping,
-          ),
-        ),
-      );
-    } catch {
-      if (!stopping) app.log.warn("Run request consumer unavailable; reconnect scheduled");
-    } finally {
-      consuming = false;
-      for (const handle of activeConsumers) void handle.messages.close().catch(() => undefined);
-      activeConsumers = [];
-    }
-    if (!stopping) await pause(2000);
-  }
-})();
+const consumers = requestWorkers({
+  shardCount: env.RUN_CONSUMER_SHARD_COUNT,
+  shards: assignedShards,
+  maxAckPending: env.RUN_CONSUMER_MAX_ACK_PENDING,
+  includeLegacy: env.RUN_CONSUMER_INCLUDE_LEGACY === "true",
+}, stopped.signal,
+  binding => openRequestConsumer(nc, binding),
+  message => processRequest(repository, message),
+  (shard, reason) => app.log.warn({ shard }, reason),
+);
 
 const supportTask = backgroundWorkers(
   env.RUN_DELIVERY_WORKERS,
@@ -210,9 +195,10 @@ async function stop() {
   if (stopping) return;
   stopping = true;
   stopped.abort();
-  for (const handle of activeConsumers) void handle.messages.close().catch(() => undefined);
   await app.close();
-  await Promise.all([consumerTask, projections, publisher, sweeper, supportTask]);
+  await retention;
+  await Promise.all([consumers.done, projections, publisher, sweeper, supportTask]);
+  checkpoints?.close();
   await nc.drain();
   await close();
   await flushTelemetry();

@@ -17,7 +17,7 @@
 
 平台现已取消单文件文本大小上限（`workspace.write` / `workspace.read` / `PUT /file` / `file_changes` 均不再限制 64 KiB，仅受工作区总存储配额约束，Agent 亦可直接读写任意体积的文本或 `.html` 文件）。在此基础上，采用按页分片 + `courseware.build` 编译架构兼具以下优势：
 
-1. **大幅节省输出 Token 与局部修改成本**：`slides/01-*.html` 每页仅需输出 `3～15 KiB` 业务内容（并在前端「文件变更」面板保留清晰的逐行 Git Diff），1920×1080 缩放外壳、HiDPI Canvas 适配、声明式交互引擎与打印样式由 `courseware.build` 确定性注入；当某页脚本出现语法错误或用户要求微调第 4 页交互参数时，只需重写对应单页片段并毫秒级重编译。
+1. **大幅节省输出 Token 与局部修改成本，且构建后自动清理中间分片**：生成阶段 `slides/01-*.html` 每页仅需输出 `3～15 KiB` 业务内容，1920×1080 缩放外壳、HiDPI Canvas 适配、声明式交互引擎与打印样式由 `courseware.build` 确定性注入；当静态校验返回 `ok: false` 时保留分片供单页定向修复，当 `ok: true` 时，Workspace 默认仅清理本次构建引用的 `slides/*.html` 临时文本分片。会话关联须匹配当前版本和运行，且从创建至当前版本的全部写入均须来自本次运行的同一次尝试。版本变化、来源不明或设置 `cleanFragments: false` 时保留文件和关联。仅在实际删除成功后移除匹配的会话关联，`cleanedFragments` 返回本次清理数。
 2. **服务端确定性静态质量门禁**：在产物落盘前自动完成 WCAG 对比度审查、零外部 CDN/网络请求纯净性校验、V8 语法静态解析与跨页 CSS/JS 沙盒隔离，避免交付白屏或报错页面。
 3. **严格维持 Web 同源安全隔离**：所有生成的 `.html` 课件继续遵循平台 `Content-Disposition: attachment` 与 `X-Content-Type-Options: nosniff` 附件下载策略，不在平台已登录 Web 同源下直接渲染不可信模型脚本；用户从「会话文件树」一键下载后即可在任意浏览器中 100% 离线打开交互。
 
@@ -48,4 +48,4 @@
   - [repository.ts](file:///d:/code/dsh/dsh-agent-run-control/src/repository.ts)（Run-Control 工作区令牌授权）与 [engine.ts](file:///d:/code/dsh/dsh-agent-runtime-dsh/src/engine.ts)（`courseware_build` 工具暴露）。
 - **Agent 定义与本地发布脚本**：
   - [html-courseware-agent.v1.json](file:///d:/code/dsh/dsh-agent-catalog/definitions/html-courseware-agent.v1.json)（零预设风格推导系统提示词 + 内联技能 `interactive-courseware-kit`）。
-  - [html-courseware.mjs](file:///d:/code/dsh/dsh-agent-deploy/native/html-courseware.mjs)（执行 `node dsh-agent-deploy/native/html-courseware.mjs --publish` 即可发布至本地 Catalog）。
+  - [html-courseware.mjs](file:///d:/code/dsh/dsh-agent-deploy/native/html-courseware.mjs)（构建服务后执行 `node dsh-agent-deploy/native/html-courseware.mjs --publish`）。课件卡片按最新授权版本新建会话。若租户尚无默认定义或默认定义已是课件，发布新版会同步更新租户默认版本。其他默认定义保持不变。已有会话沿用绑定版本，只有显式撤权才移除该版本的执行授权。

@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { z } from "zod";
 import * as c from "../dist/index.js";
-const names = ["Principal", "CreateProject", "UpdateProject", "Project", "ProjectPage", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SendMessage", "Message",
+const names = ["Principal", "CreateProject", "UpdateProject", "Project", "ProjectPage", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SessionUpgrade", "SendMessage", "Message",
   "NativeImageRef", "NativeFileRef", "UploadedAttachment", "ImageUpload", "AttachmentUpload", "AttachmentPage", "AttachmentConfig", "MessagePage", "Subscription", "ErrorEnvelope", "PublicEvent", "Workspace", "FileMetadata", "SessionFilePage", "FileChangePage", "FileDiff", "SkillCallPage", "PointsBalance", "PointsLedgerPage",
   "TextFile", "WriteTextFile", "FilePage", "DeleteFileResult", "AgentDefinition", "DefinitionPage", "StudioPublish", "StudioState", "Run", "RunPage", "UpdateSession", "QuotaUsage", "AuditPage", "ModelUsageSummary", "WorkflowProgress", "SkillUpload", "SkillUpdate", "SkillRevision", "SkillSummary", "SkillDetail", "SkillPage"];
 const schemas = Object.fromEntries(names.map(name => {
@@ -111,6 +111,8 @@ const document = {
     "/api/v1/sessions/{sessionId}": { parameters: [id], get: operation("Session"), patch: operation("Session", 200, {
       requestBody: { required: true, ...json("UpdateSession") }, description: "标题修改、归档和恢复；expectedRevision 是读取到的修订号，冲突返回 409；归档不取消已接受任务。" }) },
     "/api/v1/sessions/{sessionId}/history": { parameters: [id], get: operation("MessagePage", 200, { parameters: page }) },
+    "/api/v1/sessions/{sessionId}/upgrade": { parameters: [id], get: operation("SessionUpgrade", 200, {
+      description: "只读检查当前版本与同智能体最新授权版本。没有新版本时 idle 为 null。升级须空闲，未声明兼容时需确认。发送时将响应加 action (upgrade 或 keep) 作为 versionChoice，条件变化返回 409。取消无需请求。旧客户端仅自动升级兼容版本。" }) },
     "/api/v1/sessions/{sessionId}/messages": { parameters: [id],
       post: operation("Message", 202, { parameters: [key], requestBody: { required: true, ...json("SendMessage") },
         description:"202 仅表示消息与运行请求已持久化。按认证主体跨副本限制新消息频率与未投递积压；429/503 应按 Retry-After（重试等待时间）退避并复用原幂等键，不能立即无限重试。" }) },
@@ -133,8 +135,8 @@ const document = {
 await writeFile(new URL("../openapi.json", import.meta.url), JSON.stringify(document, null, 2) + "\n");
 
 // 内部执行协议独立成文档，不能据此在公网网关创建路由。
-const internalNames = ["PptWorkflowExchange","PptWorkflowProgress","ImageReferences","ImageReferencePixels","RunLease", "RunInputRequest", "SessionRenewal", "SessionOwnership", "ClaimResult", "FinishRun", "ExecutionContext", "ExecutionInput", "AssistantResult", "AssistantMessage", "PresentationOperation", "PresentationProgress", "PresentationJobInput", "PresentationJobPoll", "PresentationJobStatus",
-  "WorkspaceCapability", "WorkspaceAuthorizationRequest", "WorkspaceAuthorization", "WorkspaceToolCall", "WorkspaceToolResult", "WorkspaceExecutionResult", "WorkerUsageReport", "WorkerProgress", "UsageRecorded", "ImageOperation", "ImagePrepared",
+const internalNames = ["SettledMessages", "UpgradeCandidate", "PptWorkflowExchange","PptWorkflowProgress","ImageReferences","ImageReferencePixels","RunLease", "RunInputRequest", "SessionRenewal", "SessionOwnership", "ClaimResult", "FinishRun", "ExecutionContext", "ExecutionInput", "AssistantResult", "AssistantMessage", "PresentationOperation", "PresentationProgress", "PresentationJobInput", "PresentationJobPoll", "PresentationJobStatus",
+  "WorkspaceCapability", "WorkspaceAuthorizationRequest", "WorkspaceAuthorization", "WorkspaceToolCall", "WorkspaceToolResult", "WorkspaceExecutionResult", "WorkerUsageReport", "ClaimOptions", "WorkerPreview", "WorkerProgress", "UsageRecorded", "ImageOperation", "ImagePrepared",
   "KnowledgeAuthorizationRequest", "KnowledgeAuthorization", "KnowledgeToolCall", "KnowledgeToolResult", "WorkspaceRunReference", "KnowledgeSources", "KnowledgeSourceAuthorization"];
 const internalSchemas = { ...schemas, ...Object.fromEntries(internalNames.map(name => {
   const schema = z.toJSONSchema(c[name], { target: "draft-2020-12" }); delete schema.$schema;
@@ -147,11 +149,19 @@ const internal = {
     description: "worker 与 authorization 路径位于运行控制服务；execution/sessions 位于会话服务；execution/tools 位于工作区服务。不同签发者、受众和独立密钥，严禁公开代理。" },
   security: [{ workerAuth: [] }],
   paths: {
-    "/worker/v1/claim": { post: operation("ClaimResult") },
+    "/internal/v1/settled-messages": { get: operation("SettledMessages", 200, {
+      parameters: [{ ...id, in: "query" }], security: [{ chatServiceAuth: [] }],
+      description: "运行控制返回本会话终态且已完成必要投影的用户消息标识集合摘要。" }) },
+    "/internal/v1/definitions/{id}/versions/{version}/upgrade": { get: operation("UpgradeCandidate", 200, {
+      parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } },
+        { in: "path", name: "version", required: true, schema: { type: "integer", minimum: 1 } }],
+      security: [{ chatServiceAuth: [] }], description: "定义中心核验原版本授权并返回同智能体最新授权版本与兼容判定。" }) },
+    "/worker/v1/claim": { post: operation("ClaimResult", 200, { requestBody: { ...body("ClaimOptions"), required: false } }) },
     "/worker/v1/runs/{runId}/knowledge-capability": { parameters: [workerId], post: operation("WorkspaceCapability", 200, { requestBody: body("RunLease"), description: "知识专用能力令牌，独立受众和密钥，不可替代工作区能力。需有效租约和允许知识检索的冻结定义。" }) },
     "/authorization/v1/knowledge": { post: operation("KnowledgeAuthorization", 200, { security: [{ knowledgeServiceAuth: [] }], requestBody: body("KnowledgeAuthorizationRequest"), description: "核验知识工具、源标识、当前工作流步骤和在线租约。知识服务还须检查用户对源的显式授权。" }) },
     "/authorization/v1/knowledge-sources": { post: operation("KnowledgeSourceAuthorization", 200, { security: [{ knowledgeServiceAuth: [] }], requestBody: body("WorkspaceRunReference"), description: "仅向知识服务返回有效租约对应主体和冻结定义的候选源，用于启动前过滤。此元数据接口不授予任何步骤执行或检索权限。" }) },
-    "/worker/v1/runs/{runId}/progress": { parameters: [workerId], post: operation("UsageRecorded", 200, { requestBody: body("WorkerProgress"), description: "有效租约下持久化受控状态/正文预览；同序号同正文幂等，冲突或跳号拒绝。每运行最多4096条、1MiB正文；不含内部推理或工具参数。" }) },
+    "/worker/v1/runs/{runId}/preview": { parameters: [workerId], post: operation("UsageRecorded", 200, { requestBody: body("WorkerPreview"), description: "短期正文预览。有效执行租约与当前模型调用校验，不推进可靠进度序号。" }) },
+    "/worker/v1/runs/{runId}/progress": { parameters: [workerId], post: operation("UsageRecorded", 200, { requestBody: body("WorkerProgress"), description: "有效租约下持久化受控状态/正文预览；同序号同正文幂等，冲突或跳号拒绝。每运行最多4096条、32MiB正文；不含内部推理或工具参数。" }) },
     "/worker/v1/runs/{runId}/usage": { parameters: [workerId], post: operation("UsageRecorded", 200, { requestBody: body("WorkerUsageReport"), description: "开始调用必须持有有效租约；最终计量允许同一执行身份在租约失效后补报已经开始的调用，不恢复执行权限。同一调用最终数据不可改写。" }) },
     "/worker/v1/runs/{runId}/input": { parameters: [workerId], post: operation("ExecutionInput", 200, { requestBody: body("RunInputRequest") }) },
     "/worker/v1/sessions/renew":{post:operation("SessionOwnership",200,{requestBody:body("SessionRenewal"),description:"续租执行节点已持有的活跃会话归属；不能抢占他人或已过期归属。"})},
@@ -183,6 +193,7 @@ const internal = {
       get:operation("ExecutionContext",200,{security:[{runControlAuth:[]}],description:"仅返回当前用户消息、授权绑定与截至本消息的附件元数据；旧文本仅首次迁入原生会话时使用完整历史接口。"})},
   }, components: { schemas: internalSchemas, securitySchemes: {
     workerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "执行服务签发，受众为运行控制；主体为执行节点。" },
+    chatServiceAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "Chat 签发，按服务使用独立受众和密钥，携带已验证主体。" },
     runControlAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "运行控制签发，受众为会话服务；携带经授权的用户主体。" },
     workspaceServiceAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT", description: "工作区服务签发，独立授权查询凭据，执行器不可持有。" },
     presentationServiceAuth: {type:"http",scheme:"bearer",bearerFormat:"JWT",description:"仅工作区服务持有的演示文稿服务专用签名密钥；30秒有效期。"},

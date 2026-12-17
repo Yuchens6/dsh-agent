@@ -1,3 +1,6 @@
+import { sharedSource } from "../dsh-agent-stream/src/shared-source.js";
+import { previewSubject } from "@dsh-agent/contracts";
+import { schedulerWake } from "../dsh-agent-runtime-dsh/src/wake.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
@@ -98,6 +101,39 @@ test("真实 JetStream: 事件续传与隔离、任务消费重启去重、结�
     subscriptions.push(bobSub);
     const bobEvent = await next(bobSub[Symbol.asyncIterator]());
     assert.equal((bobEvent.event as { ownerUid: string }).ownerUid, bob.uid);
+    const priorCount = (await manager.streams.info("DSH_EVENTS")).state.consumer_count;
+    const shared = await sharedSource(nc);
+    try {
+      const viewers = await Promise.all(Array.from({length: 20}, () => shared.source.open(alice,session.id,first.sequence)));
+      assert.equal((await manager.streams.info("DSH_EVENTS")).state.consumer_count, priorCount+1);
+      const readers = viewers.map(s => s[Symbol.asyncIterator]());
+      for (const reader of readers) {
+        assert.deepEqual(await next(reader), second);
+        assert.deepEqual(await next(reader), live);
+      }
+      const accepted = PublicEvent.parse(live.event);
+      const preview = PublicEvent.parse({ ...accepted, eventType:"run.output.preview.v2",payload:{
+        runId:accepted.subjectId,messageId:accepted.subjectId,attempt:1,call:1,sequence:1,offset:0,text:"实时🌏",checkpoint:true,
+      } });
+      nc.publish(previewSubject(session.id),JSON.stringify({...preview,ownerUid:bob.uid}));
+      nc.publish(previewSubject(session.id),JSON.stringify(preview));
+      for (const reader of readers) {
+        const item = await next(reader);
+        assert.equal(item.transient,true);
+        assert.deepEqual(item.event,preview);
+      }
+      await js.publish("agent.events."+alice.tenantId+"."+alice.uid+"."+session.id,JSON.stringify(accepted));
+      for (const reader of readers) assert.deepEqual((await next(reader)).event,accepted);
+      await Promise.all(viewers.map(s=>s.close()));
+    } finally { await shared.close(); }
+    const wake = await schedulerWake("nats://127.0.0.1:"+port,"","standard","worker");
+    try {
+      const started = Date.now();
+      const notified = wake.wait(3000, new AbortController().signal);
+      const timer = setInterval(() => nc.publish("agent.scheduler.ready.standard"), 40);
+      try { await notified; } finally { clearInterval(timer); }
+      assert.ok(Date.now()-started < 2500);
+    } finally { await wake.close(); }
     await manager.streams.purge("DSH_EVENTS");
     await assert.rejects(source.open(alice, session.id, first.sequence), CursorExpired);
     for (const item of subscriptions) await item.close();

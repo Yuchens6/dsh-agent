@@ -155,7 +155,18 @@ export const AttachmentConfig=z.object({enabled:z.boolean(),maxFileBytes:z.numbe
 export const AttachmentBytes=z.object({...attachmentShape,dataBase64:z.string()}).strict().refine(validAttachment);
 // Fastify requires a positive bodyLimit; no platform document-size ceiling.
 export const UPLOAD_JSON_MAX_BYTES=Number.MAX_SAFE_INTEGER;
+export const UpgradeCandidate = z.object({
+  definitionId: IdentityId, fromVersion: DefinitionReference.shape.version, targetVersion: DefinitionReference.shape.version,
+  compatible: z.boolean(),
+}).strict();
+export type UpgradeCandidate = z.infer<typeof UpgradeCandidate>;
+export const SessionUpgrade = UpgradeCandidate.extend({ sessionId: ResourceId, idle: z.boolean().nullable() }).strict();
+export type SessionUpgrade = z.infer<typeof SessionUpgrade>;
+export const VersionChoice = SessionUpgrade.extend({ action: z.enum(["upgrade", "keep"]) }).strict();
+export type VersionChoice = z.infer<typeof VersionChoice>;
+export const SettledMessages = z.object({ digest: z.string().regex(/^[a-f0-9]{64}$/).nullable() }).strict();
 export const SendMessage = z.object({
+  versionChoice: VersionChoice.optional(),
   content: z.string().trim().min(1).max(MODEL_OUTPUT_MAX_CHARS),
   attachmentIds:AttachmentIds.optional(),
 }).strict();
@@ -226,6 +237,11 @@ export const AgentTool = z.enum(["workspace.list", "workspace.read", "workspace.
 export const RuntimeTool = z.union([AgentTool, z.literal("skill"), z.literal("skill.resource"),z.literal("attachment.read")]);
 export const KnowledgeWarning = z.enum(["KNOWLEDGE_SOURCES_FILTERED", "KNOWLEDGE_FORBIDDEN", "KNOWLEDGE_UNAVAILABLE", "KNOWLEDGE_INVALID_REQUEST"]);
 // 公共事件使用白名单字段；上游额外字段（工具参数、内部路径、密钥等）会被剔除。
+const previewFields = {
+  sequence: z.number().int().positive().safe(), call: z.number().int().min(1).max(50),
+  offset: z.number().int().nonnegative().safe(), checkpoint: z.boolean(),
+  text: z.string().min(1).max(16384).refine(t => t.isWellFormed() && !t.includes("\0")),
+};
 export const PublicEvent = z.discriminatedUnion("eventType", [
   z.object({ ...eventBase, eventType: z.literal("run.status.v1"), payload: z.object({
     runId: ResourceId, messageId: ResourceId, attempt: z.number().int().nonnegative(),
@@ -236,6 +252,13 @@ export const PublicEvent = z.discriminatedUnion("eventType", [
     tool: RuntimeTool.optional(),
     retry: z.number().int().min(1).max(5).optional(), maxRetries: z.number().int().min(1).max(5).optional(),
     delayMs: z.number().int().min(0).max(10_000).optional(),
+  }) }),
+  z.object({ ...eventBase, eventType: z.literal("run.output.preview.v2"), payload: z.object({
+    runId: ResourceId, messageId: ResourceId, attempt: z.number().int().positive(), stepId: IdentityId.optional(), ...previewFields,
+  }) }),
+  z.object({ ...eventBase, eventType: z.literal("workspace.summary.changed.v1"), payload: z.object({}) }),
+  z.object({ ...eventBase, eventType: z.literal("run.panel.changed.v1"), payload: z.object({
+    runId: ResourceId, messageId: ResourceId, attempt: z.number().int().positive(), panel: z.enum(["skills","files"]),
   }) }),
   z.object({ ...eventBase, eventType: z.literal("run.output.preview.v1"), payload: z.object({
     runId: ResourceId, messageId: ResourceId, attempt: z.number().int().positive(),
@@ -432,7 +455,10 @@ export const ApprovedSkill = z.object({
   invocation: z.object({ modelInvocable: z.boolean(), userInvocable: z.boolean() }).strict().optional(),
 }).strict().refine(skill => SkillName.safeParse(skill.name ?? skill.id).success,
   "Skill requires a native kebab-case name (or id)");
+const CompatibleFrom = z.array(DefinitionReference.shape.version).min(1).max(100)
+  .refine(versions => new Set(versions).size === versions.length);
 export const AgentDefinition = z.object({
+  compatibleFrom: CompatibleFrom.optional(),
   presentationMode: z.literal("page-reference").optional(),
   id: IdentityId, version: z.number().int().positive(), name: z.string().min(1).max(100),
   description: z.string().max(1000), systemPrompt: z.string().min(1).max(16_000),
@@ -471,6 +497,7 @@ export const DefinitionSummary = z.object({ id: AgentDefinition.shape.id, versio
 export const DefinitionPage = z.object({ items: z.array(DefinitionSummary) }).strict();
 // Studio only accepts text/configuration. Provider, sources and execution budget are inherited from an authorized platform template.
 export const StudioPublish = z.object({
+  compatibleFrom: CompatibleFrom.optional(),
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(48),
   expectedVersion: z.number().int().min(0), base: DefinitionReference,
   name: z.string().trim().min(1).max(100), description: z.string().max(1000),
@@ -496,16 +523,21 @@ export const Run = z.object({
 export type Run = z.infer<typeof Run>;
 export const RunPage = z.object({ items: z.array(Run), nextCursor: ResourceId.nullable() }).strict();
 export const RunListQuery = PageQuery.extend({ sessionId: ResourceId.optional() });
+export const ExecutionPool = z.enum(["mixed", "standard", "heavy"]);
+export type ExecutionPool = z.infer<typeof ExecutionPool>;
+export const ClaimOptions = z.object({ pool: ExecutionPool.optional() }).strict();
 export const RunRequest = z.object({
   eventId: ResourceId, eventType: z.literal("conversation.message.accepted.v1"),
   producer: z.literal("dsh-agent-chat"), tenantId: IdentityId, ownerUid: IdentityId,
   sessionId: ResourceId, subjectId: ResourceId, occurredAt: z.string(), traceId: z.string().max(128),
   traceparent: z.string().regex(/^00-(?!0{32})[a-f0-9]{32}-(?!0{16})[a-f0-9]{16}-0[01]$/).optional(),
-  payload: z.object({ messageId: ResourceId }).strict(),
+  payload: z.object({ messageId: ResourceId, definitionId: IdentityId.optional() }).strict(),
 }).strict();
 export type RunRequest = z.infer<typeof RunRequest>;
 export const RunLease = z.object({ leaseId: ResourceId, attempt: z.number().int().positive() }).strict();
 export type RunLease = z.infer<typeof RunLease>;
+export const WorkerPreview = z.object({ lease: RunLease, ...previewFields }).strict();
+export type WorkerPreview = z.infer<typeof WorkerPreview>;
 export const RunInputRequest=RunLease.extend({historyMode:z.enum(["full","native"]).optional()}).strict();
 export const SessionRenewal=z.object({sessionIds:z.array(ResourceId).max(128).refine(ids=>new Set(ids).size===ids.length)}).strict();
 export const SessionOwnership=z.object({sessionIds:z.array(ResourceId).max(128),ttlMs:z.number().int().min(10000).max(600000)}).strict();
@@ -530,6 +562,7 @@ export const SkillCall = z.object({ id:ResourceId,runId:ResourceId,messageId:Res
 export const SkillCallPage = z.object({items:z.array(SkillCall).max(100),nextCursor:ResourceId.nullable()}).strict();
 export const RunProgress = z.discriminatedUnion("kind", [
   SkillCallReport,
+  z.object({ kind: z.literal("files") }).strict(),
   z.object({ kind: z.literal("warning"), code: KnowledgeWarning }).strict(),
   z.object({ kind: z.literal("workflow"), stepId: IdentityId, state: z.enum(["running", "skipped", "succeeded"]),
     output: z.string().min(1).max(MODEL_OUTPUT_MAX_CHARS).refine(value => value.isWellFormed() && !value.includes("\0")).optional() }).strict()
@@ -663,3 +696,4 @@ export const AgentToolResult = z.discriminatedUnion("tool", [...WorkspaceToolRes
   z.object({tool:z.literal("presentation.export"),result:PresentationExportResult}).strict()]);
 export type AgentToolCall = z.infer<typeof AgentToolCall>;
 export type AgentToolResult = z.infer<typeof AgentToolResult>;
+export { brokerOptions } from "./broker.js";

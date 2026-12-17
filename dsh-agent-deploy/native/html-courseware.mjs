@@ -28,25 +28,7 @@ const definition = AgentDefinition.parse({
 
 const connection = postgres(writerUrl);
 try {
-  // Bump version automatically only if an older v1 with different prompt was previously published locally
-  const repo = new CatalogRepository(connection.db);
-  let targetDefinition = definition;
-  const existing = (
-    await connection.db.query(
-      "SELECT max(version) AS max_version, (SELECT document FROM catalog.definitions WHERE id=$1 ORDER BY version DESC LIMIT 1) AS latest FROM catalog.definitions WHERE id=$1",
-      [definition.id],
-    )
-  ).rows[0];
-  if (existing?.max_version) {
-    const normalizedExisting = JSON.stringify(AgentDefinition.parse(existing.latest));
-    const candidateSameVer = AgentDefinition.parse({ ...definition, version: Number(existing.max_version) });
-    if (normalizedExisting === JSON.stringify(candidateSameVer)) {
-      targetDefinition = candidateSameVer;
-    } else {
-      targetDefinition = AgentDefinition.parse({ ...definition, version: Number(existing.max_version) + 1 });
-    }
-  }
-  await repo.publish(targetDefinition, "local-dev", false);
+  const targetDefinition = await new CatalogRepository(connection.db).publishPreset(definition, "local-dev");
   await mkdir(resolve(state, "test-reports"), { recursive: true });
   const report = {
     id: targetDefinition.id,

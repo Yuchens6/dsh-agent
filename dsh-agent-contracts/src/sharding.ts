@@ -82,3 +82,7 @@ export function parseShardList(spec: string, totalShards: number): number[] {
   }
   return [...shards].sort((a, b) => a - b);
 }
+
+// Stable partitioning for the high-frequency, non-durable preview channel.
+export const previewShard = (sessionId: string) => sessionShard(sessionId, 64);
+export const previewSubject = (sessionId: string) => "agent.preview.s" + previewShard(sessionId);

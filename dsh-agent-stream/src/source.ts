@@ -2,10 +2,10 @@ import type { NatsConnection } from "@nats-io/transport-node";
 import { jetstream, jetstreamManager, DeliverPolicy } from "@nats-io/jetstream";
 import type { Principal } from "@dsh-agent/contracts";
 
-export interface Delivery { sequence: number; event: unknown }
+export interface Delivery { sequence: number; event: unknown; transient?: boolean }
 export interface Subscription extends AsyncIterable<Delivery> { close(): Promise<void> }
 export interface EventSource {
-  open(actor: Principal, sessionId: string, after?: number): Promise<Subscription>;
+  open(actor: Principal, sessionId: string, after?: number, liveOnly?: boolean): Promise<Subscription>;
 }
 export class CursorExpired extends Error {}
 export function natsSource(nc: NatsConnection, stream = "DSH_EVENTS"): EventSource {

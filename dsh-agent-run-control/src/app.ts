@@ -10,10 +10,12 @@ import { DatabaseCapacityError } from "./capacity.js";
 import { KnowledgeAuthorizationRequest } from "@dsh-agent/contracts";
 import { MODEL_OUTPUT_MAX_JSON_BYTES } from "@dsh-agent/contracts";
 import { PageQuery } from "@dsh-agent/contracts";
-import { RunInputRequest,SessionRenewal } from "@dsh-agent/contracts";
+import { ClaimOptions, RunInputRequest,SessionRenewal } from "@dsh-agent/contracts";
 export function createRunControlApp(options: {
   repository: RunRepository;
+  preview?: (worker: string, id: string, body: unknown) => Promise<unknown>;
   metrics?: MetricsOptions;
+  authenticateChat?: (header?: string) => Promise<Principal>;
   authenticateApi: (header?: string) => Promise<Principal>;
   authenticateWorker: (header?: string) => Promise<string>;
   resolveInput?: (actor: Principal, run: Run,mode?:"full"|"native") => Promise<ExecutionInput>;
@@ -42,6 +44,12 @@ export function createRunControlApp(options: {
     try { await options.ready(); return { status: "ok" }; }
     catch { return reply.code(503).send({ status: "unavailable" }); }
   });
+  app.get("/internal/v1/settled-messages", async req => {
+    if (!options.authenticateChat) throw new RunError(401, "UNAUTHENTICATED");
+    const actor = await options.authenticateChat(req.headers.authorization);
+    const { sessionId } = z.object({ sessionId: ResourceId }).strict().parse(req.query);
+    return options.repository.settledMessages(actor, sessionId);
+  });
   const id = (params: unknown) => ResourceId.parse((params as { runId: string }).runId);
   app.register(async routes => {
     const actors = new WeakMap<object, Principal>();
@@ -65,8 +73,8 @@ export function createRunControlApp(options: {
       z.object({}).strict().parse(req.query);
     });
     routes.post("/claim", async req => {
-      z.object({}).strict().optional().parse(req.body);
-      return { claim: await options.repository.claim(workers.get(req)!) };
+      const { pool } = ClaimOptions.parse(req.body ?? {});
+      return { claim: await options.repository.claim(workers.get(req)!, pool) };
     });
     routes.post("/sessions/renew",async req=>options.repository.renewSessions(workers.get(req)!,SessionRenewal.parse(req.body).sessionIds));
     routes.post("/runs/:runId/heartbeat", async req =>
@@ -90,6 +98,8 @@ export function createRunControlApp(options: {
       const body = WorkerUsageReport.parse(req.body);
       return options.repository.reportUsage(workers.get(req)!, id(req.params), body.lease, body.report);
     });
+    if (options.preview) routes.post("/runs/:runId/preview", { bodyLimit: 128 * 1024 }, async req =>
+      options.preview!(workers.get(req)!, id(req.params), req.body));
     routes.post("/runs/:runId/progress", { bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES }, async req => options.repository.reportProgress(workers.get(req)!, id(req.params), req.body));
     routes.post("/runs/:runId/release", async req =>
       options.repository.release(workers.get(req)!, id(req.params), RunLease.parse(req.body)));

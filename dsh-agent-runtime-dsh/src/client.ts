@@ -1,3 +1,4 @@
+import type { Chunk } from "./preview-window.js";
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { setTimeout as delay } from "node:timers/promises";
 import type { VisualRequest } from "@dsh-agent/ppt/visual-model";
@@ -19,7 +20,7 @@ export function serviceOrigin(value: string) {
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error("Expected service origin");
   return url;
 }
-export function runtimeClient(config: { runControlUrl: string; workspaceUrl: string; knowledgeUrl?: string; workerId: string; secret: string; generateImage?: GenerateImage; reviewImage?:VisualRequest }) {
+export function runtimeClient(config: { pool?: import("@dsh-agent/contracts").ExecutionPool; livePreview?: boolean; runControlUrl: string; workspaceUrl: string; knowledgeUrl?: string; workerId: string; secret: string; generateImage?: GenerateImage; reviewImage?:VisualRequest }) {
   const runUrl = serviceOrigin(config.runControlUrl), workspaceUrl = serviceOrigin(config.workspaceUrl);
   const keyring = loadSecretKeyring(config.secret);
   const knowledgeUrl = config.knowledgeUrl ? serviceOrigin(config.knowledgeUrl) : undefined;
@@ -48,7 +49,7 @@ export function runtimeClient(config: { runControlUrl: string; workspaceUrl: str
   const path = (claim: ClaimedRun) => "/runs/" + claim.run.id;
   return {
     renewSessions:(sessionIds:string[],signal:AbortSignal)=>control("/sessions/renew",{sessionIds},SessionOwnership,signal),
-    async claim(signal?: AbortSignal) { return (await control("/claim", undefined, ClaimResult, signal)).claim; },
+    async claim(signal?: AbortSignal) { return (await control("/claim", config.pool ? { pool: config.pool } : undefined, ClaimResult, signal)).claim; },
     input: (claim: ClaimedRun, signal: AbortSignal,historyMode:"full"|"native"="full") => control(path(claim) + "/input", {...claim.lease,historyMode}, ExecutionInput, signal, EXECUTION_INPUT_MAX_BYTES),
     async knowledgeSources(claim: ClaimedRun, signal: AbortSignal) {
       if (!knowledgeUrl) throw new RuntimeError("DEPENDENCY_UNAVAILABLE");
@@ -57,6 +58,10 @@ export function runtimeClient(config: { runControlUrl: string; workspaceUrl: str
     },
     heartbeat: (claim: ClaimedRun, signal: AbortSignal) => control(path(claim) + "/heartbeat", claim.lease, z.object({ leaseExpiresAt: z.iso.datetime() }).strict(), signal),
     finish: (claim: ClaimedRun, data: FinishRun) => control(path(claim) + "/result", data, Run, undefined, MODEL_OUTPUT_MAX_JSON_BYTES),
+    ...(config.livePreview ? {
+      preview: (claim: ClaimedRun, chunk: Chunk, signal: AbortSignal) =>
+        control(path(claim) + "/preview", { ...chunk, lease: claim.lease }, UsageRecorded, AbortSignal.any([signal, AbortSignal.timeout(800)])),
+    } : {}),
     progress: (claim: ClaimedRun, sequence: number, report: RunProgress, signal: AbortSignal) =>
       control(path(claim) + "/progress", WorkerProgress.parse({ lease: claim.lease, sequence, report }), UsageRecorded, signal),
     usage: (claim: ClaimedRun, report: ModelCallReport, signal?: AbortSignal) => control(path(claim) + "/usage", { lease: claim.lease, report: ModelCallReport.parse(report) }, z.object({ recorded: z.literal(true) }).strict(), signal),

@@ -8,10 +8,11 @@ import {
 } from "@dsh-agent/contracts";
 import { RunError } from "./repository.js";
 
-export function authenticators(apiSecret: string, workerSecret: string, capacitySecret?: string) {
-  assertDistinctKeyrings([apiSecret, workerSecret, ...(capacitySecret ? [capacitySecret] : [])]);
+export function authenticators(apiSecret: string, workerSecret: string, capacitySecret?: string, chatSecret?: string) {
+  assertDistinctKeyrings([apiSecret, workerSecret, ...(capacitySecret ? [capacitySecret] : []), ...(chatSecret ? [chatSecret] : [])]);
   const apiKeyring = loadSecretKeyring(apiSecret);
   const workerKeyring = loadSecretKeyring(workerSecret);
+  const chatKeyring = chatSecret ? loadSecretKeyring(chatSecret) : undefined;
   const capacityKeyring = capacitySecret ? loadSecretKeyring(capacitySecret) : undefined;
 
   async function verify(header: string | undefined, keyring: SecretKeyring, issuer: string) {
@@ -28,6 +29,14 @@ export function authenticators(apiSecret: string, workerSecret: string, capacity
   }
 
   return {
+    async chat(header?: string): Promise<Principal> {
+      try {
+        if (!chatKeyring) throw new Error();
+        return Principal.parse((await verify(header, chatKeyring, "dsh-agent-chat")).actor);
+      } catch {
+        throw new RunError(401, "UNAUTHENTICATED");
+      }
+    },
     async api(header?: string): Promise<Principal> {
       try {
         return Principal.parse((await verify(header, apiKeyring, "dsh-agent-api")).actor);

@@ -84,6 +84,7 @@ export const CoursewareBuild = z.object({
   slides: z.array(CoursewareSlideInput).min(1).max(30),
   outputPath: WorkspacePath.refine(value => value.endsWith(".html"), "Courseware output path must end with .html"),
   expectedVersion: z.uuid().nullable(),
+  cleanFragments: z.boolean().optional(),
 }).strict();
 export type CoursewareBuild = z.infer<typeof CoursewareBuild>;
 
@@ -125,6 +126,7 @@ export const CoursewareBuildResult = z.discriminatedUnion("ok", [
     file: CoursewareFileMetadata,
     slideCount: z.number().int().positive(),
     interactiveSlides: z.number().int().nonnegative(),
+    cleanedFragments: z.number().int().nonnegative().optional(),
     warnings: z.array(z.string().max(400)).max(32),
   }).strict(),
   z.object({

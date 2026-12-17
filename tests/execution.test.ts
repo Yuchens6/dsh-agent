@@ -217,6 +217,10 @@ test("执行 HTTP：独立凭据、精确版本授权、有效租约快照与助
   await runs.finish("worker-a", run.id, { ...claim.lease, state: "succeeded", output });
   assert.equal(await runs.projectBatch(client.project), "projected");
   assert.equal((await chat.history(alice, session.id, 20)).items.at(-1)!.content, output);
+  // Upgrading the default between turns must not change the execution binding.
+  const upgraded = await catalog.publishPreset({ ...definition, name: "Updated preset" }, alice.tenantId);
+  assert.equal(upgraded.version, 2);
+  assert.equal((await catalog.getDefault(alice)).version, 2);
   const second = await chat.send(alice, session.id, "message two", "message-key-002", "test");
   const next = await runs.accept(command(session.id, second.id)); const nextClaim = (await runs.claim("worker-a"))!;
   const nextInput = await runs.input("worker-a", next.id, nextClaim.lease, client.resolve);
@@ -240,7 +244,8 @@ test("执行 HTTP：独立凭据、精确版本授权、有效租约快照与助
   assert.equal(complete.context.truncated,false);
   assert.equal(complete.context.messages.at(-1)!.id,current.id);
   await runs.cancel(alice,largeRun.id); await runtime.release(largeClaim);
-  await chatDb.db.query("DELETE FROM catalog.tenant_definitions WHERE tenant_id=$1", [alice.tenantId]);
+  await catalog.revoke(alice.tenantId, definition.id, 1);
+  assert.equal((await catalog.getDefault(alice)).version, 2);
   assert.deepEqual(await runs.input("worker-a", next.id, nextClaim.lease, client.resolve), nextInput);
   const third = await chat.send(alice, session.id, "message three", "message-key-003", "test");
   await runs.cancel(alice, next.id); await runs.release("worker-a", next.id, nextClaim.lease);

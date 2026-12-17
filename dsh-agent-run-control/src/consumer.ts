@@ -116,55 +116,21 @@ export async function openRequestConsumer(
   return consumer.consume({ max_messages: maxAckPending });
 }
 
-/**
- * Opens one durable pull consumer per assigned shard (plus optional legacy drainer).
- */
-export async function openShardedConsumers(
-  nc: NatsConnection,
-  options: ShardedConsumerOptions,
-) {
-  const handles: Array<{
-    label: string;
-    messages: Awaited<ReturnType<typeof openRequestConsumer>>;
-  }> = [];
-
-  try {
-    if (options.shardCount === 1) {
-      const messages = await openRequestConsumer(nc, {
-        durableName: consumerName,
-        filterSubject: requestSubject,
-        maxAckPending: options.maxAckPending,
+export function requestBindings(options: ShardedConsumerOptions) {
+  const { shardCount, shards, maxAckPending, includeLegacy } = options;
+  const bindings = shardCount === 1 || includeLegacy
+    ? [{ label: "legacy", durableName: consumerName, filterSubject: requestSubject, maxAckPending }]
+    : [];
+  if (shardCount > 1) {
+    for (const shard of shards) {
+      bindings.push({
+        label: "s" + shard, durableName: consumerName + "-s" + shard,
+        filterSubject: runRequestShardSubject(shard, shardCount), maxAckPending,
       });
-      handles.push({ label: "legacy", messages });
-      return handles;
     }
-
-    if (options.includeLegacy) {
-      const legacy = await openRequestConsumer(nc, {
-        durableName: consumerName,
-        filterSubject: requestSubject,
-        maxAckPending: options.maxAckPending,
-      });
-      handles.push({ label: "legacy", messages: legacy });
-    }
-
-    for (const shard of options.shards) {
-      const filterSubject = runRequestShardSubject(shard, options.shardCount);
-      const durableName = `${consumerName}-s${shard}`;
-      const messages = await openRequestConsumer(nc, {
-        durableName,
-        filterSubject,
-        maxAckPending: options.maxAckPending,
-      });
-      handles.push({ label: `s${shard}`, messages });
-    }
-    return handles;
-  } catch (error) {
-    for (const handle of handles) {
-      void handle.messages.close().catch(() => undefined);
-    }
-    throw error;
   }
+  if (!bindings.length) throw new Error("No request consumers assigned");
+  return bindings;
 }
 
 export interface RequestDelivery {
@@ -234,37 +200,40 @@ export async function consumeWithSessionOrder(
   const inFlight = new Set<Promise<void>>();
   const sessionChains = new Map<string, Promise<void>>();
 
-  for await (const message of messages) {
-    if (shouldStop()) break;
-    while (inFlight.size >= limit) {
-      await Promise.race(inFlight);
+  try {
+    for await (const message of messages) {
       if (shouldStop()) break;
+      while (inFlight.size >= limit) {
+        await Promise.race(inFlight);
+        if (shouldStop()) break;
+      }
+      if (shouldStop()) break;
+
+      const sessionKey = extractSessionKey(message);
+      const previous = sessionKey ? sessionChains.get(sessionKey) : undefined;
+
+      const run = (async () => {
+        if (previous) await previous.catch(() => undefined);
+        try {
+          await handler(message);
+        } catch (error) {
+          onError(error);
+        }
+      })();
+
+      let tracked: Promise<void>;
+      tracked = run.finally(() => {
+        inFlight.delete(tracked);
+        if (sessionKey && sessionChains.get(sessionKey) === tracked) {
+          sessionChains.delete(sessionKey);
+        }
+      });
+
+      inFlight.add(tracked);
+      if (sessionKey) sessionChains.set(sessionKey, tracked);
     }
-    if (shouldStop()) break;
-
-    const sessionKey = extractSessionKey(message);
-    const previous = sessionKey ? sessionChains.get(sessionKey) : undefined;
-
-    const run = (async () => {
-      if (previous) await previous.catch(() => undefined);
-      try {
-        await handler(message);
-      } catch (error) {
-        onError(error);
-      }
-    })();
-
-    let tracked: Promise<void>;
-    tracked = run.finally(() => {
-      inFlight.delete(tracked);
-      if (sessionKey && sessionChains.get(sessionKey) === tracked) {
-        sessionChains.delete(sessionKey);
-      }
-    });
-
-    inFlight.add(tracked);
-    if (sessionKey) sessionChains.set(sessionKey, tracked);
+  } finally {
+    // A broken iterator must not race its replacement on the same session.
+    await Promise.allSettled(inFlight);
   }
-
-  await Promise.allSettled(inFlight);
 }

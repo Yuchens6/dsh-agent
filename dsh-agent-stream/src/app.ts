@@ -1,9 +1,10 @@
 import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
+import { connectionLifetime } from "./lifetime.js";
+import { serveConnection } from "./connection.js";
 import { z } from "zod";
-import { PublicEvent, ResourceId, type Principal } from "@dsh-agent/contracts";
+import { ResourceId, type Principal } from "@dsh-agent/contracts";
 import { CursorExpired, type EventSource, type Subscription } from "./source.js";
 
 export function createStreamApp(options: {
@@ -21,6 +22,25 @@ export function createStreamApp(options: {
   app.get("/health/ready", async (_req, reply) => {
     try { await options.ready?.(); return { status: "ok" }; }
     catch { return reply.code(503).send({ status: "unavailable" }); }
+  });
+  const connections = new Map<string, ReturnType<typeof connectionLifetime>>();
+  async function authenticate(req: import("fastify").FastifyRequest, sessionId: string) {
+    const identity = await options.authenticate(req.headers.authorization);
+    const capability = req.headers["x-session-capability"];
+    if (typeof capability !== "string") throw new Error();
+    const cap = await options.verifyCapability(capability, identity.actor, sessionId);
+    const expiresAt = Math.min(identity.expiresAt, cap);
+    if (!Number.isFinite(expiresAt) || expiresAt * 1000 <= Date.now()) throw new Error();
+    return { actor: identity.actor, expiresAt };
+  }
+  app.post("/events/v1/sessions/:sessionId/renew", async (req, reply) => {
+    try {
+      const session = ResourceId.parse((req.params as { sessionId: string }).sessionId);
+      const id = ResourceId.parse(req.headers["x-stream-id"]);
+      const { actor, expiresAt } = await authenticate(req, session);
+      if (connections.get(id)?.renew(actor, session, expiresAt)) return { expiresAt };
+    } catch { /* Never expose whether another user's connection exists. */ }
+    return reply.code(401).send({ error: { code: "UNAUTHENTICATED" } });
   });
   app.get("/events/v1/sessions/:sessionId", async (req, reply) => {
     const error = (status: number, code: string) =>
@@ -41,26 +61,19 @@ export function createStreamApp(options: {
     } catch { return error(400, "INVALID_REQUEST"); }
     let actor: Principal, expiresAt: number;
     try {
-      const identity = await options.authenticate(req.headers.authorization);
-      actor = identity.actor;
-      const capability = req.headers["x-session-capability"];
-      if (typeof capability !== "string") throw new Error();
-      const capabilityExp = await options.verifyCapability(capability, actor, sessionId);
-      expiresAt = Math.min(identity.expiresAt, capabilityExp);
-      if (expiresAt * 1000 <= Date.now()) throw new Error();
+      ({ actor, expiresAt } = await authenticate(req, sessionId));
     } catch { return error(401, "UNAUTHENTICATED"); }
     if (active.size >= (options.maxConnections ?? 1000)) return error(429, "TOO_MANY_CONNECTIONS");
     // 在异步打开消费者前预留容量，避免并发请求穿透连接限制。
     let subscription: Subscription | undefined;
     let closed = false;
-    const controller = new AbortController();
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
-    let expiry: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController(), connectionId = randomUUID();
     const close = () => {
       if (closed) return;
       closed = true;
       controller.abort();
-      clearInterval(heartbeat); clearTimeout(expiry);
+      connections.get(connectionId)?.stop();
+      connections.delete(connectionId);
       active.delete(close);
       void subscription?.close().catch(() => undefined);
       if (!reply.raw.writableEnded) reply.raw.end();
@@ -68,7 +81,7 @@ export function createStreamApp(options: {
     active.add(close);
     req.raw.once("aborted", close);
     reply.raw.once("close", close);
-    try { subscription = await options.source.open(actor, sessionId, after); }
+    try { subscription = await options.source.open(actor, sessionId, after, req.headers["x-dsh-live"] === "1"); }
     catch (err) {
       active.delete(close);
       req.raw.off("aborted", close); reply.raw.off("close", close);
@@ -82,36 +95,9 @@ export function createStreamApp(options: {
       req.raw.off("aborted", close); reply.raw.off("close", close);
       return error(401, "UNAUTHENTICATED");
     }
-    reply.hijack();
-    reply.raw.writeHead(200, {
-      "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store",
-      "connection": "keep-alive", "x-accel-buffering": "no", "x-request-id": req.id,
-    });
-    reply.raw.write("retry: 3000\n\n");
-    heartbeat = setInterval(() => {
-      if (!reply.raw.writableNeedDrain && !closed) reply.raw.write(": heartbeat\n\n");
-    }, options.heartbeatMs ?? 20_000);
-    expiry = setTimeout(close, Math.min(expiresAt * 1000 - Date.now(), 60_000));
-    let last = after ?? 0;
-    try {
-      for await (const item of subscription) {
-        if (closed || expiresAt * 1000 <= Date.now()) break;
-        const parsed = PublicEvent.safeParse(item.event);
-        if (!parsed.success || !Number.isSafeInteger(item.sequence) || item.sequence <= last) continue;
-        const event = parsed.data;
-        if (event.tenantId !== actor.tenantId || event.ownerUid !== actor.uid || event.sessionId !== sessionId) continue;
-        last = item.sequence;
-        const frame = "id: " + sessionId + ":" + item.sequence + "\nevent: " + event.eventType +
-          "\ndata: " + JSON.stringify(event) + "\n\n";
-        if (!reply.raw.write(frame)) {
-          await once(reply.raw, "drain", { signal: AbortSignal.any([
-            controller.signal, AbortSignal.timeout(options.slowConsumerMs ?? 5000),
-          ]) });
-        }
-      }
-    } catch {
-      // 连接或代理故障：关闭连接，由客户端使用游标恢复。
-    } finally { close(); }
+    const lifetime = connectionLifetime(actor, sessionId, expiresAt, close);
+    connections.set(connectionId, lifetime);
+    await serveConnection(reply, subscription, actor, sessionId, after, connectionId, lifetime.expired, controller, close, options);
   });
   return app;
 }

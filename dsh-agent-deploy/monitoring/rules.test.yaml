@@ -50,6 +50,51 @@
           "exp_alerts": []
         }
       ]
+    },
+    {
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "dsh_chat_broker_usage_percent{job=\"dsh-chat\",instance=\"a\"}",
+          "values": "96+0x5"
+        },
+        {
+          "series": "dsh_chat_broker_usage_percent{job=\"dsh-chat\",instance=\"b\"}",
+          "values": "40+0x5"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "3m",
+          "alertname": "DshBrokerCapacity60",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "3m",
+          "alertname": "DshBrokerCapacity80",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "3m",
+          "alertname": "DshBrokerCapacity90",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "3m",
+          "alertname": "DshBrokerCapacity95",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "dsh-chat",
+                "severity": "critical"
+              },
+              "exp_annotations": {
+                "summary": "DSH 任务流已使用至少 95% 容量"
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }

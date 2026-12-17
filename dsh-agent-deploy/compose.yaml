@@ -77,6 +77,8 @@ services:
       dockerfile: dsh-agent-deploy/Dockerfile
       args: { SERVICE: dsh-agent-chat }
     environment:
+      RUN_REQUEST_SHARDS: ${RUN_REQUEST_SHARDS:-1}
+      EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-0}
       DATABASE_URL: postgresql://chat:${CHAT_DB_PASSWORD:?Required}@postgres:5432/agent
       API_CHAT_SECRET: ${API_CHAT_SECRET:?Required}
       CHAT_CAPABILITY_SECRET: ${CHAT_CAPABILITY_SECRET:?Required}
@@ -84,6 +86,7 @@ services:
       NATS_TOKEN: ${NATS_TOKEN:?Required}
       WORKSPACE_URL: http://workspace:8080
       CATALOG_URL: http://catalog:8080
+      RUN_CONTROL_URL: http://run-control:8080
       CHAT_WORKSPACE_SECRET: ${CHAT_WORKSPACE_SECRET:?Required}
       CHAT_CATALOG_SECRET: ${CHAT_CATALOG_SECRET:?Required}
       RUN_CONTROL_CHAT_SECRET: ${RUN_CONTROL_CHAT_SECRET:?Required}
@@ -167,6 +170,12 @@ services:
       RUN_CONTROL_AUDIT_SECRET: ${RUN_CONTROL_AUDIT_SECRET:?Required}
       RUN_CONTROL_METRICS_SECRET: ${RUN_CONTROL_METRICS_SECRET:?Required}
       RUN_DELIVERY_WORKERS: ${RUN_DELIVERY_WORKERS:-2}
+      RUN_HEAVY_DEFINITIONS: ${RUN_HEAVY_DEFINITIONS:-ppt-workflow-agent,ppt-agent,presentation-draft-agent,html-courseware-agent}
+      RUN_CONSUMER_SHARD_COUNT: ${RUN_REQUEST_SHARDS:-1}
+      RUN_CONSUMER_SHARDS: ${RUN_CONSUMER_SHARDS:-all}
+      EVENT_RETENTION_DAYS: ${EVENT_RETENTION_DAYS:-0}
+      PREVIEW_REDIS_URL: ${PREVIEW_REDIS_URL:-}
+      PREVIEW_ENCRYPTION_KEY: ${PREVIEW_ENCRYPTION_KEY:-}
       RUN_MAX_ACTIVE: ${RUN_MAX_ACTIVE:-64}
       RUN_USER_ACTIVE: ${RUN_USER_ACTIVE:-2}
       RUN_TENANT_ACTIVE: ${RUN_TENANT_ACTIVE:-32}
@@ -250,6 +259,20 @@ services:
       dockerfile: dsh-agent-deploy/Dockerfile
       args: { SERVICE: dsh-agent-runtime-dsh }
     environment:
+      RUNTIME_POOL: ${RUNTIME_POOL:-mixed}
+      LIVE_PREVIEW: ${LIVE_PREVIEW:-true}
+      SCHEDULER_NATS_URL: nats://nats:4222
+      SCHEDULER_NATS_TOKEN: ${NATS_TOKEN:?Required}
+      MODEL_LOCAL_CONCURRENCY: ${MODEL_LOCAL_CONCURRENCY:-16}
+      MODEL_GLOBAL_CONCURRENCY: ${MODEL_GLOBAL_CONCURRENCY:-0}
+      MODEL_RPM: ${MODEL_RPM:-0}
+      MODEL_TPM: ${MODEL_TPM:-0}
+      MODEL_TOKEN_RESERVATION: ${MODEL_TOKEN_RESERVATION:-1024}
+      MODEL_LIMIT_REDIS_URL: ${MODEL_LIMIT_REDIS_URL:-}
+      MODEL_LIMIT_NAMESPACE: ${MODEL_LIMIT_NAMESPACE:-deepseek}
+      IMAGE_CONCURRENCY: ${IMAGE_CONCURRENCY:-16}
+      PRESENTATION_CONCURRENCY: ${PRESENTATION_CONCURRENCY:-16}
+      WORKSPACE_CONCURRENCY: ${WORKSPACE_CONCURRENCY:-16}
       RUNTIME_ENABLED: ${RUNTIME_ENABLED:-false}
       RUN_CONTROL_URL: http://run-control:8080
       WORKSPACE_URL: http://workspace:8080
@@ -368,6 +391,9 @@ services:
       dockerfile: dsh-agent-deploy/Dockerfile
       args: { SERVICE: dsh-agent-stream }
     environment:
+      STREAM_MAX_CONNECTIONS: ${STREAM_MAX_CONNECTIONS:-1000}
+      PREVIEW_REDIS_URL: ${PREVIEW_REDIS_URL:-}
+      PREVIEW_ENCRYPTION_KEY: ${PREVIEW_ENCRYPTION_KEY:-}
       NODE_ENV: development
       IAM_ISSUER: http://localhost:8081/realms/agent-local
       IAM_JWKS_URL: http://iam:8080/realms/agent-local/protocol/openid-connect/certs

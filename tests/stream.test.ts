@@ -100,3 +100,45 @@ test("SSE: 心跳、凭据过期自动关闭并释放消费者", async t => {
   const body = await response.text();
   assert.match(body, /: heartbeat/); assert.equal(closed, true);
 });
+
+test("SSE 原连接续期只接受匹配的身份和会话，实时消息不推进持久游标", async t => {
+  const id = randomUUID(), runId = randomUUID(), messageId = randomUUID();
+  let release!: () => void;
+  const done = new Promise<void>(resolve => { release = resolve; });
+  const app = createStreamApp({
+    authenticate: async header => ({actor: header === "Bearer bob" ? bob : alice, expiresAt: Date.now()/1000+60}),
+    verifyCapability: async token => Date.now()/1000 + (token === "new" ? 50 : 5),
+    source: { async open() { return {
+      async close() { release(); },
+      async *[Symbol.asyncIterator]() {
+        yield { transient:true, sequence:0, event: {
+          sessionId:id, subjectId:runId, ownerUid:alice.uid, tenantId:alice.tenantId,
+          producer:"rc", eventId:randomUUID(), occurredAt:new Date().toISOString(), traceId:"trace",
+          eventType:"run.output.preview.v2", payload:{ runId,messageId,attempt:1,sequence:1,offset:0,checkpoint:true,call:1,text:"正文" },
+        } };
+        await done;
+      },
+    }; } },
+  });
+  const address = await app.listen({host:"127.0.0.1",port:0});
+  t.after(async () => { release(); await app.close(); });
+  const path = address + "/events/v1/sessions/";
+  const response = await fetch(path+id,{headers:{"x-session-capability":"old","last-event-id":id+":10"},signal:AbortSignal.timeout(5000)});
+  const connection = response.headers.get("x-stream-id");
+  assert.ok(connection);
+  async function renew(session: string, actor: string) {
+    const result = await fetch(path+session+"/renew",{method:"POST",headers:{
+      "x-session-capability":"new","x-stream-id":connection!, authorization:"Bearer "+actor,
+    }});
+    await result.body?.cancel();
+    return result.status;
+  }
+  assert.equal(await renew(id,"bob"),401);
+  assert.equal(await renew(randomUUID(),"alice"),401);
+  assert.equal(await renew(id,"alice"),200);
+  release();
+  const body = await response.text();
+  assert.match(body,/正文/);
+  assert.doesNotMatch(body,/^id:/m);
+  assert.equal(await renew(id,"alice"),401);
+});

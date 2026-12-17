@@ -40,6 +40,10 @@ test("Studio: 管理员受限发布、同租户可用、跨租户不可见且相
   await catalog.publish(definition, otherTenant.tenantId, true);
   const other = await studio.publish({ ...otherTenant, roles: ["tenant-admin"] }, proposal());
   assert.notEqual(other.id, published.id);
+  await studio.publish(admin, { ...proposal(), expectedVersion: 1, compatibleFrom: [1], name: "新版研究助手" });
+  assert.equal((await catalog.upgradeCandidate(alice, published.id, 1)).compatible, true);
+  await studio.publish(admin, { ...proposal(), expectedVersion: 2, compatibleFrom: [1], workflow: undefined });
+  assert.equal((await catalog.upgradeCandidate(alice, published.id, 1)).compatible, false);
   assert.equal((await catalog.list(alice)).items.find(item => item.id === published.id)?.kind, "workflow");
 });
 

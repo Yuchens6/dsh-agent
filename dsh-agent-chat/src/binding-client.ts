@@ -2,7 +2,7 @@ import { observedFetch as fetch } from "@dsh-agent/observability";
 import { SignJWT } from "jose";
 import { z } from "zod";
 import {
-  AgentDefinition,
+  AgentDefinition, UpgradeCandidate, SettledMessages,
   assertDistinctKeyrings,
   DefinitionReference,
   loadSecretKeyring,
@@ -14,6 +14,59 @@ import {
 } from "@dsh-agent/contracts";
 import { ChatError } from "./repository.js";
 
+async function call<T>(
+  actor: Principal,
+  url: string,
+  keyring: SecretKeyring,
+  audience: string,
+  method: string,
+  path: string,
+  schema: z.ZodType<T>,
+) {
+  const { kid, key } = keyring.signingKey();
+  const token = await new SignJWT({ actor })
+    .setProtectedHeader({ alg: "HS256", typ: "JWT", kid })
+    .setIssuer("dsh-agent-chat")
+    .setAudience(audience)
+    .setIssuedAt()
+    .setExpirationTime("30s")
+    .sign(key);
+  try {
+    const response = await fetch(new URL("/internal/v1" + path, url), {
+      method,
+      headers: { authorization: "Bearer " + token },
+      redirect: "error",
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 404 && path.startsWith("/definitions/") && path !== "/definitions/default") {
+        throw new ChatError(404, "NOT_FOUND");
+      }
+      throw new Error();
+    }
+    return schema.parse(await response.json());
+  } catch (error) {
+    if (error instanceof ChatError) throw error;
+    throw new ChatError(503, "DEPENDENCY_UNAVAILABLE");
+  }
+}
+
+export function upgradeResolver(config: {
+  catalogUrl: string; catalogSecret: string; runControlUrl: string; runControlSecret: string;
+}) {
+  const catalog = loadSecretKeyring(config.catalogSecret);
+  const runs = loadSecretKeyring(config.runControlSecret);
+  return {
+    candidate: (actor: Principal, ref: DefinitionReference) =>
+      call(actor, config.catalogUrl, catalog, "dsh-agent-catalog", "GET",
+        `/definitions/${ref.id}/versions/${ref.version}/upgrade`, UpgradeCandidate),
+    settled: (actor: Principal, sessionId: string) =>
+      call(actor, config.runControlUrl, runs, "dsh-agent-run-control", "GET",
+        `/settled-messages?sessionId=${sessionId}`, SettledMessages),
+  };
+}
+
 export function bindingResolver(config: {
   workspaceUrl: string;
   workspaceSecret: string;
@@ -23,45 +76,6 @@ export function bindingResolver(config: {
   assertDistinctKeyrings([config.workspaceSecret, config.catalogSecret]);
   const workspaceKeyring = loadSecretKeyring(config.workspaceSecret);
   const catalogKeyring = loadSecretKeyring(config.catalogSecret);
-
-  async function call<T>(
-    actor: Principal,
-    url: string,
-    keyring: SecretKeyring,
-    audience: string,
-    method: string,
-    path: string,
-    schema: z.ZodType<T>,
-  ) {
-    const { kid, key } = keyring.signingKey();
-    const token = await new SignJWT({ actor })
-      .setProtectedHeader({ alg: "HS256", typ: "JWT", kid })
-      .setIssuer("dsh-agent-chat")
-      .setAudience(audience)
-      .setIssuedAt()
-      .setExpirationTime("30s")
-      .sign(key);
-    try {
-      const response = await fetch(new URL("/internal/v1" + path, url), {
-        method,
-        headers: { authorization: "Bearer " + token },
-        redirect: "error",
-        signal: AbortSignal.timeout(3000),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        if (response.status === 404 && path.startsWith("/definitions/") && path !== "/definitions/default") {
-          throw new ChatError(404, "NOT_FOUND");
-        }
-        throw new Error();
-      }
-      return schema.parse(await response.json());
-    } catch (error) {
-      if (error instanceof ChatError) throw error;
-      throw new ChatError(503, "DEPENDENCY_UNAVAILABLE");
-    }
-  }
-
   return async (actor, selection, workspaceId) => {
     const definitionRef = selection === undefined ? undefined : DefinitionReference.parse(selection);
     const [workspace, definition] = await Promise.all([

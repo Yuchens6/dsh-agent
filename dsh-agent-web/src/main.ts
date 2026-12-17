@@ -6,6 +6,7 @@ const sessions = sessionStore(database.db, process.env.WEB_SESSION_ENCRYPTION_KE
 await sessions.ready();
 const port = Number(process.env.PORT ?? 3000);
 const app = createWebApp({ apiUrl: process.env.API_URL ?? "http://127.0.0.1:8080",
+  streamNodes: process.env.STREAM_URLS?.split(",").map(v => v.trim()),
   streamUrl: process.env.STREAM_URL ?? "http://127.0.0.1:8082", issuer: process.env.IAM_ISSUER ?? "http://127.0.0.1:8081/realms/agent-local",
   publicOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000", clientId: process.env.IAM_CLIENT_ID ?? "agent-web",
   emailClientId: process.env.IAM_EMAIL_CLIENT_ID || undefined, sessions,

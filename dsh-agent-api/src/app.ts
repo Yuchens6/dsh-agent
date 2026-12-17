@@ -2,7 +2,7 @@ import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { CreateSession, StartConversation, StartedConversation, IdempotencyKey, SendMessage, ResourceId, Session, SessionPage,
+import { CreateSession, StartConversation, StartedConversation, IdempotencyKey, SendMessage, SessionUpgrade, ResourceId, Session, SessionPage,
   Message, MessagePage, PageQuery, Subscription, Workspace, FileMetadata, TextFile, WriteTextFile,
   FileQuery, DeleteFileQuery, DeleteFileResult, FileListQuery, FilePage, DefinitionPage, AgentDefinition, IdentityId, ArtifactDownloadQuery,
   Run, RunPage, RunListQuery, type Principal } from "@dsh-agent/contracts";
@@ -254,6 +254,8 @@ export function createApiApp(options: {
       z.object({}).strict().parse(req.query);
       return options.chat(ctx(req), "PATCH", sessionPath(req.params), Session, UpdateSession.parse(req.body));
     });
+    routes.get("/sessions/:sessionId/upgrade", async req =>
+      options.chat(ctx(req), "GET", sessionPath(req.params) + "/upgrade", SessionUpgrade));
     routes.get("/sessions/:sessionId/history", async req =>
       options.chat(ctx(req), "GET", sessionPath(req.params) + "/history" + pageQuery(req.query), MessagePage));
     routes.post("/sessions/:sessionId/messages", { bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES }, async (req, reply) => {

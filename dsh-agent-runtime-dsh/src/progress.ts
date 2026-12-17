@@ -5,7 +5,7 @@ export type ProgressReporter = (report: RunProgress) => Promise<void>;
 // 一次最多预取一个供应商片段；首片立即发送，此后按时间/大小合并。
 // 只转发正文，不转发 reasoning、工具参数或供应商私有字段。
 export async function* previewStream(source: () => AsyncIterable<StreamChunk>, call: number,
-  report: ProgressReporter, signal: AbortSignal, windowMs = 75): AsyncIterable<StreamChunk> {
+  report: ProgressReporter, signal: AbortSignal, windowMs = 150): AsyncIterable<StreamChunk> {
   const iterator = source()[Symbol.asyncIterator]();
   let pending = iterator.next(), buffer = "", first = true, sentAt = 0;
   async function flush() {

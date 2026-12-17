@@ -1,5 +1,7 @@
 # K8s 生产加固与验收清单
 
+生产完整入口为 `kubectl kustomize dsh-agent-deploy/production`。本目录单独构建仅包含加固资源，避免在子目录引用父目录产生循环依赖。业务指标扩容见 [P1 方案](../../../docs/p1-agent-availability.zh-CN.md)。
+
 本目录作为基础 [`dsh-agent-deploy/k8s`](../kustomization.yaml) 的生产叠加层（Kustomize overlay），提供：
 
 1. **严格 mTLS 与 L7 最小权限授权**（[`mtls-security.yaml`](mtls-security.yaml)）

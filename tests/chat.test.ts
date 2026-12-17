@@ -25,6 +25,10 @@ test("PostgreSQL: 专属角色可迁移自身模式，不能读取身份服务�
     "VALUES('01960000-0000-7000-8000-000000000004',$1,'tenant-a','alice','user','new','new-message','hash') RETURNING position", [legacySession]);
   assert.equal(Number(inserted.rows[0]!.position), 3);
   assert.equal((await pg.query<{ count: number }>("SELECT count(*)::integer AS count FROM chat.conversation_messages WHERE content='preserved'")).rows[0]!.count, 2);
+  await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/010_message_version.sql", import.meta.url), "utf8"));
+  await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/011_outbox_age.sql", import.meta.url), "utf8"));
+  const pins = await pg.query<{ agent_definition_version: number }>("SELECT agent_definition_version FROM chat.conversation_messages ORDER BY position");
+  assert.deepEqual(pins.rows.map(row => row.agent_definition_version), [1, 1, 1]);
   await assert.rejects(pg.query("SELECT * FROM iam.users"), /permission denied/);
 });
 

@@ -2350,13 +2350,33 @@ export function coursewareBuilder(repository: WorkspaceRepository) {
     });
     const jobId = v5(runScope, scope.workspaceId);
 
+    const authorizeStep = async () => {
+      await guard();
+      signal.throwIfAborted();
+    };
+
+    const prior = await repository.exportReceipt(scope.actor, scope.workspaceId, jobId, runScope);
+    if (prior) {
+      await authorizeStep();
+      const cleanedFragments = await repository.cleanupCoursewareFragments(scope, input, authorizeStep);
+      return {
+        ok: true,
+        file: prior,
+        slideCount: input.slides.length,
+        interactiveSlides: input.slides.filter(s =>
+          ["simulation", "stepper", "explorer", "comparison", "quiz"].includes(s.kind),
+        ).length,
+        cleanedFragments,
+        warnings: [],
+      };
+    }
+
     if (active >= 4) throw new WorkspaceError(429, "QUOTA_EXCEEDED");
     active++;
     try {
       const sources: SlideFragmentSource[] = [];
       for (const slide of input.slides) {
-        await guard();
-        signal.throwIfAborted();
+        await authorizeStep();
         const file = await repository.read(scope.actor, scope.workspaceId, slide.path, guard);
         if (file.version !== slide.version) {
           throw new WorkspaceError(409, "VERSION_CONFLICT");
@@ -2366,28 +2386,13 @@ export function coursewareBuilder(repository: WorkspaceRepository) {
 
       const outcome = validateAndCompileCourseware(input, sources);
       if (!outcome.ok) {
-        await guard();
-        signal.throwIfAborted();
+        await authorizeStep();
         return { ok: false, issues: outcome.issues };
       }
 
       const bytes = Buffer.from(outcome.html, "utf8");
 
-      const prior = await repository.exportReceipt(scope.actor, scope.workspaceId, jobId, runScope);
-      if (prior) {
-        await guard();
-        signal.throwIfAborted();
-        return {
-          ok: true,
-          file: prior,
-          slideCount: outcome.slideCount,
-          interactiveSlides: outcome.interactiveSlides,
-          warnings: outcome.warnings,
-        };
-      }
-
-      await guard();
-      signal.throwIfAborted();
+      await authorizeStep();
       const saved = await repository.writeCourseware(
         scope.actor,
         scope.workspaceId,
@@ -2396,17 +2401,18 @@ export function coursewareBuilder(repository: WorkspaceRepository) {
         bytes,
         jobId,
         runScope,
-        async () => {
-          await guard();
-          signal.throwIfAborted();
-        },
+        authorizeStep,
         scope,
       );
+
+      const cleanedFragments = await repository.cleanupCoursewareFragments(scope, input, authorizeStep);
+
       return {
         ok: true,
         file: saved,
         slideCount: outcome.slideCount,
         interactiveSlides: outcome.interactiveSlides,
+        cleanedFragments,
         warnings: outcome.warnings,
       };
     } finally {

@@ -5,11 +5,11 @@ import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { registerAuth, type AuthConfig } from "./auth.js";
 import { MODEL_OUTPUT_MAX_JSON_BYTES, MODEL_OUTPUT_MAX_CHARS } from "@dsh-agent/contracts";
-import { UPLOAD_JSON_MAX_BYTES } from "@dsh-agent/contracts";
+import { previewShard, UPLOAD_JSON_MAX_BYTES } from "@dsh-agent/contracts";
 
-export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: string }) {
+export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: string; streamNodes?: string[] }) {
   const publicUrl = new URL(config.publicOrigin);
-  for (const value of [config.apiUrl, config.streamUrl, config.issuer, config.publicOrigin]) {
+  for (const value of [config.apiUrl, config.streamUrl, ...(config.streamNodes ?? []), config.issuer, config.publicOrigin]) {
     const url = new URL(value);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error("Invalid configured origin");
   }
@@ -46,6 +46,9 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
   app.get("/config", async () => ({ issuer: config.issuer, clientId: config.clientId, emailClientId: config.emailClientId, redirectUri: publicUrl.origin + "/callback", maxMessageCharacters: MODEL_OUTPUT_MAX_CHARS, projectsEnabled: true }));
   const assets = { "/": ["index.html", "text/html"],
     "/conversation.mjs": ["conversation.mjs", "text/javascript"],
+    "/event-channel.mjs": ["event-channel.mjs", "text/javascript"],
+    "/watch-run.mjs": ["watch-run.mjs", "text/javascript"],
+    "/run-stream.mjs": ["run-stream.mjs", "text/javascript"],
     "/projects.mjs": ["projects.mjs", "text/javascript"],
     "/file-changes.mjs": ["file-changes.mjs", "text/javascript"],
     "/file-tree.mjs": ["file-tree.mjs", "text/javascript"],
@@ -64,22 +67,31 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
   app.route({ method: ["GET", "POST", "PUT", "PATCH", "DELETE"], url: "/api/v1/*", bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES, handler: proxy(config.apiUrl, false) });
   app.post("/api/v1/attachments",{bodyLimit:UPLOAD_JSON_MAX_BYTES},proxy(config.apiUrl,false));
   app.put("/api/v1/workspaces/:workspaceId/file",{bodyLimit:UPLOAD_JSON_MAX_BYTES},proxy(config.apiUrl,false));
-  app.get("/events/v1/sessions/:id", proxy(config.streamUrl, true));
+  const streamNodes = config.streamNodes?.length ? config.streamNodes : [config.streamUrl];
+  const streamProxy = (events: boolean) => {
+    const proxies = streamNodes.map(node => proxy(node, events));
+    return (req: import("fastify").FastifyRequest, reply: import("fastify").FastifyReply) => {
+      const shard = previewShard((req.params as { id: string }).id);
+      return proxies[shard % proxies.length]!(req, reply);
+    };
+  };
+  app.get("/events/v1/sessions/:id", streamProxy(true));
+  app.post("/events/v1/sessions/:id/renew", streamProxy(false));
   function proxy(origin: string, events: boolean) {
     return async (req: import("fastify").FastifyRequest, reply: import("fastify").FastifyReply) => {
       const controller = new AbortController();
       reply.raw.once("close", () => controller.abort());
       const headers: Record<string, string> = { authorization: "Bearer " + await auth.access(req, reply) };
       if (events) { const cleanup = auth.watch(req, controller); reply.raw.once("close", cleanup); }
-      for (const name of ["content-type", "idempotency-key", "x-session-capability", "last-event-id"]) {
+      for (const name of ["content-type", "idempotency-key", "x-session-capability", "last-event-id", "x-dsh-live", "x-stream-id"]) {
         const value = req.headers[name]; if (typeof value === "string") headers[name] = value;
       }
       const upstream = await fetch(origin + req.raw.url, {
-        method: req.method, headers, redirect: "error", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(events ? 90000 : 30000)]),
+        method: req.method, headers, redirect: "error", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(events ? 915000 : 30000)]),
         ...(req.body === undefined ? {} : { body: typeof req.body === "string" ? req.body : JSON.stringify(req.body) }),
       });
       reply.code(upstream.status);
-      for (const name of ["content-type", "content-disposition", "retry-after", "x-request-id"]) {
+      for (const name of ["content-type", "content-disposition", "retry-after", "x-request-id", "x-stream-id"]) {
         const value = upstream.headers.get(name); if (value) reply.header(name, value);
       }
       if (events) reply.header("x-accel-buffering", "no");

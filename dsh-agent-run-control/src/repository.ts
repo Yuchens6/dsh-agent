@@ -1,13 +1,15 @@
+import type { ExecutionPool } from "@dsh-agent/contracts";
 import { createHash } from "node:crypto";
 import { traceparent } from "@dsh-agent/observability";
 import { v7 as uuid } from "uuid";
 import { RunRequest, FinishRun, ExecutionInput, WorkspaceAuthorizationRequest, type WorkspaceAuthorization, type WorkspaceCapability, type AssistantResult, type Run, type Principal, type RunLease, type ClaimedRun, type ErrorCode, type PublicEvent } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 import { RunAuditRecord as AuditRecord, QuotaClose, ModelCallReport, ModelUsageEvent } from "@dsh-agent/contracts";
-import { activeStep, observeStep, progress } from "./workflow.js";
+import { activeStep, progress } from "./workflow.js";
 import { KnowledgeAuthorizationRequest, WorkspaceRunReference, type KnowledgeAuthorization, type KnowledgeSourceAuthorization } from "@dsh-agent/contracts";
 import { WorkerProgress } from "@dsh-agent/contracts";
-import { observeSkill, skillPage } from "./skill-calls.js";
+import { recordProgress } from "./reliable-progress.js";
+import { skillPage } from "./skill-calls.js";
 import { claimNextRun, extendRunSlot, releaseRunSlot, renewSessionOwnership } from "./scheduler.js";
 
 const DELIVERY_LEASE_SECONDS = 30;
@@ -31,21 +33,24 @@ export class RunRepository {
     private dispatch = { userActive: 2, tenantActive: 32, agingSeconds: 60 },
     private affinitySeconds = 0,
     backgroundDb?: Database,
+    private heavyDefinitions: ReadonlySet<string> = new Set(),
+    private onReady?: (pool: string, owner?: string) => void,
   ) {
     this.bgDb = backgroundDb ?? db;
     if(!Number.isInteger(affinitySeconds) || affinitySeconds<0 || affinitySeconds>600 || affinitySeconds>0 && affinitySeconds<10)throw new Error("Invalid affinity lease");
     if (![config.leaseSeconds, config.timeoutSeconds, config.maxActive].every(v => Number.isSafeInteger(v) && v > 0) ||
-      config.leaseSeconds > config.timeoutSeconds || config.timeoutSeconds > 3600 || config.maxActive > 1000) throw new Error("Invalid scheduler configuration");
+      config.leaseSeconds > config.timeoutSeconds || config.timeoutSeconds > 3600 || config.maxActive > 100000) throw new Error("Invalid scheduler configuration");
     if (!Object.values(dispatch).every(v=>Number.isSafeInteger(v)&&v>0&&v<=3600)) throw new Error("Invalid dispatch limits");
   }
   async accept(input: unknown) {
     const request = RunRequest.parse(input);
     const parent=traceparent() ?? request.traceparent;
     if (request.subjectId !== request.payload.messageId) throw new RunError(400, "INVALID_REQUEST");
-    return this.db.transaction(async tx => {
-      const inserted = await tx.query("INSERT INTO run_control.runs(id,tenant_id,owner_uid,session_id,message_id,state,trace_id,trace_parent) " +
-        "VALUES($1,$2,$3,$4,$5,'queued',$6,$7) ON CONFLICT(session_id,message_id) DO NOTHING RETURNING id",
-        [uuid(), request.tenantId, request.ownerUid, request.sessionId, request.payload.messageId, request.traceId, parent ?? null]);
+    const pool = this.heavyDefinitions.has(request.payload.definitionId ?? "") ? "heavy" : "standard";
+    const admitted = await this.db.transaction(async tx => {
+      const inserted = await tx.query("INSERT INTO run_control.runs(id,tenant_id,owner_uid,session_id,message_id,state,trace_id,trace_parent,execution_pool) " +
+        "VALUES($1,$2,$3,$4,$5,'queued',$6,$7,$8) ON CONFLICT(session_id,message_id) DO NOTHING RETURNING id",
+        [uuid(), request.tenantId, request.ownerUid, request.sessionId, request.payload.messageId, request.traceId, parent ?? null, pool]);
       const found = await tx.query("SELECT * FROM run_control.runs WHERE session_id=$1 AND message_id=$2 FOR UPDATE",
         [request.sessionId, request.payload.messageId]);
       const row = found.rows[0]!;
@@ -57,8 +62,15 @@ export class RunRepository {
         await this.audit(tx, row, "run.accepted");
         await this.event(tx, row, "run.status.v1", undefined, { phase: "queued" });
       }
-      return view(row);
+      const owner = inserted.rows.length && this.onReady && this.affinitySeconds
+        ? (await tx.query("SELECT worker_id FROM run_control.session_owners WHERE session_id=$1 AND expires_at>clock_timestamp()", [request.sessionId])).rows[0]
+        : undefined;
+      return { run: view(row), created: !!inserted.rows.length, owner: owner ? String(owner.worker_id) : undefined };
     });
+    if (admitted.created) {
+      try { this.onReady?.(pool, admitted.owner); } catch { /* Idle polling recovers missed notifications. */ }
+    }
+    return admitted.run;
   }
   async reject(sequence: number, reason: "INVALID_REQUEST" | "IDEMPOTENCY_CONFLICT") {
     if (!Number.isSafeInteger(sequence) || sequence <= 0) throw new Error("Invalid stream sequence");
@@ -84,9 +96,21 @@ export class RunRepository {
       [actor.tenantId, actor.uid, query.after ?? null, query.sessionId ?? null, query.limit + 1]);
     return { items: result.rows.slice(0, query.limit).map(view), nextCursor: result.rows.length > query.limit ? String(result.rows[query.limit - 1]!.id) : null };
   }
-  async claim(workerId: string): Promise<ClaimedRun | null> {
+  async settledMessages(actor: Principal, sessionId: string) {
+    // Same ordered UUID set as Chat, including failed turns and fully stopped cancellations.
+    // Until a successful result reaches Chat, its history cannot seed a new native session.
+    const { rows } = await this.db.query(
+      "SELECT encode(sha256(convert_to(string_agg(r.message_id::text,'' ORDER BY r.message_id),'UTF8')),'hex') AS digest " +
+      "FROM run_control.runs r LEFT JOIN run_control.result_projections p ON p.run_id=r.id " +
+      "WHERE r.session_id=$1 AND r.tenant_id=$2 AND r.owner_uid=$3 AND (" +
+      "(r.state='succeeded' AND p.projected_at IS NOT NULL) OR r.state='failed' OR " +
+      "(r.state='canceled' AND (r.lease_expires_at IS NULL OR r.lease_expires_at<=clock_timestamp())))",
+      [sessionId, actor.tenantId, actor.uid]);
+    return { digest: rows[0]!.digest };
+  }
+  async claim(workerId: string, pool: ExecutionPool = "mixed"): Promise<ClaimedRun | null> {
     return this.db.transaction(async tx => {
-      const row = await claimNextRun(tx, workerId, this.config, this.dispatch, this.affinitySeconds);
+      const row = await claimNextRun(tx, workerId, this.config, this.dispatch, this.affinitySeconds, pool);
       if (!row) return null;
       await this.audit(tx, row, "run.started");
       await this.event(tx, row, "run.status.v1", undefined, { phase: "preparing" });
@@ -165,63 +189,7 @@ export class RunRepository {
     const data = WorkerProgress.parse(value), digest = hash(data);
     return this.db.transaction(async tx => {
       const row = await this.leased(tx, workerId, id, data.lease);
-      // 即使重放也必须仍有有效执行权限，取消后不再接收进度。
-      if (row.state !== "running" || row.lease_valid !== true) throw new RunError(409, "LEASE_LOST");
-      const previous = (await tx.query("SELECT request_hash FROM run_control.progress_receipts WHERE run_id=$1 AND attempt=$2 AND sequence=$3",
-        [id, data.lease.attempt, data.sequence])).rows[0];
-      if (previous) {
-        if (previous.request_hash !== digest) throw new RunError(409, "IDEMPOTENCY_CONFLICT");
-        return { recorded: true as const };
-      }
-      if (!row.execution_input || data.sequence !== Number(row.progress_sequence) + 1) throw new RunError(409, "INVALID_STATE");
-      const input = ExecutionInput.parse(row.execution_input), report = data.report;
-      const step = input.definition.workflow ? await activeStep(tx, row) : undefined;
-      if (input.definition.workflow && !step && report.kind !== "workflow" &&
-        !(report.kind === "warning" && ["KNOWLEDGE_SOURCES_FILTERED", "KNOWLEDGE_UNAVAILABLE"].includes(report.code))) throw new RunError(409, "INVALID_STATE");
-      const meta = step ? { stepId: String(step.step_id) } : {};
-      const bytes = report.kind === "text" ? Buffer.byteLength(report.text) : 0;
-      if (Number(row.progress_bytes) + bytes > 32 * 1024 * 1024) throw new RunError(429, "QUOTA_EXCEEDED");
-      if (report.kind === "warning") {
-        const allowed = step ? input.definition.workflow!.steps.find(s => s.id === step.step_id)!.tools : input.definition.tools;
-        if (!allowed.includes("knowledge.search")) throw new RunError(403, "FORBIDDEN");
-        await this.event(tx, row, "run.status.v1", undefined, { ...meta, phase: "warning", code: report.code });
-      } else if (report.kind === "skill") {
-        await observeSkill(tx,row,input,step?String(step.step_id):null,report);
-      } else if (report.kind === "workflow") {
-        await observeStep(tx, row, report);
-        await this.event(tx, row, "run.status.v1", undefined, { phase: "workflow", stepId: report.stepId, stepState: report.state });
-      } else if (report.kind === "text") {
-        const call = (await tx.query("SELECT final_report,step_id FROM run_control.model_calls WHERE run_id=$1 AND attempt=$2 AND call=$3",
-          [id, data.lease.attempt, report.call])).rows[0];
-        if (!call || call.final_report || (call.step_id ?? null) !== (step?.step_id ?? null)) throw new RunError(409, "INVALID_STATE");
-        await this.event(tx, row, "run.output.preview.v1", undefined, { ...meta, sequence: data.sequence, call: report.call, text: report.text });
-      } else if (report.kind === "retry") {
-        const call = (await tx.query("SELECT final_report,step_id FROM run_control.model_calls WHERE run_id=$1 AND attempt=$2 AND call=$3",
-          [id, data.lease.attempt, report.call])).rows[0];
-        const latest = (await tx.query("SELECT max(call) AS call FROM run_control.model_calls WHERE run_id=$1 AND attempt=$2",
-          [id, data.lease.attempt])).rows[0];
-        if (!call?.final_report || Number(latest?.call) !== report.call || report.call >= input.definition.execution.maxTurns ||
-          (call.step_id ?? null) !== (step?.step_id ?? null)) throw new RunError(409, "INVALID_STATE");
-        if (step) {
-          const used = (await tx.query("SELECT count(*) AS count FROM run_control.model_calls WHERE run_id=$1 AND attempt=$2 AND step_id=$3",
-            [id, data.lease.attempt, step.step_id])).rows[0]!;
-          if (Number(used.count) >= input.definition.workflow!.steps.find(s => s.id === step.step_id)!.maxTurns) throw new RunError(409, "INVALID_STATE");
-        }
-        await this.event(tx, row, "run.status.v1", undefined, { ...meta, phase: "retrying_model", call: report.call,
-          retry: report.retry, maxRetries: report.maxRetries, delayMs: report.delayMs });
-      } else {
-        const allowed = step ? input.definition.workflow!.steps.find(s => s.id === step.step_id)!.tools : input.definition.tools;
-          if (report.tool === "skill" ? !input.definition.skills.length && !input.skillLibrary?.length :
-            report.tool === "skill.resource" ? !input.skillLibrary?.some(skill => skill.resources.length) :
-            report.tool === "attachment.read" ? !input.context.messages.some(m=>m.attachments?.some(a=>a.file)) : !allowed.includes(report.tool)) {
-            throw new RunError(403, "FORBIDDEN");
-          }
-        await this.event(tx, row, "run.status.v1", undefined, { ...meta, phase: "tool", tool: report.tool });
-      }
-      await tx.query("INSERT INTO run_control.progress_receipts(run_id,attempt,sequence,request_hash) VALUES($1,$2,$3,$4)",
-        [id, data.lease.attempt, data.sequence, digest]);
-      await tx.query("UPDATE run_control.runs SET progress_sequence=$2,progress_bytes=progress_bytes+$3 WHERE id=$1", [id, data.sequence, bytes]);
-      return { recorded: true as const };
+      return recordProgress(tx, row, data, digest, (type, fields) => this.event(tx, row, type, undefined, fields));
     });
   }
   private async event(tx: Sql, row: Record<string, unknown>, eventType: PublicEvent["eventType"], text?: string, extra?: Record<string, unknown>) {

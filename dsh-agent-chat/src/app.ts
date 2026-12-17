@@ -93,11 +93,13 @@ export function createChatApp(options: {
       z.object({}).strict().parse(req.query);
       return options.repository.update(actor(req), ResourceId.parse((req.params as { sessionId: string }).sessionId), UpdateSession.parse(req.body));
     });
+    routes.get("/sessions/:sessionId/upgrade", async req =>
+      options.repository.upgrade(actor(req), ResourceId.parse((req.params as { sessionId: string }).sessionId)));
     routes.post("/sessions/:sessionId/messages", { bodyLimit: MODEL_OUTPUT_MAX_JSON_BYTES }, async (req, reply) => {
       const id = ResourceId.parse((req.params as { sessionId: string }).sessionId);
       const body = SendMessage.parse(req.body);
       const key = IdempotencyKey.parse(req.headers["idempotency-key"]);
-      return reply.code(202).send(await options.repository.send(actor(req), id, body.content, key, req.id,body.attachmentIds));
+      return reply.code(202).send(await options.repository.send(actor(req), id, body.content, key, req.id, body.attachmentIds, body.versionChoice));
     });
     routes.get("/sessions/:sessionId/history", async req => {
       const id = ResourceId.parse((req.params as { sessionId: string }).sessionId);

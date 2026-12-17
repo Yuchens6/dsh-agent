@@ -9,6 +9,7 @@
     "dev": "tsx watch src/main.ts"
   },
   "dependencies": {
+    "@dsh-agent/database": "0.1.0",
     "@dsh-agent/contracts": "0.1.0",
     "@dsh-agent/observability": "0.1.0",
     "@nats-io/jetstream": "3.4.0",

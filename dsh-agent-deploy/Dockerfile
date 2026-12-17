@@ -29,7 +29,7 @@ COPY --from=build --chown=node:node /app/dsh-agent-ppt ./dsh-agent-ppt
 COPY --from=build --chown=node:node /app/dsh-agent-database ./dsh-agent-database
 COPY --from=build --chown=node:node /app/dsh-agent-observability ./dsh-agent-observability
 COPY --from=build --chown=node:node /app/${SERVICE} ./service
-COPY --chown=node:node dsh-agent-deploy/init-stream.mjs ./dsh-agent-deploy/init-stream.mjs
+COPY --chown=node:node dsh-agent-deploy/init-stream.mjs dsh-agent-deploy/jetstream.mjs ./dsh-agent-deploy/
 RUN mkdir -p /var/lib/dsh/sessions && chown -R node:node /var/lib/dsh
 USER node
 WORKDIR /app/service

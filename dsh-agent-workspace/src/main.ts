@@ -1,3 +1,4 @@
+import { summaryNotices } from "./summary-notices.js";
 import { z } from "zod";
 import { flushTelemetry } from "@dsh-agent/observability";
 import { cacheMetrics } from "@dsh-agent/database";
@@ -27,6 +28,7 @@ if (new Set([env.API_WORKSPACE_SECRET, env.CHAT_WORKSPACE_SECRET, env.RUN_CONTRO
   throw new Error("Distinct service secrets required");
 }
 const { db, close } = postgres(env.DATABASE_URL);
+const notices = env.RUNTIME_WORKSPACE_SUMMARY_SECRET ? await summaryNotices(db).catch(() => undefined) : undefined;
 const storage = openStorage();
 const repository = new WorkspaceRepository(db, storage, {fileBytes:null, files:1024, workspaceBytes:env.WORKSPACE_STORAGE_QUOTA_BYTES, stagingBytes:env.WORKSPACE_STORAGE_QUOTA_BYTES});
 if(env.RUNTIME_WORKSPACE_SUMMARY_SECRET && [env.API_WORKSPACE_SECRET,env.CHAT_WORKSPACE_SECRET,env.RUN_CONTROL_WORKSPACE_SECRET,env.WORKSPACE_RUN_CONTROL_SECRET,env.WORKSPACE_AUDIT_SECRET,env.WORKSPACE_METRICS_SECRET,env.WORKSPACE_PRESENTATION_SECRET].includes(env.RUNTIME_WORKSPACE_SUMMARY_SECRET))throw new Error("Distinct summary secret required");
@@ -34,7 +36,7 @@ const app = createWorkspaceApp({
   pptWorkflow:process.env.PPT_WORKFLOW_SOURCE&&process.env.PPT_WORKFLOW_ROOT&&process.env.PPT_WORKFLOW_PYTHON?{
     source:process.env.PPT_WORKFLOW_SOURCE,root:process.env.PPT_WORKFLOW_ROOT,python:process.env.PPT_WORKFLOW_PYTHON,nodeModules:process.env.PPT_WORKFLOW_NODE_MODULES,attachmentRoot:process.env.DSH_ATTACHMENT_ROOT,
   }:undefined,
-  summaries:env.RUNTIME_WORKSPACE_SUMMARY_SECRET?{queue:new FileSummaries(db,storage),secret:env.RUNTIME_WORKSPACE_SUMMARY_SECRET}:undefined,
+  summaries:env.RUNTIME_WORKSPACE_SUMMARY_SECRET?{queue:new FileSummaries(db,storage,notices?.changed),secret:env.RUNTIME_WORKSPACE_SUMMARY_SECRET}:undefined,
   repository, metrics: { secret: env.WORKSPACE_METRICS_SECRET, snapshot: async () => ({ ...await repository.metrics(), ...cacheMetrics(db) }) },
   presentation: env.PRESENTATION_URL ? presentationClient(env.PRESENTATION_URL,env.WORKSPACE_PRESENTATION_SECRET!) : undefined,
   authenticate: serviceVerifier({ api: env.API_WORKSPACE_SECRET, chat: env.CHAT_WORKSPACE_SECRET }), logger: true,
@@ -56,6 +58,6 @@ const auditPublisher = (async () => {
     if (!stopping) await new Promise(resolve => setTimeout(resolve, 500));
   }
 })();
-async function stop() { if (stopping) return; stopping = true; await app.close(); await auditPublisher; storage.close(); await close(); await flushTelemetry(); }
+async function stop() { if (stopping) return; stopping = true; await app.close(); await auditPublisher; storage.close(); await notices?.close(); await close(); await flushTelemetry(); }
 process.once("SIGTERM", () => void stop());
 process.once("SIGINT", () => void stop());

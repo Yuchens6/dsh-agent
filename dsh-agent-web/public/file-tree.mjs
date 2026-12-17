@@ -17,7 +17,7 @@ export function buildFileTree(files) {
   return sort(root);
 }
 
-export function mountFileTree(parent,{$,button,api,sessionId}) {
+export function mountFileTree(parent,{$,button,api,sessionId,onPending}) {
   const panel=$("section",{class:"panel session-file-tree","aria-label":"会话文件树"});
   const status=$("p",{class:"small muted",role:"status"}),body=$("div",{class:"file-tree-body"});
   const closed=new Set();let items=new Map(),workspaceId=null,cursor=null,pages=1,busy=false,fingerprint="",timer;
@@ -66,8 +66,10 @@ export function mountFileTree(parent,{$,button,api,sessionId}) {
     }catch(error){if(panel.isConnected)status.textContent="文件树加载失败："+error.message;}
     finally{
       busy=false;more.disabled=false;refreshButton.disabled=false;clearTimeout(timer);
-      if(panel.isConnected && [...items.values()].some(f=>f.current && (!f.summary || ["pending","running"].includes(f.summary.state)))){
-        timer=setTimeout(()=>void load(false),3000);timer.unref?.();
+      const pending = panel.isConnected && [...items.values()].some(f=>f.current && (!f.summary || ["pending","running"].includes(f.summary.state)));
+      if (panel.isConnected) onPending?.(pending);
+      if(pending){
+        timer=setTimeout(()=>void load(false),30000);timer.unref?.();
       }
     }
   }

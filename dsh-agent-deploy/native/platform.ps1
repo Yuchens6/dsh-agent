@@ -107,7 +107,11 @@ if ($Action -in @('Start','Setup')) {
     if (Test-Path -LiteralPath (Join-Path $stateDir 'redis-cache.json')) { & (Join-Path $PSScriptRoot 'redis-cache.ps1') -Action Start }
     if (!(Test-Path -LiteralPath (Join-Path $stateDir 'platform.json'))) { throw 'Run Setup first.' }
     & (Join-Path $PSScriptRoot 'infra.ps1') -Action Start
-    Start-Managed 'nats'; Wait-Ready 'nats'; Invoke-Helper @('streams')
+    if ((Invoke-Helper @('broker-mode')) -eq 'local') {
+        Start-Managed 'nats'
+        Wait-Ready 'nats'
+    }
+    Invoke-Helper @('streams')
     Start-Managed 'iam'; Wait-Ready 'iam'
     foreach ($name in $applicationServices) { Start-Managed $name; Wait-Ready $name }
     Assert-LocalBindings
@@ -140,9 +144,10 @@ if ($Action -eq 'Status') {
     if (Test-Path -LiteralPath (Join-Path $stateDir 'observability.json')) { & (Join-Path $PSScriptRoot 'observability.ps1') -Action Status }
     if (Test-Path -LiteralPath (Join-Path $stateDir 'redis-cache.json')) { & (Join-Path $PSScriptRoot 'redis-cache.ps1') -Action Status }
     & (Join-Path $PSScriptRoot 'infra.ps1') -Action Status
+    $externalBroker = (Test-Path -LiteralPath (Join-Path $stateDir '.env')) -and ((Invoke-Helper @('broker-mode')) -eq 'external')
     foreach ($name in (@('nats','iam') + $applicationServices)) {
         $managed = Get-ManagedProcess $name
-        $status = 'stopped'
+        $status = if ($externalBroker -and $name -eq 'nats') { 'external' } else { 'stopped' }
         if ($managed) {
             if ($name -eq 'nats') { $status = 'running' }
             else {

@@ -88,7 +88,8 @@ spec:
             principals: ["cluster.local/ns/agent-platform/sa/dsh-agent-chat"]
       to:
         - operation:
-            paths: ["/capacity/v1/depth"]
+            methods: ["GET"]
+            paths: ["/capacity/v1/depth", "/internal/v1/settled-messages"]
     - to:
         - operation:
             methods: ["GET"]
