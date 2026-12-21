@@ -21,6 +21,8 @@ spec:
         - name: workspace
           image: change-me/dsh-agent-workspace:0.1.0
           ports: [{ name: http, containerPort: 8080 }]
+          env:
+            - { name: WORKSPACE_DOWNLOAD_CONCURRENCY, value: "32" }
           envFrom:
             - configMapRef: { name: dsh-agent-config }
             - secretRef: { name: dsh-agent-workspace-db }

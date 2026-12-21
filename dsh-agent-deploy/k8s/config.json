@@ -7,6 +7,7 @@
   },
   "data": {
     "NODE_ENV": "production",
+    "API_CHAT_CONCURRENCY": "64",
     "API_MAX_IN_FLIGHT": "128",
     "CHAT_MESSAGES_PER_MINUTE": "120",
     "CHAT_PENDING_PER_USER": "1000",

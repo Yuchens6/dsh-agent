@@ -1,8 +1,15 @@
+import {ObjectStore} from "./objects/store.js";
+import type {ObjectCommand,ObjectBinding,ObjectOperation} from "@dsh-agent/contracts";
+import { TeachingStore } from "@dsh-agent/qinghe-design";
+import type { ShelfQuery, ApplicationBinding, TeachingCommand,TeachingOperation } from "@dsh-agent/contracts";
+import { MemoryStore } from "@dsh-agent/memory/store";
+import type { MemoryManage, MemoryOperation, MemoryResult } from "@dsh-agent/contracts";
+import { publishRunBatch } from "./outbox.js";
 import type { ExecutionPool } from "@dsh-agent/contracts";
 import { createHash } from "node:crypto";
 import { traceparent } from "@dsh-agent/observability";
 import { v7 as uuid } from "uuid";
-import { RunRequest, FinishRun, ExecutionInput, WorkspaceAuthorizationRequest, type WorkspaceAuthorization, type WorkspaceCapability, type AssistantResult, type Run, type Principal, type RunLease, type ClaimedRun, type ErrorCode, type PublicEvent } from "@dsh-agent/contracts";
+import { canSearchTeaching, RunRequest, FinishRun, ExecutionInput, WorkspaceAuthorizationRequest, type WorkspaceAuthorization, type WorkspaceCapability, type AssistantResult, type Run, type Principal, type RunLease, type ClaimedRun, type ErrorCode, type PublicEvent } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 import { RunAuditRecord as AuditRecord, QuotaClose, ModelCallReport, ModelUsageEvent } from "@dsh-agent/contracts";
 import { activeStep, progress } from "./workflow.js";
@@ -29,13 +36,15 @@ export class RunRepository {
   private readonly bgDb: Database;
   constructor(
     private db: Database,
-    private config = { leaseSeconds: 30, timeoutSeconds: 120, maxActive: 64 },
+    private config: import("./scheduler.js").SchedulerConfig = { leaseSeconds: 30, timeoutSeconds: 120, maxActive: 64 },
     private dispatch = { userActive: 2, tenantActive: 32, agingSeconds: 60 },
     private affinitySeconds = 0,
     backgroundDb?: Database,
     private heavyDefinitions: ReadonlySet<string> = new Set(),
     private onReady?: (pool: string, owner?: string) => void,
   ) {
+    const reserve = config.standardReserve ?? 0;
+    if (!Number.isInteger(reserve) || reserve < 0 || reserve >= config.maxActive) throw new Error("Invalid standard reserve");
     this.bgDb = backgroundDb ?? db;
     if(!Number.isInteger(affinitySeconds) || affinitySeconds<0 || affinitySeconds>600 || affinitySeconds>0 && affinitySeconds<10)throw new Error("Invalid affinity lease");
     if (![config.leaseSeconds, config.timeoutSeconds, config.maxActive].every(v => Number.isSafeInteger(v) && v > 0) ||
@@ -139,6 +148,106 @@ export class RunRepository {
       "FROM run_control.runs WHERE id=$1", [id]);
     return { ...row, lease_valid: validity.rows[0]!.valid };
   }
+  async objects(actor:Principal,workspace:string,command?:ObjectCommand,binding?:ObjectBinding) {
+    return this.db.transaction(async tx=>{
+      const store=await ObjectStore.open(tx,actor,workspace,!!command);
+      return command?store.manage(command,binding):store.view();
+    });
+  }
+  async objectVersion(actor:Principal,workspace:string,revision:number) {
+    return this.db.transaction(async tx=>{
+      const version=await (await ObjectStore.open(tx,actor,workspace,false)).version(revision);
+      if(!version)throw new RunError(404,"NOT_FOUND");
+      return version;
+    });
+  }
+  async objectTool(workerId:string,id:string,lease:RunLease,op:ObjectOperation) {
+    return this.db.transaction(async tx=>{
+      const row=await this.leased(tx,workerId,id,lease);
+      if(row.state!=="running"|| !row.lease_valid)throw new RunError(409,"LEASE_LOST");
+      const {definition,context}=ExecutionInput.parse(row.execution_input);
+      const active=await activeStep(tx,row);
+      const step=definition.workflow?.steps.find(s=>s.id===active?.step_id);
+      if(!definition.objectPolicy || !step?.access || !step.tools.includes("project.objects"))throw new RunError(403,"FORBIDDEN");
+      const actor={tenantId:String(row.tenant_id),uid:String(row.owner_uid)};
+      const store=await ObjectStore.open(tx,actor,context.binding.workspaceId,op.action==="draft");
+      const result=await store.invoke(definition,step.access,context.taskId,id,context.messageId,op);
+      if(!(await this.leased(tx,workerId,id,lease)).lease_valid)throw new RunError(409,"LEASE_LOST");
+      return result;
+    });
+  }
+  async teaching(actor:Principal,workspaceId:string,command?:TeachingCommand,binding?:ApplicationBinding) {
+    return this.db.transaction(async tx=>{
+      const design=await TeachingStore.bind(tx,actor,workspaceId,!!command);
+      return command ? design.manage(command,binding) : design.view();
+    });
+  }
+  async teachingShelf(actor:Principal,workspaceId:string,query:ShelfQuery){
+    return this.db.transaction(async tx=>(await TeachingStore.bind(tx,actor,workspaceId,false)).shelf.list(query));
+  }
+  async teachingAsset(actor:Principal,workspaceId:string,id:string,version:number){
+    return this.db.transaction(async tx=>{
+      const asset=await (await TeachingStore.bind(tx,actor,workspaceId,false)).asset(id,version);
+      if(!asset)throw new RunError(404,"NOT_FOUND");
+      return asset;
+    });
+  }
+  async teachingVersion(actor:Principal,workspaceId:string,revision:number) {
+    return this.db.transaction(async tx=>{
+      const result=await (await TeachingStore.bind(tx,actor,workspaceId,false)).version(revision);
+      if(!result) throw new RunError(404,"NOT_FOUND");
+      return result;
+    });
+  }
+  async teachingTool(workerId:string,id:string,lease:RunLease,op:TeachingOperation) {
+    return this.db.transaction(async tx=>{
+      const row=await this.leased(tx,workerId,id,lease);
+      if(row.state!=="running" || !row.lease_valid) throw new RunError(409,"LEASE_LOST");
+      if(!row.execution_input) throw new RunError(409,"INVALID_STATE");
+      const {definition,context,skillLibrary}=ExecutionInput.parse(row.execution_input);
+      const active=await activeStep(tx,row);
+      const step=definition.workflow?.steps.find(s=>s.id===active?.step_id);
+      if(!definition.tools.includes("teaching.design") || (definition.workflow && !step?.tools.includes("teaching.design")))
+        throw new RunError(403,"FORBIDDEN");
+      const actor={tenantId:String(row.tenant_id),uid:String(row.owner_uid)};
+      const store=await TeachingStore.bind(tx,actor,context.binding.workspaceId,op.action==="draft"||op.action==="sync"||op.action==="suggestPoints");
+      const result=await store.invoke(context.taskId,step?.id ?? "router",{sourceTurnId:context.messageId,runId:id},op,async refs=>{
+        if(!definition.memory?.enabled || step?.access?.memory===false) return false;
+        return (await MemoryStore.bind(tx,actor)).permitsReferences(definition.memory,refs);
+      },definition,skillLibrary);
+      if(!(await this.leased(tx,workerId,id,lease)).lease_valid) throw new RunError(409,"LEASE_LOST");
+      return result;
+    });
+  }
+  async memories(actor: Principal, change?: MemoryManage, after?: string) {
+    return this.db.transaction(async tx => {
+      const store = await MemoryStore.bind(tx,actor);
+      return change ? store.manage(change) : store.page(after);
+    });
+  }
+  async memory(workerId: string, id: string, lease: RunLease, operation: MemoryOperation): Promise<MemoryResult> {
+    return this.db.transaction(async tx => {
+      const row = await this.leased(tx,workerId,id,lease);
+      if (row.state !== "running" || !row.lease_valid) throw new RunError(409,"LEASE_LOST");
+      if (!row.execution_input) throw new RunError(409,"INVALID_STATE");
+      const input = ExecutionInput.parse(row.execution_input);
+      const policy = input.definition.memory;
+      if (!policy?.enabled) return {status:"disabled",items:[]};
+      if(input.definition.application || input.definition.objectPolicy) {
+        const active=await activeStep(tx,row);
+        const steps=input.definition.workflow!.steps;
+        // The worker recalls once before the first native step. Only permitted steps receive that result.
+        const allowed=active ? steps.some(s=>s.id===active.step_id && s.access && s.access.memory!==false)
+          : operation.action==="recall" && steps.some(s=>s.access?.memory!==false);
+        if(!allowed) return {status:"denied",items:[]};
+      }
+      const store = await MemoryStore.bind(tx,{tenantId:String(row.tenant_id),uid:String(row.owner_uid)});
+      const result = await store.execute(policy,String(row.session_id),input.context.messages.at(-1)!.content,operation);
+      const valid = await tx.query("SELECT 1 FROM run_control.runs WHERE id=$1 AND lease_expires_at>clock_timestamp() AND deadline_at>clock_timestamp()", [id]);
+      if (!valid.rows.length) throw new RunError(409,"LEASE_LOST");
+      return result;
+    });
+  }
   async heartbeat(workerId: string, id: string, lease: RunLease) {
     return this.db.transaction(async tx => {
       const row = await this.leased(tx, workerId, id, lease);
@@ -169,7 +278,7 @@ export class RunRepository {
       input.context.messages.at(-1)!.id !== initial.message_id || input.context.messages.at(-1)!.role !== "user" ||
       input.context.truncated) throw new RunError(503, "DEPENDENCY_UNAVAILABLE");
     if(saved){
-      if(input.context.historyMode==="native" || hash(input.context.binding)!==hash(saved.context.binding) ||
+      if(input.context.historyMode==="native" || input.context.taskId!==saved.context.taskId || hash(input.context.binding)!==hash(saved.context.binding) ||
         hash(input.context.messages.at(-1))!==hash(saved.context.messages.at(-1)))throw new RunError(409,"INVALID_STATE");
       await this.db.transaction(async tx=>{const row=await this.leased(tx,workerId,id,lease);if(row.state!=="running" || row.lease_valid!==true)throw new RunError(409,"LEASE_LOST");});
       // History is a one-time migration payload; authorization/pricing snapshots remain frozen.
@@ -278,11 +387,17 @@ export class RunRepository {
       if (!row.execution_input) throw new RunError(409, "INVALID_STATE");
       const snapshot = ExecutionInput.parse(row.execution_input);
       if (!snapshot.definition.tools.includes(request.tool) || !snapshot.definition.knowledgeSources?.includes(request.sourceId)) throw new RunError(403, "FORBIDDEN");
+      const teaching=snapshot.definition.tools.includes("teaching.design");
+      const actor={tenantId:String(row.tenant_id),uid:String(row.owner_uid),roles:[]};
       if (snapshot.definition.workflow) {
         const active = await activeStep(tx, row);
-        if (!snapshot.definition.workflow.steps.find(s => s.id === active?.step_id)?.tools.includes(request.tool)) throw new RunError(403, "FORBIDDEN");
+        const step=snapshot.definition.workflow.steps.find(s=>s.id===active?.step_id);
+        if (!step?.tools.includes(request.tool) || teaching && !canSearchTeaching(step)) throw new RunError(403,"FORBIDDEN");
       }
-      return { ...request, actor: { tenantId: String(row.tenant_id), uid: String(row.owner_uid), roles: [] },
+      const requiredFilters=teaching ? (await TeachingStore.bind(tx,actor,snapshot.context.binding.workspaceId,false))
+        .searchScope(snapshot.context.taskId,snapshot.definition) : undefined;
+      if(teaching && (!snapshot.definition.workflow || !requiredFilters)) throw new RunError(403,"FORBIDDEN");
+      return { ...request, actor, ...(requiredFilters?{requiredFilters}:{}),
         workspaceId: snapshot.context.binding.workspaceId,
         leaseExpiresAt: iso(Math.min(new Date(row.lease_expires_at as string).getTime(), new Date(row.deadline_at as string).getTime())) };
     });
@@ -356,54 +471,7 @@ export class RunRepository {
     });
   }
   async publishBatch(publish: (subject: string, event: PublicEvent) => Promise<void>) {
-    // Phase 1: short transaction claims one run's pending outbox batch and releases DB connection.
-    const claimed = await this.bgDb.transaction(async tx => {
-      const found = await tx.query<{ id: string }>(
-        "SELECT r.id FROM run_control.runs r WHERE EXISTS " +
-          "(SELECT 1 FROM run_control.outbox o WHERE o.run_id=r.id AND o.published_at IS NULL) " +
-          "AND NOT EXISTS (SELECT 1 FROM run_control.result_projections p WHERE p.run_id=r.id AND p.projected_at IS NULL) " +
-          "AND (r.outbox_locked_until IS NULL OR r.outbox_locked_until<=clock_timestamp()) " +
-          "ORDER BY r.event_dispatch_at NULLS FIRST,r.enqueue_sequence FOR UPDATE OF r SKIP LOCKED LIMIT 1",
-      );
-      if (!found.rows[0]) return null;
-      const runId = String(found.rows[0].id);
-      await tx.query(
-        "UPDATE run_control.runs SET outbox_locked_until=clock_timestamp()+($2::integer * interval '1 second') WHERE id=$1",
-        [runId, DELIVERY_LEASE_SECONDS],
-      );
-      const events = await tx.query(
-        "SELECT event_id,subject,envelope FROM run_control.outbox WHERE run_id=$1 AND published_at IS NULL ORDER BY sequence LIMIT 50",
-        [runId],
-      );
-      return { runId, events: events.rows };
-    });
-    if (!claimed || !claimed.events.length) return 0;
-
-    // Phase 2: perform outbound NATS publish outside any database transaction.
-    const publishedIds: string[] = [];
-    let failedError: unknown;
-    for (const row of claimed.events) {
-      try {
-        await publish(String(row.subject), row.envelope as PublicEvent);
-        publishedIds.push(String(row.event_id));
-      } catch (error) {
-        failedError = error;
-        break;
-      }
-    }
-
-    // Phase 3: short transaction records published events and releases the delivery lease.
-    await this.bgDb.transaction(async tx => {
-      if (publishedIds.length) {
-        await tx.query("UPDATE run_control.outbox SET published_at=now() WHERE event_id=ANY($1::uuid[])", [publishedIds]);
-      }
-      await tx.query(
-        "UPDATE run_control.runs SET outbox_locked_until=NULL,event_dispatch_at=clock_timestamp() WHERE id=$1",
-        [claimed.runId],
-      );
-    });
-    if (failedError !== undefined) throw failedError;
-    return publishedIds.length;
+    return publishRunBatch(this.bgDb, publish);
   }
   async projectBatch(deliver: (actor: Principal, sessionId: string, result: AssistantResult) => Promise<void>) {
     // Phase 1: claim one due projection ticket with a short lease and release DB connection.

@@ -29,6 +29,7 @@ npm run dev:web
 | `IAM_EMAIL_CLIENT_ID` | 默认未启用；原生配置完成后使用 `agent-web-email` 展示验证码入口 |
 | `DATABASE_URL` | 必填；仅可访问 `web` 模式的 PostgreSQL（关系数据库）连接 |
 | `WEB_SESSION_ENCRYPTION_KEY` | 必填；32 字节随机密钥的 64 位十六进制表示，不提交仓库 |
+| `WEB_SESSION_REDIS_URL` | 可选，启用跨实例加密会话快照缓存，生产远程连接要求带认证的 `rediss://`。主库仍按批验证每个登录会话，详见 [P2-A 说明](../docs/p2a-database-throughput.zh-CN.md) |
 | `WEB_SESSION_IDLE_SECONDS` | `1800`；空闲会话有效期（秒） |
 | `WEB_SESSION_ABSOLUTE_SECONDS` | `43200`；绝对有效期（秒），不小于空闲期，最多 7 天 |
 

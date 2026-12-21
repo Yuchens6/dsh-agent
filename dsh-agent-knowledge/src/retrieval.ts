@@ -24,7 +24,7 @@ export function retrievalRouter(database?: Database): Retrieve {
         ...(["structured","hybrid"].includes(source.ragMode) ? ["knowledge.records"] : []),
         ...(["graph","hybrid"].includes(source.ragMode) ? ["knowledge.entities","knowledge.relationships"] : [])];
       const result = await cachedRead(database, dependencies,
-        ["retrieval-v1", source, query], () => database.transaction(async tx => {
+        ["retrieval-v2", source, query], () => database.transaction(async tx => {
         await tx.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
         const sql: Sql = { query: async <T extends Row = Row>(text: string, values?: unknown[]) => {
           signal.throwIfAborted(); const result = await tx.query<T>(text, values); signal.throwIfAborted(); return result;
@@ -35,7 +35,8 @@ export function retrievalRouter(database?: Database): Retrieve {
         let truncated = false;
         const groups: Evidence[][] = [];
         let entities: Row[] = [], relationships: Row[] = [];
-        if (source.ragMode === "fulltext" || source.ragMode === "hybrid") {
+        // Only records carry exact attributes. Do not mix unscoped documents or graph paths into filtered results.
+        if (!keys.length && (source.ragMode === "fulltext" || source.ragMode === "hybrid")) {
           const rows = (await sql.query("SELECT id,title,content FROM knowledge.documents WHERE corpus_id=$1 AND search_vector @@ websearch_to_tsquery('simple',$2) ORDER BY ts_rank_cd(search_vector,websearch_to_tsquery('simple',$2)) DESC,id LIMIT $3", [source.corpusId,term,query.limit + 1])).rows;
           truncated ||= rows.length > query.limit;
           groups.push(rows.slice(0,query.limit).map(row => ({ id: "document:" + row.id, content: `${row.title}\n${row.content}` })));
@@ -45,7 +46,7 @@ export function retrievalRouter(database?: Database): Retrieve {
           truncated ||= rows.length > query.limit;
           groups.push(rows.slice(0,query.limit).map(row => ({ id: "record:" + row.id, content: `${row.title}\n${JSON.stringify(row.attributes)}` })));
         }
-        if (source.ragMode === "graph" || source.ragMode === "hybrid") {
+        if (!keys.length && (source.ragMode === "graph" || source.ragMode === "hybrid")) {
           const graph = await traverse(sql,source,query,term);
           truncated ||= graph.truncated;
           entities = graph.entities; relationships = graph.relationships;

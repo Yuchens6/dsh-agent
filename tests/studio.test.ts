@@ -1,3 +1,4 @@
+import {readFile} from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SignJWT } from "jose";
@@ -115,4 +116,39 @@ test("会话选择: 租户成员使用授权工作流，拒绝外租户版本，
   assert.equal((await chat.create(alice, "Workflow", "workflow-session-001", crypto.randomUUID(), selection)).id, session.id);
   await assert.rejects(chat.create(alice, "Revoked", "workflow-session-003", crypto.randomUUID(), selection), /NOT_FOUND/);
   assert.equal((await db.query("SELECT * FROM chat.conversations")).rows.length, 1);
+});
+
+test("记忆策略随智能体发布，策略变更不静默升级旧对话", async t => {
+  const { pg, db } = await serviceDatabase("catalog"); t.after(() => pg.close());
+  const catalog = new CatalogRepository(db), studio = new StudioRepository(db);
+  await catalog.publish(definition, alice.tenantId, true);
+  const first = await studio.publish(admin,proposal());
+  await studio.publish(admin, { ...proposal(), expectedVersion:1, compatibleFrom:[1],
+    memory:{enabled:true,mode:"strict",categories:[{name:"偏好",priority:9}]} });
+  assert.equal((await catalog.get(bob,first.id,2)).memory?.categories[0]?.priority,9);
+  assert.equal((await catalog.upgradeCandidate(alice,first.id,1)).compatible,false);
+});
+
+test("青禾 Studio 发布应用，拒绝依赖环、跨范围引用和缺失角色",async t=>{
+  const {pg,db}=await serviceDatabase("catalog");t.after(()=>pg.close());
+  const catalog=new CatalogRepository(db),studio=new StudioRepository(db);
+  const base=AgentDefinition.parse(JSON.parse(await readFile(new URL("../dsh-agent-catalog/definitions/qinghe-teaching.v2.json",import.meta.url),"utf8")));
+  await catalog.publish(base,alice.tenantId,false);
+  const {name,description,systemPrompt,tools,skills,workflow,application}=base;
+  const data=StudioPublish.parse({name,description,systemPrompt,tools,skills,workflow,application,
+    base:{id:base.id,version:base.version},slug:"lesson",expectedVersion:0});
+  data.application!.defaultMinutes=40;
+  data.workflow!.steps[1]!.id="references";
+  const published=await studio.publish(admin,data);
+  assert.equal(published.application?.defaultMinutes,40);
+  assert.equal(published.workflow?.steps[1]?.access?.knowledge,true);
+  await assert.rejects(studio.publish(admin,{...data,application:undefined}),/FORBIDDEN/);
+  const invalid=structuredClone(published);
+  invalid.workflow!.steps[0]!.access!.writes=["unknown"];
+  assert.equal(AgentDefinition.safeParse(invalid).success,false);
+  for(const [kind,parent] of [["plan","deck"],["assessment","lesson"],["report","unknown"]] as const){
+    const bad=structuredClone(published);
+    bad.application!.objects.find(o=>o.id===kind)!.parents.push(parent);
+    assert.equal(AgentDefinition.safeParse(bad).success,false);
+  }
 });

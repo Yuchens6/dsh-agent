@@ -29,6 +29,51 @@ const sourceToken = "test-upstream-private-api-key";
 const query = KnowledgeSearch.parse({ sourceId: "handbook", query: "项目使用什么数据库", keywords: ["项目", "数据库"] });
 const call = { tool: "knowledge.search" as const, arguments: query };
 const result = { sourceId: "handbook", chunks: [], entities: [], relationships: [], truncated: false };
+test("青禾空项目绑定范围，资料步骤强制过滤，任务关闭后拒绝检索",async t=>{
+  const {db,pg}=await serviceDatabase("run_control");t.after(()=>pg.close());
+  const repo=new RunRepository(db);
+  const sessionId=randomUUID(),messageId=randomUUID(),workspaceId=randomUUID();
+  const scope={subject:"s",edition:"e",volume:"v",grade:"g",unit:"u"};
+  await repo.teaching(alice,workspaceId,{action:"scope",revision:0,scope});
+  const ready=await repo.teaching(alice,workspaceId,{action:"task",revision:1,minutes:45,lesson:null,classroomId:null});
+  const taskId=ready.state.tasks[0]!.id;
+  assert.equal(ready.state.evidence.length,0);
+  const run=await repo.accept({eventId:randomUUID(),eventType:"conversation.message.accepted.v1",producer:"dsh-agent-chat",
+    tenantId:alice.tenantId,ownerUid:alice.uid,sessionId,subjectId:messageId,payload:{messageId},occurredAt:new Date().toISOString(),traceId:"test"});
+  const claim=(await repo.claim("worker-a"))!;
+  const tools=["teaching.design","knowledge.search"];
+  await repo.input("worker-a",run.id,claim.lease,async()=>ExecutionInput.parse({runId:run.id,capturedAt:new Date().toISOString(),
+    definition:{...agent(),tools,workflow:{steps:[{id:"evidence",instructions:"retrieve",maxTurns:1,tools}]}},
+    context:{sessionId,messageId,taskId,binding:{workspaceId,agentDefinitionId:definition.id,agentDefinitionVersion:1},
+      truncated:false,messages:[{id:messageId,sessionId,role:"user",content:"query",createdAt:new Date().toISOString()}]}}));
+  const request={runId:run.id,workerId:"worker-a",...claim.lease,tool:"knowledge.search",sourceId:"handbook"};
+  await assert.rejects(repo.authorizeKnowledge(request),/FORBIDDEN/);
+  await repo.reportProgress("worker-a",run.id,{lease:claim.lease,sequence:1,
+    report:{kind:"workflow",stepId:"evidence",state:"running"}});
+  const sources=sourceRegistry({sources:[{id:"handbook",backend:"postgres",corpusId:"sample",ragMode:"hybrid",
+    filterFields:[...Object.keys(scope),"lesson"],readers:[{tenantId:alice.tenantId,uid:alice.uid}]}]});
+  let calls=0;
+  const app=createKnowledgeApp({sources,authorize:async()=>{
+      try {return await repo.authorizeKnowledge(request);}
+      catch(err) {
+        if(err instanceof Error && err.message==="FORBIDDEN") throw new KnowledgeError(403,"FORBIDDEN");
+        throw err;
+      }
+    },
+    retrieve:async(_source,query)=>{
+      assert.deepEqual(query.filters,scope);calls++;
+      if(calls===2) await repo.teaching(alice,workspaceId,{action:"close",taskId,revision:2});
+      return result;
+    }});
+  t.after(()=>app.close());
+  const send=(filters?:object)=>app.inject({method:"POST",url:"/execution/v1/tools",payload:{...call,arguments:{...query,filters}}});
+  assert.equal((await send()).statusCode,200);
+  assert.equal((await send({unit:"foreign"})).statusCode,403);
+  assert.equal(calls,1);
+  assert.equal((await send()).statusCode,403);
+  assert.equal(calls,2);
+  await assert.rejects(repo.authorizeKnowledge(request),/FORBIDDEN/);
+});
 const ragData = { status: "success", message: "ok", data: {
   chunks: [{ chunk_id: "chunk-1", content: "平台使用 PostgreSQL。", reference_id: "1", file_path: "C:/private/secret.txt" }],
   entities: [{ entity_name: "PostgreSQL", entity_type: "DATABASE", description: "关系型数据库", file_path: "secret" }],

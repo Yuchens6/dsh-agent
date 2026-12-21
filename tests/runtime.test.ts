@@ -939,3 +939,149 @@ test("原生 Workflow：工具次数预算跨步骤累计，不随子智能体�
     AbortSignal.timeout(10_000)), /EXECUTION_FAILED/);
   assert.equal(calls, 1); assert.equal(model.requests.length, 3);
 });
+
+test("个人记忆插件：真实 DSH 工具桥跨会话召回，热会话刷新，关闭和异用户隔离", {timeout:45000}, async t=>{
+  const {db,pg}=await serviceDatabase("run_control");
+  const repo=new RunRepository(db);
+  const root=await mkdtemp(join(tmpdir(),"dsh-memory-"));
+  const model=await modelServer([{tool:"memory_save",args:{category:"style",key:"color",content:"偏爱浅海蓝",evidence:"偏爱浅海蓝"}},
+    {text:"saved"},{text:"recalled"},{text:"edited"},{text:"disabled"},{text:"other"}]);
+  const pool=residentExecutor({apiKey:"test-key",baseUrl:model.url,maxToolCalls:5,sessionRoot:root,maxSessions:3,idleMs:60000,maxRssBytes:1024**3});
+  const auth=authenticators(secret,serviceSecrets.apiWorkspace);
+  const app=createRunControlApp({repository:repo,authenticateApi:auth.api,authenticateWorker:auth.worker,ready:async()=>{},
+    resolveInput:async (_actor,run)=>ExecutionInput.parse({runId:run.id,capturedAt:new Date().toISOString(),
+      definition:{...definition,tools:[],memory:{enabled:true,instructions:"重点记住配色偏好"}},
+      context:{sessionId:run.sessionId,messageId:run.messageId,truncated:false,
+        binding:{workspaceId:workspace,agentDefinitionId:definition.id,agentDefinitionVersion:1},
+        messages:[{sessionId:run.sessionId,id:run.messageId,role:"user",content:run.sessionId===first?"我偏爱浅海蓝":"怎么配色？",createdAt:new Date().toISOString()}]}})});
+  const address=await app.listen({host:"127.0.0.1",port:0});
+  t.after(async()=>{await pool.close();await model.close();await app.close();await pg.close();await rm(root,{recursive:true,force:true});});
+  const client=runtimeClient({runControlUrl:address,workspaceUrl:address,workerId:"worker",secret:serviceSecrets.apiWorkspace});
+  const first=randomUUID(), second=randomUUID(), workspace=randomUUID();
+  const turn=async (actor:typeof alice,sessionId:string)=>{
+    const messageId=randomUUID();
+    const run=await repo.accept({eventId:randomUUID(),eventType:"conversation.message.accepted.v1",producer:"dsh-agent-chat",
+      tenantId:actor.tenantId,ownerUid:actor.uid,sessionId,subjectId:messageId,occurredAt:new Date().toISOString(),traceId:"memory",payload:{messageId}});
+    const claim=(await repo.claim("worker"))!;
+    await executeClaim(client,claim,pool.execute,AbortSignal.timeout(12000));
+    assert.equal((await repo.get(actor,run.id)).state,"succeeded");
+    await repo.projectBatch(async()=>{});
+  };
+  const on={action:"settings",enabled:true,requireApproval:false} as const;
+  await repo.memories(alice,on);await repo.memories(bob,on);
+  await turn(alice,first);
+  const item=(await repo.memories(alice)).items[0]!;
+  assert.equal(item.content,"偏爱浅海蓝");
+  await turn(alice,second);
+  assert.match(JSON.stringify(model.requests[2]), /偏爱浅海蓝/);
+  await repo.memories(alice,{action:"edit",id:item.id,version:item.version,content:"偏爱深紫色"});
+  await turn(alice,second);
+  assert.match(JSON.stringify(model.requests[3]), /偏爱深紫色/);
+  assert.doesNotMatch(JSON.stringify(model.requests[3]), /偏爱浅海蓝/);
+  await repo.memories(alice,{...on,enabled:false});
+  await turn(alice,second);
+  assert.doesNotMatch(JSON.stringify(model.requests[4]), /memory_save|偏爱深紫色/);
+  await turn(bob,randomUUID());
+  assert.doesNotMatch(JSON.stringify(model.requests[5]), /偏爱浅海蓝|偏爱深紫色/);
+});
+
+test("通用对象 · DSH 工作流在活动任务内调用项目工具，只能提交草稿",async t=>{
+  const {db,pg}=await serviceDatabase("run_control");t.after(()=>pg.close());
+  const runs=new RunRepository(db),data=input();
+  const preset=JSON.parse(await readFile(new URL("../dsh-agent-catalog/definitions/project-research.v1.json",import.meta.url),"utf8"));
+  data.definition=ExecutionInput.shape.definition.parse({...preset,model:definition.model});
+  const workspace=data.context.binding.workspaceId;
+  const ref={id:preset.id,version:1};
+  await runs.objects(alice,workspace,{action:"bind",revision:0,definition:ref},{definition:ref,policy:preset.objectPolicy});
+  const ready=await runs.objects(alice,workspace,{action:"task",revision:1,title:"研究项目",priority:"normal"});
+  data.context.taskId=ready.tasks[0]!.id;
+  await runs.objects(alice,workspace,{action:"transition",id:data.context.taskId,status:"active",revision:2});
+  data.context.binding.agentDefinitionId=preset.id;
+  data.context.messages[0]!.content="保存实验记录";
+  const run=await runs.accept({eventId:randomUUID(),eventType:"conversation.message.accepted.v1",producer:"dsh-agent-chat",
+    tenantId:alice.tenantId,ownerUid:alice.uid,sessionId:data.context.sessionId,subjectId:data.context.messageId,
+    payload:{messageId:data.context.messageId},occurredAt:new Date().toISOString(),traceId:"test"});
+  data.runId=run.id;
+  const workerKey="test-project-objects-runtime-worker-secret-32",auth=authenticators(secret,workerKey);
+  const app=createRunControlApp({repository:runs,authenticateApi:auth.api,authenticateWorker:auth.worker,resolveInput:async()=>data,ready:async()=>{}});
+  t.after(()=>app.close());
+  const url=await app.listen({host:"127.0.0.1",port:0});
+  const client=runtimeClient({runControlUrl:url,workspaceUrl:url,workerId:"workflow-worker",secret:workerKey});
+  const tool="project_objects",args={action:"draft",revision:3,draft:{kind:"experiment",title:"记录",values:{samples:1,method:"x",result:"y"},links:[]}};
+  const model=await modelServer([{tool,args:{action:"context"}},{tool,args},{tool,args},{text:"已提交"}]);t.after(model.close);
+  const claim=(await client.claim())!;
+  await executeClaim(client,claim,processExecutor({apiKey:"test-key",baseUrl:model.url,maxToolCalls:12}),AbortSignal.timeout(25000));
+  assert.equal((await runs.get(alice,run.id)).state,"succeeded","model requests "+model.requests.length);
+  const view=await runs.objects(alice,workspace);
+  assert.equal(view.revision,4);
+  assert.equal(view.nodes[0]?.draft?.runId,run.id);
+  assert.equal(view.nodes[0]?.current,undefined);
+  await assert.rejects(runs.objectTool("workflow-worker",run.id,claim.lease,{action:"context"}),/LEASE_LOST/);
+});
+
+test("青禾工作流按步骤收窄技能和个人记忆，不影响其他步骤",async()=>{
+  const {stepInput}=await import("../dsh-agent-runtime-dsh/src/workflow.js");
+  const data=input();
+  const preset=JSON.parse(await readFile(new URL("../dsh-agent-catalog/definitions/qinghe-teaching.v2.json",import.meta.url),"utf8"));
+  preset.skills=[{id:"brief",version:1,instructions:"test"}];
+  Object.assign(preset.workflow.steps[0].access,{skillIds:[],memory:false});
+  data.definition=ExecutionInput.shape.definition.parse(preset);
+  data.recalledMemories=[];
+  const first=stepInput(data,data.definition.workflow!.steps[0]!);
+  assert.equal(first.definition.skills.length,0);
+  assert.equal(first.definition.memory,undefined);
+  assert.equal(first.recalledMemories,undefined);
+  const second=stepInput(data,data.definition.workflow!.steps[1]!);
+  assert.equal(second.definition.skills.length,1);
+  assert.ok(second.definition.memory?.enabled);
+});
+
+for(const version of [1,2]) test("青禾原生工作流经运行租约调用教学工具，五个角色只提交草稿 v"+version,async t=>{
+  const {db,pg}=await serviceDatabase("run_control");t.after(()=>pg.close());
+  const runs=new RunRepository(db),data=input();
+  const preset=JSON.parse(await readFile(new URL("../dsh-agent-catalog/definitions/qinghe-teaching.v"+version+".json",import.meta.url),"utf8"));
+  if(version===2) {
+    preset.workflow.steps[2].id="custom-planner";
+    preset.workflow.steps[2].whenPreviousEquals={key:"decision",value:"plan"};
+    preset.workflow.steps[3].whenPreviousEquals={key:"decision",value:"design"};
+    preset.workflow.steps[4].access.memory=false;
+  }
+  data.definition=ExecutionInput.shape.definition.parse({...preset,model:definition.model});
+  const scope={subject:"英语",edition:"人教版",grade:"七年级",volume:"下",unit:"一"};
+  const workspaceId=data.context.binding.workspaceId;
+  const ref={id:preset.id,version};
+  const initial=await runs.teaching(alice,workspaceId,{action:"verify",revision:0,scope,...(preset.application?{definition:ref}:{}),
+    evidence:[{documentId:"英语",version:"v1",scope,page:"1",quote:"课文原文"}]},preset.application?{definition:ref,policy:preset.application}:undefined);
+  const ready=await runs.teaching(alice,workspaceId,{action:"task",revision:1,minutes:45,lesson:null,classroomId:null});
+  data.context.taskId=ready.state.tasks[0]!.id;
+  data.context.binding.agentDefinitionId=preset.id;
+  data.context.binding.agentDefinitionVersion=version;
+  data.context.messages[0]!.content="请规划五课时单元";
+  const run=await runs.accept({eventId:randomUUID(),eventType:"conversation.message.accepted.v1",producer:"dsh-agent-chat",
+    tenantId:alice.tenantId,ownerUid:alice.uid,sessionId:data.context.sessionId,subjectId:data.context.messageId,
+    payload:{messageId:data.context.messageId},occurredAt:new Date().toISOString(),traceId:"test"});
+  data.runId=run.id;
+  const workerKey="test-qinghe-runtime-worker-secret-32",auth=authenticators(secret,workerKey);
+  const app=createRunControlApp({repository:runs,authenticateApi:auth.api,authenticateWorker:auth.worker,resolveInput:async()=>data,ready:async()=>{}});
+  t.after(()=>app.close());
+  const url=await app.listen({host:"127.0.0.1",port:0});
+  const client=runtimeClient({runControlUrl:url,workspaceUrl:url,workerId:"workflow-worker",secret:workerKey});
+  const tool="teaching_design",args={action:"draft",revision:2,draft:{kind:"unit",title:"单元",body:"学习路径",
+    citations:[initial.state.evidence[0]!.id],lessons:["一","二","三","四","五"],parts:[{id:"g1",text:"采访"}]}};
+  const model=await modelServer([{tool,args:{action:"context"}},{tool,args},{text:"规划"},
+    {tool,args:{action:"search"}},{text:version===2?'{"decision":"plan"}':"核验"},{tool,args},{text:"保存"},
+    ...(version===2?[]:[{text:"无需教案"}]),{text:"等待确认"}]);t.after(model.close);
+  const claim=(await client.claim())!;
+  await executeClaim(client,claim,processExecutor({apiKey:"test-key",baseUrl:model.url,maxToolCalls:12}),AbortSignal.timeout(25000));
+  assert.equal((await runs.get(alice,run.id)).state,"succeeded","model calls "+model.requests.length);
+  const view=await runs.teaching(alice,workspaceId);
+  assert.equal(view.state.revision,3);
+  assert.equal(view.state.nodes[0]?.draft?.runId,run.id);
+  assert.equal(view.state.nodes[0]?.draft?.sourceTurnId,data.context.messageId);
+  assert.equal(view.state.nodes[0]?.current,undefined);
+  assert.match(JSON.stringify(model.requests[2]),/起草权限/);
+  assert.match(JSON.stringify(model.requests[4]),/课文原文/);
+  assert.equal((await runs.workflowProgress(alice,run.id)).steps.length,5);
+  if(version===2)assert.equal((await runs.workflowProgress(alice,run.id)).steps[3]!.state,"skipped");
+  await assert.rejects(runs.teachingTool("workflow-worker",run.id,claim.lease,{action:"context"}),/LEASE_LOST/);
+});

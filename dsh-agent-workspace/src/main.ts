@@ -12,6 +12,7 @@ import { auditClient } from "./audit.js";
 import { presentationClient } from "./presentation.js";
 import { FileSummaries } from "./summaries.js";
 const env = z.object({
+  WORKSPACE_DOWNLOAD_CONCURRENCY: z.coerce.number().int().positive().max(10000).default(32),
   WORKSPACE_STORAGE_QUOTA_BYTES:z.coerce.number().int().positive().default(16 * 1024 * 1024),
   DATABASE_URL: z.string().min(1), API_WORKSPACE_SECRET: z.string().min(32),
   CHAT_WORKSPACE_SECRET: z.string().min(32), PORT: z.coerce.number().int().default(8080),
@@ -33,6 +34,7 @@ const storage = openStorage();
 const repository = new WorkspaceRepository(db, storage, {fileBytes:null, files:1024, workspaceBytes:env.WORKSPACE_STORAGE_QUOTA_BYTES, stagingBytes:env.WORKSPACE_STORAGE_QUOTA_BYTES});
 if(env.RUNTIME_WORKSPACE_SUMMARY_SECRET && [env.API_WORKSPACE_SECRET,env.CHAT_WORKSPACE_SECRET,env.RUN_CONTROL_WORKSPACE_SECRET,env.WORKSPACE_RUN_CONTROL_SECRET,env.WORKSPACE_AUDIT_SECRET,env.WORKSPACE_METRICS_SECRET,env.WORKSPACE_PRESENTATION_SECRET].includes(env.RUNTIME_WORKSPACE_SUMMARY_SECRET))throw new Error("Distinct summary secret required");
 const app = createWorkspaceApp({
+  downloadConcurrency: env.WORKSPACE_DOWNLOAD_CONCURRENCY,
   pptWorkflow:process.env.PPT_WORKFLOW_SOURCE&&process.env.PPT_WORKFLOW_ROOT&&process.env.PPT_WORKFLOW_PYTHON?{
     source:process.env.PPT_WORKFLOW_SOURCE,root:process.env.PPT_WORKFLOW_ROOT,python:process.env.PPT_WORKFLOW_PYTHON,nodeModules:process.env.PPT_WORKFLOW_NODE_MODULES,attachmentRoot:process.env.DSH_ATTACHMENT_ROOT,
   }:undefined,

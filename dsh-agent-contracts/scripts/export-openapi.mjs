@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { z } from "zod";
 import * as c from "../dist/index.js";
-const names = ["Principal", "CreateProject", "UpdateProject", "Project", "ProjectPage", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SessionUpgrade", "SendMessage", "Message",
+const names = ["TeachingShelf","TeachingAsset","ObjectView","ObjectVersion","ObjectCommand","TeachingVersion", "TeachingView", "TeachingCommand", "MemoryManage", "MemoryPage", "MemoryPolicy", "Principal", "CreateProject", "UpdateProject", "Project", "ProjectPage", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SessionUpgrade", "SendMessage", "Message",
   "NativeImageRef", "NativeFileRef", "UploadedAttachment", "ImageUpload", "AttachmentUpload", "AttachmentPage", "AttachmentConfig", "MessagePage", "Subscription", "ErrorEnvelope", "PublicEvent", "Workspace", "FileMetadata", "SessionFilePage", "FileChangePage", "FileDiff", "SkillCallPage", "PointsBalance", "PointsLedgerPage",
   "TextFile", "WriteTextFile", "FilePage", "DeleteFileResult", "AgentDefinition", "DefinitionPage", "StudioPublish", "StudioState", "Run", "RunPage", "UpdateSession", "QuotaUsage", "AuditPage", "ModelUsageSummary", "WorkflowProgress", "SkillUpload", "SkillUpdate", "SkillRevision", "SkillSummary", "SkillDetail", "SkillPage"];
 const schemas = Object.fromEntries(names.map(name => {
@@ -41,6 +41,37 @@ const document = {
     "/api/v1/me": { get: operation("Principal") },
     "/api/v1/projects": { get: operation("ProjectPage", 200, { parameters: page }), post: operation("Project", 201, { parameters: [key], requestBody: { required: true, ...json("CreateProject") }, description: "创建本人项目及独立工作区，不创建会话；同主体与幂等键重放，内容冲突返回409。最多100个项目，无成员共享或自动搬迁。" }) },
     "/api/v1/projects/{projectId}": { parameters: [{ in: "path", name: "projectId", required: true, schema: { type: "string", format: "uuid" } }], get: operation("Project"), patch: operation("Project", 200, { requestBody: { required: true, ...json("UpdateProject") }, description: "只改名称或说明，预期修订控制；不改工作区或迁移会话。" }) },
+    "/api/v1/projects/{projectId}/objects/history/{revision}": {
+      parameters:[{in:"path",name:"projectId",required:true,schema:{type:"string",format:"uuid"}},
+        {in:"path",name:"revision",required:true,schema:{type:"integer",minimum:1}}],get:operation("ObjectVersion")
+    },
+    "/api/v1/projects/{projectId}/objects": {
+      parameters: [{ in:"path", name:"projectId", required:true, schema:{type:"string",format:"uuid"} }],
+      get: operation("ObjectView"),post:operation("ObjectView",200,{requestBody:{required:true,...json("ObjectCommand")}})
+    },
+    "/api/v1/projects/{projectId}/teaching/history/{revision}": {
+      parameters:[{in:"path",name:"projectId",required:true,schema:{type:"string",format:"uuid"}},
+        {in:"path",name:"revision",required:true,schema:{type:"integer",minimum:1}}],get:operation("TeachingVersion")
+    },
+    "/api/v1/projects/{projectId}/teaching": {
+      parameters: [{ in:"path", name:"projectId", required:true, schema:{type:"string",format:"uuid"} }],
+      get: operation("TeachingView"),post:operation("TeachingView",200,{requestBody:{required:true,...json("TeachingCommand")}})
+    },
+    "/api/v1/projects/{projectId}/teaching/materials": {
+      parameters:[{in:"path",name:"projectId",required:true,schema:{type:"string",format:"uuid"}},
+        ...["subject","query","status","unassigned","kind"].map(name=>({in:"query",name,schema:{type:"string"}})),
+        {in:"query",name:"page",schema:{type:"integer",minimum:1}}],
+      get:operation("TeachingShelf")
+    },
+    "/api/v1/projects/{projectId}/teaching/assets/{assetId}/versions/{version}": {
+      parameters: [...["projectId","assetId"].map(name=>({in:"path",name,required:true,schema:{type:"string",format:"uuid"}})),
+        {in:"path",name:"version",required:true,schema:{type:"integer",minimum:1,maximum:2147483647}}],
+      get:operation("TeachingAsset")
+    },
+    "/api/v1/memories": {
+      get: operation("MemoryPage", 200, { parameters: [page[1]], description: "仅当前登录用户的记忆和待确认项，每页最多 50 条。" }),
+      post: operation("MemoryPage", 200, { requestBody: { required: true, ...json("MemoryManage") }, description: "管理个人设置或记忆。修改已有条目需传入当前版本。" }),
+    },
     "/api/v1/skills": { get: operation("SkillPage"), post: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillUpload") }, description: "发布独立技能ZIP（压缩包），最大256KiB；expectedVersion（预期版本）用于竞争和原请求重放，个人技能仅本人可读，共享发布须租户管理员。" }) },
     "/api/v1/skills/{id}": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }], patch: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillUpdate") } }), delete: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillRevision") }, description: "所有者将技能移入回收站，阻止新运行加载；保留版本及名称，支持恢复。" }) },
     "/api/v1/skills/{id}/restore": { parameters: [{ in: "path", name: "id", required: true, schema: { type: "string" } }], post: operation("SkillSummary", 200, { requestBody: { required: true, ...json("SkillRevision") }, description: "所有者恢复技能，恢复后为停用状态，需另行启用。" }) },
@@ -135,7 +166,7 @@ const document = {
 await writeFile(new URL("../openapi.json", import.meta.url), JSON.stringify(document, null, 2) + "\n");
 
 // 内部执行协议独立成文档，不能据此在公网网关创建路由。
-const internalNames = ["SettledMessages", "UpgradeCandidate", "PptWorkflowExchange","PptWorkflowProgress","ImageReferences","ImageReferencePixels","RunLease", "RunInputRequest", "SessionRenewal", "SessionOwnership", "ClaimResult", "FinishRun", "ExecutionContext", "ExecutionInput", "AssistantResult", "AssistantMessage", "PresentationOperation", "PresentationProgress", "PresentationJobInput", "PresentationJobPoll", "PresentationJobStatus",
+const internalNames = ["ObjectRequest","ObjectResult","TeachingResult","TeachingRequest", "MemoryRequest", "MemoryResult", "SettledMessages", "UpgradeCandidate", "PptWorkflowExchange","PptWorkflowProgress","ImageReferences","ImageReferencePixels","RunLease", "RunInputRequest", "SessionRenewal", "SessionOwnership", "ClaimResult", "FinishRun", "ExecutionContext", "ExecutionInput", "AssistantResult", "AssistantMessage", "PresentationOperation", "PresentationProgress", "PresentationJobInput", "PresentationJobPoll", "PresentationJobStatus",
   "WorkspaceCapability", "WorkspaceAuthorizationRequest", "WorkspaceAuthorization", "WorkspaceToolCall", "WorkspaceToolResult", "WorkspaceExecutionResult", "WorkerUsageReport", "ClaimOptions", "WorkerPreview", "WorkerProgress", "UsageRecorded", "ImageOperation", "ImagePrepared",
   "KnowledgeAuthorizationRequest", "KnowledgeAuthorization", "KnowledgeToolCall", "KnowledgeToolResult", "WorkspaceRunReference", "KnowledgeSources", "KnowledgeSourceAuthorization"];
 const internalSchemas = { ...schemas, ...Object.fromEntries(internalNames.map(name => {
@@ -163,6 +194,11 @@ const internal = {
     "/worker/v1/runs/{runId}/preview": { parameters: [workerId], post: operation("UsageRecorded", 200, { requestBody: body("WorkerPreview"), description: "短期正文预览。有效执行租约与当前模型调用校验，不推进可靠进度序号。" }) },
     "/worker/v1/runs/{runId}/progress": { parameters: [workerId], post: operation("UsageRecorded", 200, { requestBody: body("WorkerProgress"), description: "有效租约下持久化受控状态/正文预览；同序号同正文幂等，冲突或跳号拒绝。每运行最多4096条、32MiB正文；不含内部推理或工具参数。" }) },
     "/worker/v1/runs/{runId}/usage": { parameters: [workerId], post: operation("UsageRecorded", 200, { requestBody: body("WorkerUsageReport"), description: "开始调用必须持有有效租约；最终计量允许同一执行身份在租约失效后补报已经开始的调用，不恢复执行权限。同一调用最终数据不可改写。" }) },
+    "/worker/v1/runs/{runId}/objects": {parameters:[workerId],post:operation("ObjectResult",200,{requestBody:body("ObjectRequest")})},
+    "/worker/v1/runs/{runId}/teaching": {parameters:[workerId],post:operation("TeachingResult",200,{requestBody:body("TeachingRequest")})},
+    "/worker/v1/runs/{runId}/memory": { parameters: [workerId], post: operation("MemoryResult", 200, {
+      requestBody: body("MemoryRequest"), description: "按已授权运行的用户和策略处理记忆操作。"
+    }) },
     "/worker/v1/runs/{runId}/input": { parameters: [workerId], post: operation("ExecutionInput", 200, { requestBody: body("RunInputRequest") }) },
     "/worker/v1/sessions/renew":{post:operation("SessionOwnership",200,{requestBody:body("SessionRenewal"),description:"续租执行节点已持有的活跃会话归属；不能抢占他人或已过期归属。"})},
     "/worker/v1/runs/{runId}/workspace-capability": { parameters: [workerId], post: operation("WorkspaceCapability", 200, { requestBody: body("RunLease"),

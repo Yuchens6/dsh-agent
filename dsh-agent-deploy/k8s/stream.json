@@ -44,6 +44,8 @@
                   }
                 ],
                 "env": [
+                  { "name": "STREAM_NODE_INDEX", "value": "0" },
+                  { "name": "STREAM_NODE_COUNT", "value": "1" },
                   {
                     "name": "CHAT_CAPABILITY_SECRET",
                     "valueFrom": {

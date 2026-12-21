@@ -181,9 +181,13 @@ async function seed() {
   }
   await runNode("dsh-agent-knowledge/dist/import.js",["--file",resolve(root,"dsh-agent-knowledge/corpus.example.json")],{DATABASE_URL:native.KNOWLEDGE_DATABASE_URL});
 }
-async function publishPreset(filename) {
+async function publishPreset(filename, bindingsFile) {
   const native = await nativeEnv();
-  const definition = await json(resolve(root, "dsh-agent-catalog/definitions", filename));
+  let definition = await json(resolve(root, "dsh-agent-catalog/definitions", filename));
+  if (bindingsFile) {
+    const {bindTeachingResources}=await import("./qinghe.mjs");
+    definition=bindTeachingResources(definition,await json(bindingsFile));
+  }
   definition.model.name = (await model()).name;
   const file = resolve(state, definition.id + ".json");
   await save(file, definition);
@@ -270,6 +274,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if(action === "configure") await configure(arg);
     else if(action === "migrate") await migrate();
     else if(action === "seed") { await seed(); await publishPreset("illustrated-agent.v4.json"); await runNode("dsh-agent-deploy/native/html-courseware.mjs", ["--publish"]); if ((await settings()).studioEnabled) await runNode("dsh-agent-deploy/native/ppt-plugin.mjs",["--publish"]); else await publishPreset("ppt-agent.v2.json"); }
+    else if(action === "publish-objects") await publishPreset("project-research.v1.json");
+    else if(action === "publish-qinghe") await publishPreset("qinghe-teaching.v2.json",arg?resolve(arg):resolve(root,"dsh-agent-deploy/native/qinghe.bindings.example.json"));
     else if(action === "publish-illustrated") await publishPreset("illustrated-agent.v4.json");
     else if(action === "publish-courseware") await runNode("dsh-agent-deploy/native/html-courseware.mjs", ["--publish"]);
     else if(action === "broker-mode") console.log((await nativeEnv()).NATS_URL ? "external" : "local");

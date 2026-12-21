@@ -1,6 +1,7 @@
+import { replay } from "./history.js";
 import { jetstream, jetstreamManager } from "@nats-io/jetstream";
 import type { NatsConnection } from "@nats-io/transport-node";
-import { previewSubject, PublicEvent } from "@dsh-agent/contracts";
+import { eventSubject, streamPartition, previewSubject, PublicEvent } from "@dsh-agent/contracts";
 import { eventReader } from "./event-reader.js";
 import { Fanout } from "./fanout.js";
 import { CursorExpired, type EventSource, type Delivery } from "./source.js";
@@ -8,7 +9,7 @@ import { CursorExpired, type EventSource, type Delivery } from "./source.js";
 type Cache = { read(scope: string): Promise<unknown> };
 // One ordered reader per instance for durable events. A viewer never creates
 // a JetStream consumer. History is read by subject up to a fixed watermark.
-export async function sharedSource(nc: NatsConnection, cache?: Cache, stream = "DSH_EVENTS") {
+export async function sharedSource(nc: NatsConnection, cache?: Cache, stream = "DSH_EVENTS", partition = streamPartition()) {
   const manager = await jetstreamManager(nc, { timeout: 3000 });
   const js = jetstream(nc, { timeout: 3000 });
   const hub = new Fanout();
@@ -35,30 +36,36 @@ export async function sharedSource(nc: NatsConnection, cache?: Cache, stream = "
     };
   }
 
-  const reader = await eventReader(js, stream, hub);
+  const reader = await eventReader(nc, js, stream, hub, partition.filters);
+  // Attach all mailboxes before the request starts. Joining an in-flight
+  // request would create a gap between its watermark and a later mailbox.
+  let pending: Promise<{ first_seq: number; last_seq: number }> | undefined;
+  function watermark() {
+    pending ??= new Promise<{ first_seq: number; last_seq: number }>((resolve, reject) => {
+      setImmediate(() => {
+        pending = undefined;
+        manager.streams.info(stream).then(info => resolve(info.state), reject);
+      });
+    });
+    return pending;
+  }
   const source: EventSource = {
     async open(actor, sessionId, after, liveOnly) {
+      if (!partition.owns(sessionId)) throw new Error("Session belongs to a different stream node");
       if (!reader.ready()) throw new Error("Event source offline");
       const scope = [actor.tenantId,actor.uid,sessionId].join(".");
       const box = hub.join(scope, listen(previewSubject(sessionId)));
       try {
-        const info = await manager.streams.info(stream);
-        const end = info.state.last_seq;
-        if (after !== undefined && (after < info.state.first_seq - 1 || after > end)) throw new CursorExpired();
+        const info = await watermark();
+        const end = info.last_seq;
+        if (after !== undefined && (after < info.first_seq - 1 || after > end)) throw new CursorExpired();
         const snapshot = await cache?.read(scope).catch(() => undefined);
         const subject = "agent.events." + scope;
         async function* history(): AsyncGenerator<Delivery> {
           // On fresh web connections, skip completed conversations and rely on
           // the concurrent run lookup. Legacy clients retain full replay.
-          let next = (after ?? 0) + 1;
-          while (!box.closed && next <= end) {
-            const query = liveOnly && !after ? { last_by_subj: subject } : { seq: next, next_by_subj: subject };
-            const msg = await manager.streams.getMessage(stream, query);
-            if (!msg || msg.seq > end || msg.seq < next || msg.subject !== subject) break;
-            next = msg.seq + 1;
-            yield { sequence: msg.seq, event: msg.json() };
-            if (liveOnly && !after) break;
-          }
+          yield* replay(manager, stream, [subject, eventSubject(subject, sessionId, true)],
+            after, end, Boolean(liveOnly && !after), () => box.closed);
           if (snapshot && !box.closed) yield { sequence: 0, event: snapshot, transient: true };
           // The mailbox was attached before reading the watermark. A delayed
           // reader can deliver the same record via both paths after failover.

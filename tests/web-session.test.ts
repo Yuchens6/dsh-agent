@@ -16,7 +16,8 @@ async function fixture(t: TestContext, publicOrigin = origin) {
   const pg = new PGlite(); await pg.exec("CREATE SCHEMA web");
   await pg.exec(await readFile(new URL("../dsh-agent-web/migrations/001_sessions.sql", import.meta.url), "utf8"));
   const db: Database = { query: (sql, values) => pg.query(sql, values), transaction: work => pg.transaction(tx => work({ query: (sql, values) => tx.query(sql, values) })) };
-  const store = sessionStore(db, key), iam = Fastify(), seen: Record<string, unknown>[] = [];
+  // Undici may preconnect a replacement socket after aborting an SSE response.
+  const store = sessionStore(db, key), iam = Fastify({ forceCloseConnections: true }), seen: Record<string, unknown>[] = [];
   iam.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => done(null, new URLSearchParams(String(body))));
   const pair = await generateKeyPair("RS256"), jwk = { ...await exportJWK(pair.publicKey), kid: "test", alg: "RS256" };
   let issuer = "", clock = Date.now(), refreshes = 0, logouts = 0, exchanges = 0, logoutStatus = 204, refreshStatus = 200;
@@ -199,4 +200,44 @@ test("Web shutdown: 跨站拒绝及认证代理完成后能关闭真实 HTTP 连
   const closing = web.close();
   try { await Promise.race([closing, new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error("Web close exceeded 2s")), 2000); timer.unref(); })]); }
   finally { preconnect.destroy(); web.server.closeAllConnections(); await closing; }
+});
+
+test("Web 只读快照合并并发查询，活动时间合并写回，跨实例撤销后拒绝旧密文", async t => {
+  const f = await fixture(t);
+  const user = await f.login();
+  const id = sessionHash(user.cookie.split("=")[1]!);
+  const saved = new Map<string, Buffer>();
+  let reads = 0, offline = false;
+  const cache = {
+    async get(key: string) {
+      if (offline) throw new Error("Redis offline");
+      const bytes = saved.get(key);
+      return bytes ? { bytes, ttlMs: 30000 } : null;
+    },
+    async set(key: string, bytes: Buffer) { saved.set(key, bytes); },
+    close() {},
+  };
+  const replica = sessionStore({
+    ...f.db,
+    query(sql, args) { reads++; return f.db.query(sql,args); },
+  }, key, cache);
+  const live = await Promise.all(Array.from({length: 100}, () => replica.read(id)));
+  assert.equal(reads, 1);
+  assert.ok(live.every(item => item?.tokens?.subject));
+  assert.equal(saved.size, 1);
+  assert.doesNotMatch([...saved.values()][0]!.toString(), /secret-access|secret-refresh|alice/);
+  const headers = { ...host, cookie: user.cookie };
+  const now = f.now();
+  f.advance(10000);
+  assert.equal((await f.app.inject({ url: "/api/v1/me", headers })).statusCode, 200);
+  assert.equal((await replica.read(id))?.seenAt, now);
+  f.advance(21000);
+  assert.equal((await f.app.inject({ url: "/api/v1/me", headers })).statusCode, 200);
+  assert.equal((await replica.read(id))?.seenAt, f.now());
+  offline = true;
+  assert.ok((await sessionStore(f.db, key, cache).read(id))?.tokens);
+  offline = false;
+  await f.store.locked(id, async (_,save) => save(null));
+  assert.equal(await replica.read(id), null);
+  assert.equal(await sessionStore(f.db, key, cache).read(id), null);
 });

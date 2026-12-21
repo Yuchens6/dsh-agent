@@ -9,6 +9,8 @@
     "migrate": "node dist/migrate.js"
   },
   "dependencies": {
+    "@dsh-agent/qinghe-design": "0.1.0",
+    "@dsh-agent/memory": "0.1.0",
     "@dsh-agent/contracts": "0.1.0",
     "@dsh-agent/database": "0.1.0",
     "@dsh-agent/observability": "0.1.0",

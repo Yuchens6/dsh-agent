@@ -35,6 +35,8 @@ spec:
             - secretRef: { name: dsh-agent-run-control-metrics }
           env:
             - { name: RUN_DELIVERY_WORKERS, value: "2" }
+            - { name: RUN_STANDARD_RESERVE, value: "0" }
+            - { name: EVENT_PARTITIONED, value: "false" }
             - { name: RUN_MAX_ACTIVE, value: "64" }
             - { name: RUN_USER_ACTIVE, value: "2" }
             - { name: RUN_TENANT_ACTIVE, value: "32" }

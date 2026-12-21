@@ -15,6 +15,8 @@ export async function observeSkill(tx:Sql,row:Record<string,unknown>,input:Execu
     if(!existing || existing.status!=="running" || existing.step_id!==stepId)throw new RunError(409,"INVALID_STATE");
     const skill=existing.source==="inline"?input.definition.skills.find(s=>s.id===existing.skill_id):input.skillLibrary?.find(s=>s.id===existing.skill_id);
     if(report.status==="succeeded") {
+      const allowed=input.definition.workflow?.steps.find(s=>s.id===stepId)?.access?.skillIds;
+      if(allowed && (!skill || !allowed.includes(skill.id))) throw new RunError(403,"FORBIDDEN");
       if(!skill || (existing.trigger==="user"?skill.invocation?.userInvocable===false:skill.invocation?.modelInvocable===false)&&existing.operation==="load")throw new RunError(403,"FORBIDDEN");
       if(existing.operation==="resource" && (existing.source!=="library" || !input.skillLibrary?.find(s=>s.id===existing.skill_id)?.resources.some(r=>r.path===existing.resource_path) ||
         !(await tx.query("SELECT 1 FROM run_control.skill_calls WHERE run_id=$1 AND attempt=$2 AND step_id IS NOT DISTINCT FROM $3 AND skill_id=$4 AND name=$5 AND version=$6 AND source='library' AND operation='load' AND status='succeeded' LIMIT 1",[row.id,row.attempt,stepId,existing.skill_id,existing.name,existing.version])).rows.length))throw new RunError(403,"FORBIDDEN");

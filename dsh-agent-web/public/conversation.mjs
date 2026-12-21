@@ -1,6 +1,6 @@
 // An unopened conversation is only browser memory: no server-side session or workspace request.
-export function conversationDraft(item, projectId) {
-  return { name: item.name, definition: { id: item.id, version: item.version }, ...(projectId ? { projectId } : {}), attempt: null, inFlight: null };
+export function conversationDraft(item, projectId, taskId) {
+  return { name: item.name, definition: { id: item.id, version: item.version }, ...(taskId ? {taskId} : {}), ...(projectId ? { projectId } : {}), attempt: null, inFlight: null };
 }
 
 export function submitFirstMessage(draft, content, api, maxCharacters = 32000,attachmentIds=[]) {
@@ -11,7 +11,7 @@ export function submitFirstMessage(draft, content, api, maxCharacters = 32000,at
   if (draft.inFlight) return draft.inFlight;
   draft.attempt ??= { key: crypto.randomUUID(), uncertain: false,
     body: { title: draft.name.slice(0, 160) + " · " + new Date().toLocaleString("zh-CN", { hour: "2-digit", minute: "2-digit" }),
-      definition: { ...draft.definition }, ...(draft.projectId ? { projectId: draft.projectId } : {}), content: text,...(attachmentIds.length?{attachmentIds:[...attachmentIds]}:{}) } };
+      definition: { ...draft.definition }, ...(draft.projectId ? { projectId: draft.projectId } : {}), ...(draft.taskId ? {taskId:draft.taskId} : {}), content: text,...(attachmentIds.length?{attachmentIds:[...attachmentIds]}:{}) } };
   const attempt = draft.attempt;
   draft.inFlight = Promise.resolve().then(() => api("/sessions/start", "POST", structuredClone(attempt.body), attempt.key))
     .catch(error => {

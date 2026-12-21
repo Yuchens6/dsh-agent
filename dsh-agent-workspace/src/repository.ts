@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { v7 as uuid } from "uuid";
 import { WorkspacePath, WriteTextFile, FileMetadata as FileMetadataSchema, PPTX_MEDIA_TYPE, HTML_COURSEWARE_MEDIA_TYPE, ARTIFACT_MAX_BYTES, type Principal, type Workspace, type FileMetadata, type WorkspaceAuthorization, type CoursewareBuild } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
@@ -218,19 +219,41 @@ export class WorkspaceRepository {
       return cleaned;
     });
   }
-  async download(actor:Principal,id:string,filename:string,version:string,requiredType?: "image/png") {
-    return this.db.transaction(async tx=>{
-      await this.own(tx,actor,id,true);
-      const row=(await tx.query("SELECT f.*,b.object_key FROM workspace.files f JOIN workspace.blobs b ON b.id=f.blob_id WHERE f.workspace_id=$1 AND f.path=$2",[id,path(filename)])).rows[0];
-      if (!row || row.blob_id!==version) throw new WorkspaceError(404,"NOT_FOUND");
-      const mediaType=String(row.media_type??TEXT_MEDIA_TYPE),size=Number(row.size_bytes);
-      if (requiredType && mediaType !== requiredType) throw new WorkspaceError(400,"INVALID_REQUEST");
-      if (![TEXT_MEDIA_TYPE,PPTX_MEDIA_TYPE,"image/png",HTML_COURSEWARE_MEDIA_TYPE].includes(mediaType) || (mediaType==="image/png" && size>ARTIFACT_MAX_BYTES)) throw new WorkspaceError(400,"INVALID_REQUEST");
-      let bytes:Uint8Array;
-      try{bytes=await this.blobs.get(String(row.object_key),size);}catch{throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");}
-      if (bytes.length!==Number(row.size_bytes)) throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");
-      return {...metadata(row),mediaType,dataBase64:Buffer.from(bytes).toString("base64")};
-    });
+  private async artifact(actor: Principal, id: string, filename: string, version: string, requiredType?: "image/png") {
+    // Pin an immutable object version at authorization. Never hold a workspace
+    // lock or a DB connection while a slow client is reading the object.
+    const row = (await this.db.query(
+      "SELECT f.*,b.object_key FROM workspace.files f JOIN workspace.workspaces w ON w.id=f.workspace_id " +
+      "JOIN workspace.blobs b ON b.id=f.blob_id AND b.workspace_id=w.id " +
+      "WHERE w.id=$1 AND w.tenant_id=$2 AND w.owner_uid=$3 AND f.path=$4 AND f.blob_id=$5",
+      [id, actor.tenantId, actor.uid, path(filename), version])).rows[0];
+    if (!row) throw new WorkspaceError(404, "NOT_FOUND");
+    const mediaType = String(row.media_type ?? TEXT_MEDIA_TYPE);
+    if (requiredType && mediaType !== requiredType) throw new WorkspaceError(400, "INVALID_REQUEST");
+    if (![TEXT_MEDIA_TYPE,PPTX_MEDIA_TYPE,"image/png",HTML_COURSEWARE_MEDIA_TYPE].includes(mediaType) ||
+        (mediaType === "image/png" && Number(row.size_bytes) > ARTIFACT_MAX_BYTES)) throw new WorkspaceError(400, "INVALID_REQUEST");
+    return { key: String(row.object_key), file: { ...metadata(row), mediaType } };
+  }
+  private async bytes(key: string, size: number) {
+    const data = await this.blobs.get(key, size);
+    if (data.byteLength !== size) throw new Error("Object size mismatch");
+    return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  }
+  async openDownload(actor: Principal, id: string, filename: string, version: string, signal: AbortSignal) {
+    const { key, file } = await this.artifact(actor, id, filename, version);
+    try {
+      signal.throwIfAborted();
+      const body = this.blobs.open
+        ? await this.blobs.open(key, file.sizeBytes, signal)
+        : Readable.from([await this.bytes(key, file.sizeBytes)]);
+      if (signal.aborted) { body.destroy(); signal.throwIfAborted(); }
+      return { file, body };
+    } catch { throw new WorkspaceError(503, "DEPENDENCY_UNAVAILABLE"); }
+  }
+  async download(actor: Principal, id: string, filename: string, version: string, requiredType?: "image/png") {
+    const { key, file } = await this.artifact(actor, id, filename, version, requiredType);
+    try { return { ...file, dataBase64: (await this.bytes(key, file.sizeBytes)).toString("base64") }; }
+    catch { throw new WorkspaceError(503, "DEPENDENCY_UNAVAILABLE"); }
   }
   private async writeBytes(actor:Principal,id:string,filename:string,expectedVersion:string|null,bytes:Buffer,mediaType:string,authorize?:()=>Promise<void>,receipt?:{jobId:string;runScope:string},origin?:ChangeOrigin) {
     if(receipt){const existing=await this.exportReceipt(actor,id,receipt.jobId,receipt.runScope);if(existing){await authorize?.();return existing;}}

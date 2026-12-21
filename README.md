@@ -1,5 +1,9 @@
 # DSH 多租户智能体平台
 
+[个人长期记忆插件](docs/personal-memory.zh-CN.md)支持同一租户内的个人跨会话记忆。管理员配置智能体的记忆重点，用户在“我的记忆”自主开启并审批。部署需要运行控制数据库第 14 版迁移。
+
+高并发部署与验收请先阅读 [P2-A 会话与数据库迁移](docs/p2a-database-throughput.zh-CN.md) 和 [P2-B 至 P2-D 分布式调度、文件下载与万用户压测](docs/p2-distributed-capacity.zh-CN.md)。报告分开记录持续吞吐、同时在线连接和突发受理能力。
+
 2026-11-26 新增 [DSH 通用 PPT 生成插件](dsh-agent-ppt/README.md)：原生 `presentation.create` 工具可直接生成可编辑演示文稿，复用工作区授权、版本、会话文件树和下载，不需要 PPTAgent 或 WSL。新增“通用 PPT 助手”授权模板。
 
 2026-11-25 已完成[本机实际部署与文档验收](docs/testing/attachment-live-report-2026-11-25.zh-CN.md)：网页及后端均已启动，真实 Word 上传、模型读取和过期回收通过；新附件保留 7 天，Chat 第 9 版迁移已生效。修复升级后模型接口路径不匹配导致的 404。入口 http://localhost:3000 。

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { AgentDefinition, StudioPublish, StudioState, type Principal } from "@dsh-agent/contracts";
+import { canSearchTeaching, AgentDefinition, StudioPublish, StudioState, type Principal } from "@dsh-agent/contracts";
 import type { Database } from "./database.js";
 import { CatalogRepository, CatalogError } from "./repository.js";
 
@@ -25,12 +25,21 @@ export class StudioRepository {
         "AND NOT EXISTS (SELECT 1 FROM catalog.studio_agents s WHERE s.id=d.id)", [actor.tenantId, data.base.id, data.base.version]);
       if (!baseResult.rows[0]) throw new CatalogError(404, "NOT_FOUND");
       const base = AgentDefinition.parse(baseResult.rows[0].document);
+      if (!!base.application !== !!data.application || !!base.objectPolicy !== !!data.objectPolicy ||
+          data.tools.includes("project.objects") && !data.objectPolicy) throw new CatalogError(403,"FORBIDDEN");
+      if (base.tools.includes("teaching.design") && data.tools.includes("knowledge.search") &&
+          (!data.tools.includes("teaching.design") || !data.workflow ||
+           data.workflow.steps.some(step=>step.tools.includes("knowledge.search") && !canSearchTeaching(step))))
+        throw new CatalogError(403,"FORBIDDEN");
       if (data.tools.some(tool => !base.tools.includes(tool)) || new Set(data.tools).size !== data.tools.length)
         throw new CatalogError(403, "FORBIDDEN");
       const candidate = AgentDefinition.parse({ id, version: data.expectedVersion + 1,
         ...(data.compatibleFrom ? { compatibleFrom: data.compatibleFrom } : {}),
         name: data.name, description: data.description, systemPrompt: data.systemPrompt,
         model: base.model, execution: base.execution, tools: data.tools, skills: data.skills,
+        ...(data.objectPolicy ? {objectPolicy:data.objectPolicy} : {}),
+        ...(data.application ? {application:data.application} : {}),
+        ...(data.memory ? { memory: data.memory } : {}),
         ...(data.skillLibrary ? { skillLibrary: data.skillLibrary } : {}),
         ...(data.tools.includes("knowledge.search") ? { knowledgeSources: base.knowledgeSources } : {}),
         ...(data.workflow ? { workflow: data.workflow } : {}),

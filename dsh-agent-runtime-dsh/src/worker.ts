@@ -1,3 +1,4 @@
+import { allowedTool } from "./memory.js";
 import type { ModelGate } from "./model-gate.js";
 import { createReporters } from "./reporting.js";
 import { observed, diagnostic, observeQueueWait } from "@dsh-agent/observability";
@@ -59,11 +60,19 @@ async function executeClaimBody(client: RuntimeClient, claim: ClaimedRun, execut
     deadline = Math.min(deadline, Date.now() + input.definition.execution.timeoutSeconds * 1000);
     checkLimits();
     signal.throwIfAborted();
+    // Fetch only after admission. Never persist recalled facts in the run input,
+    // or reuse a previous turn's permissions when the child stays warm.
+    if (input.definition.memory?.enabled) {
+      const recall = await client.tool(claim, {tool:"memory",arguments:{action:"recall"}}, signal);
+      if (recall.tool !== "memory") throw new Error("Unexpected memory response");
+      input = recall.result.status === "ok" ? {...input,recalledMemories:recall.result.items}
+        : {...input,definition:{...input.definition,memory:undefined},recalledMemories:undefined};
+    }
     let toolCalls = 0, toolActive = false;
     const tool: Parameters<Executor>[1] = async (call, toolSignal) => {
       checkLimits();
       signal.throwIfAborted();
-      if (toolActive || ++toolCalls > config.maxToolCalls || !input.definition.tools.includes(call.tool)) { canceled.abort(); throw new RuntimeError("TOOL_DENIED"); }
+      if (toolActive || ++toolCalls > config.maxToolCalls || !allowedTool(input, call)) { canceled.abort(); throw new RuntimeError("TOOL_DENIED"); }
       toolActive = true;
       try {
         const active = toolSignal ? AbortSignal.any([signal, toolSignal]) : signal;

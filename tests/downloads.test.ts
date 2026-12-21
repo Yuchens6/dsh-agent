@@ -1,3 +1,5 @@
+import { PassThrough, Readable } from "node:stream";
+import { once } from "node:events";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -44,4 +46,40 @@ test("文件下载：原始 UTF-8 字节、空文件、附件名、版本与所�
   blobs.objects.delete(`${owned.id}/${file.version}`);
   const unavailable = await api.inject(url(file.path, file.version));
   assert.equal(unavailable.statusCode, 503); assert.doesNotMatch(unavailable.body, /missing blob|object_key/);
+});
+
+test("工作区流式下载限制并发，取消后释放对象连接和名额", { timeout: 15000 }, async t => {
+  const { db, pg } = await serviceDatabase("workspace");
+  t.after(() => pg.close());
+  const held = new PassThrough();
+  let opens = 0;
+  class StreamingBlobs extends MemoryBlobs {
+    async open(key: string) {
+      if (++opens === 1) { held.write("a"); return held; }
+      return Readable.from([this.objects.get(key)!]);
+    }
+  }
+  const repo = new WorkspaceRepository(db, new StreamingBlobs());
+  const owned = await repo.ensure(alice);
+  const file = await repo.write(alice, owned.id, { path: "test.txt", content: "abc", expectedVersion: null });
+  const workspace = createWorkspaceApp({ repository: repo, downloadConcurrency: 1,
+    authenticate: serviceVerifier({ api: serviceSecrets.apiWorkspace, chat: serviceSecrets.chatWorkspace }), ready: async () => {} });
+  const address = await workspace.listen({ host: "127.0.0.1", port: 0 });
+  const api = createApiApp({ authenticate: async () => alice, chat: async () => assert.fail(),
+    workspace: serviceClient(address, serviceSecrets.apiWorkspace, "dsh-agent-workspace") });
+  const url = await api.listen({ host:"127.0.0.1", port:0 }) + "/api/v1/workspaces/"+owned.id+"/download?path=test.txt&version="+file.version;
+  const abort = new AbortController();
+  t.after(async () => { abort.abort(); held.destroy(); await api.close(); await workspace.close(); });
+  const first = await fetch(url, { signal: abort.signal });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("content-length"), "3");
+  const rejected = await fetch(url);
+  await rejected.text();
+  assert.equal(rejected.status, 503);
+  assert.equal(opens, 1);
+  const released = once(held, "close");
+  abort.abort();
+  await released;
+  assert.equal(await (await fetch(url)).text(), "abc");
+  assert.equal(opens, 2);
 });

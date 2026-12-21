@@ -43,3 +43,15 @@ test("Web 技能选择：新建只引用技能库，编辑保留旧技能与固�
   fresh.skillLibrary.skills = Array.from({ length: 21 }, (_, i) => ({ id: `skill-${i}`, version: 1 }));
   assert.match(validateDraft(fresh, template), /20/);
 });
+
+test("记忆配置随版本复制，严格模式需要有效分类", async()=>{
+  const {defaultPolicy}=await import("../dsh-agent-web/public/memory.mjs");
+  const source={...base,memory:{...defaultPolicy(),mode:"strict"}};
+  const draft=newDraft(source);draft.slug="memory-agent";
+  assert.match(validateDraft(draft,base),/严格/);
+  draft.memory.categories.push({name:"风格",priority:9});
+  assert.equal(validateDraft(draft,base),null);
+  assert.deepEqual(source.memory.categories,[]);
+  draft.memory.categories.push({name:"风格",priority:8});
+  assert.match(validateDraft(draft,base),/重复/);
+});

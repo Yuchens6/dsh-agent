@@ -25,7 +25,15 @@ import { RuntimeError } from "./client.js";
 const script = `
 let previousOutput = null;
 for (const step of args.steps) {
-  if (step.whenPreviousContains !== undefined && !(previousOutput ?? "").includes(step.whenPreviousContains)) {
+  let matches = step.whenPreviousContains === undefined || (previousOutput ?? "").includes(step.whenPreviousContains);
+  if (step.whenPreviousEquals) {
+    const rule = step.whenPreviousEquals;
+    try {
+      const data = JSON.parse(previousOutput);
+      matches = data !== null && typeof data === "object" && !Array.isArray(data) && data[rule.key] === rule.value;
+    } catch { matches = false; }
+  }
+  if (!matches) {
     log(JSON.stringify({ stepId: step.id, state: "skipped" }));
     continue;
   }
@@ -37,8 +45,13 @@ return previousOutput;
 `;
 
 export function stepInput(input: ExecutionInput, step: WorkflowStep): ExecutionInput {
-  const { workflow: _workflow, ...definition } = input.definition;
-  return ExecutionInput.parse({ ...input, definition: { ...definition,
+  const { workflow: _workflow, application: _application, objectPolicy: _policy, ...definition } = input.definition;
+  const allowed=step.access?.skillIds;
+  const permits=(skill:{id:string})=>!allowed || allowed.includes(skill.id);
+  return ExecutionInput.parse({ ...input, skillLibrary:input.skillLibrary?.filter(permits),
+    recalledMemories:step.access?.memory===false?undefined:input.recalledMemories,
+    definition: { ...definition, skills:definition.skills.filter(permits),
+    memory:step.access?.memory===false?undefined:definition.memory,
     systemPrompt: definition.systemPrompt + "\n\nApproved workflow step:\n" + step.instructions,
     tools: step.tools, execution: { ...definition.execution, maxTurns: step.maxTurns } },
     context: input.context });
@@ -87,7 +100,7 @@ export const runNativeWorkflow = async (...args:[...Parameters<typeof runEngine>
           await observe({ kind: "workflow", stepId: step.id, state: "running" });
           let calls = 0;
           const output = await (host?.run ?? runEngine)(stepInput(input, step), adapter, async (call, toolSignal) => {
-            if (!step.tools.includes(call.tool)) throw new Error("Step tool denied");
+            if (call.tool === "memory" ? !input.definition.memory?.enabled : !step.tools.includes(call.tool)) throw new Error("Step tool denied");
             return tool(call, toolSignal);
           }, childSignal, maxToolCalls, async value => {
             if (value.call > step.maxTurns || callOffset + value.call > input.definition.execution.maxTurns) throw new Error("Model budget exceeded");
@@ -120,7 +133,8 @@ export const runNativeWorkflow = async (...args:[...Parameters<typeof runEngine>
     try {
       const run = ctx.workflowEngine.start({ meta: { name: "approved-preset", description: "Approved platform workflow" },
         // PTC bindings accept lossless JSON, so absent optional fields must be omitted.
-        script, args: { steps: workflow.steps.map(({ id, whenPreviousContains }) => ({ id,
+        script, args: { steps: workflow.steps.map(({ id, whenPreviousContains, whenPreviousEquals }) => ({ id,
+          ...(whenPreviousEquals === undefined ? {} : { whenPreviousEquals }),
           ...(whenPreviousContains === undefined ? {} : { whenPreviousContains }) })) },
         parent: parent.agent, signal: runSignal });
       try {

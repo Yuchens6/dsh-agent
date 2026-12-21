@@ -1,3 +1,4 @@
+import { ObjectResult, TeachingResult, MemoryResult } from "@dsh-agent/contracts";
 import type { Chunk } from "./preview-window.js";
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { setTimeout as delay } from "node:timers/promises";
@@ -67,6 +68,18 @@ export function runtimeClient(config: { pool?: import("@dsh-agent/contracts").Ex
     usage: (claim: ClaimedRun, report: ModelCallReport, signal?: AbortSignal) => control(path(claim) + "/usage", { lease: claim.lease, report: ModelCallReport.parse(report) }, z.object({ recorded: z.literal(true) }).strict(), signal),
     release: (claim: ClaimedRun) => control(path(claim) + "/release", claim.lease, z.object({ released: z.literal(true) }).strict()),
     async tool(claim: ClaimedRun, call: AgentToolCall, signal: AbortSignal) {
+      if(call.tool==="project.objects"){
+        const result=await control(path(claim)+"/objects",{...claim.lease,operation:call.arguments},ObjectResult,signal);
+        return AgentToolResult.parse({tool:call.tool,result});
+      }
+      if (call.tool === "teaching.design") {
+        const result=await control(path(claim)+"/teaching",{...claim.lease,operation:call.arguments},TeachingResult,signal);
+        return AgentToolResult.parse({tool:call.tool,result});
+      }
+      if (call.tool === "memory") {
+        const result = await control(path(claim)+"/memory", {...claim.lease,operation:call.arguments},MemoryResult,signal);
+        return {tool:call.tool, result};
+      }
       if(call.tool==="ppt.workflow"){
         let jobId:string|undefined;
         for(;;){

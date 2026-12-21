@@ -6,6 +6,7 @@ export interface SchedulerConfig {
   leaseSeconds: number;
   timeoutSeconds: number;
   maxActive: number;
+  standardReserve?: number;
 }
 
 export interface DispatchLimits {
@@ -58,11 +59,14 @@ export async function extendRunSlot(tx: Sql, runId: string, leaseExpiresAt: unkn
 /**
  * Claims one available slot row in run_control.active_slots without blocking other workers.
  */
-async function acquireFreeSlot(tx: Sql, maxActive: number): Promise<number | null> {
+async function acquireFreeSlot(tx: Sql, config: SchedulerConfig, pool: ExecutionPool): Promise<number | null> {
+  const shared = config.maxActive - (config.standardReserve ?? 0);
+  const maxActive = pool === "heavy" ? shared : config.maxActive;
+  const order = pool === "standard" && shared < maxActive ? "DESC" : "ASC";
   const free = await tx.query<{ slot_id: number }>(
     "SELECT slot_id FROM run_control.active_slots " +
       "WHERE slot_id <= $1 AND (run_id IS NULL OR expires_at <= clock_timestamp()) " +
-      "ORDER BY slot_id FOR UPDATE SKIP LOCKED LIMIT 1",
+      "ORDER BY slot_id " + order + " FOR UPDATE SKIP LOCKED LIMIT 1",
     [maxActive],
   );
   if (free.rows[0]) {
@@ -74,7 +78,7 @@ async function acquireFreeSlot(tx: Sql, maxActive: number): Promise<number | nul
     "SELECT s.slot_id FROM run_control.active_slots s " +
       "JOIN run_control.runs r ON r.id = s.run_id " +
       "WHERE s.slot_id <= $1 AND NOT (r.state = 'running' OR (r.state = 'canceled' AND r.lease_expires_at > clock_timestamp())) " +
-      "ORDER BY s.slot_id FOR UPDATE OF s SKIP LOCKED LIMIT 1",
+      "ORDER BY s.slot_id " + order + " FOR UPDATE OF s SKIP LOCKED LIMIT 1",
     [maxActive],
   );
   if (orphaned.rows[0]) {
@@ -243,8 +247,11 @@ export async function claimNextRun(
 ): Promise<Record<string, unknown> | null> {
   await ensureActiveSlots(tx, config.maxActive);
 
-  const slotId = await acquireFreeSlot(tx, config.maxActive);
+  const slotId = await acquireFreeSlot(tx, config, pool);
   if (slotId === null) return null;
+
+  // Only standard work may bind a reserved row, even on a mixed worker.
+  const lane = slotId > config.maxActive - (config.standardReserve ?? 0) ? "standard" : pool;
 
   // Guard against pre-migration active runs that may not yet hold a slot row.
   const activeCount = await tx.query<{ count: number }>(
@@ -266,7 +273,7 @@ export async function claimNextRun(
       affinitySeconds,
       skippedRunIds,
       skippedTenants,
-      pool,
+      lane,
     );
     if (!chosen) break;
 

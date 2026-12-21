@@ -1,3 +1,4 @@
+import { allowedTool } from "./memory.js";
 import { fork, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -104,7 +105,7 @@ export function residentExecutor(config:Config) {
             usageActive=true;
             void reportUsage(value.report).then(()=>{usageActive=false;send({kind:"usage-ack",id:value.id});},()=>{usageActive=false;fail();});return;
           }
-          if(value.id!==++lastTool || lastTool>config.maxToolCalls || !input.definition.tools.includes(value.call.tool)){fail();return;}
+          if(value.id!==++lastTool || lastTool>config.maxToolCalls || !allowedTool(input, value.call)){fail();return;}
           active=true;
           void tool(value.call).then(result=>{active=false;send({kind:"tool-result",id:value.id,result});},()=>{active=false;fail();});
         };

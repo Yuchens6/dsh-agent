@@ -1,6 +1,7 @@
 import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { KnowledgeToolCall, KnowledgeToolResult, KnowledgeSources, type KnowledgeAuthorization, type KnowledgeSourceAuthorization } from "@dsh-agent/contracts";
 import type { SourceRegistry } from "./sources.js";
@@ -44,12 +45,24 @@ export function createKnowledgeApp(options: {
     const call = KnowledgeToolCall.parse(req.body);
     const before = await options.authorize(req.headers.authorization, call.arguments.sourceId);
     const source = options.sources.resolve(call.arguments.sourceId, before.actor);
+    const required=before.requiredFilters;
+    if (required) {
+      // Apply authorization constraints before retrieval and cache lookup.
+      if (!Object.keys(required).length || source.backend!=="postgres" ||
+          !["structured","hybrid"].includes(source.ragMode) ||
+          Object.keys(required).some(k=>!source.filterFields.includes(k))) throw new KnowledgeError(403,"FORBIDDEN");
+      const requested=call.arguments.filters ?? {};
+      if(Object.entries(required).some(([key,value])=>Object.hasOwn(requested,key) && requested[key]!==value))
+        throw new KnowledgeError(403,"FORBIDDEN");
+      call.arguments=KnowledgeToolCall.shape.arguments.parse({...call.arguments,filters:{...requested,...required}});
+    }
     const canceled = new AbortController();
     const stop = () => canceled.abort();
     reply.raw.once("close", stop);
     try {
       const result = await retrieve(source, call.arguments, canceled.signal);
       const after = await options.authorize(req.headers.authorization, call.arguments.sourceId);
+      if (!isDeepStrictEqual(after.requiredFilters,required)) throw new KnowledgeError(403,"FORBIDDEN");
       if (after.runId !== before.runId || after.actor.uid !== before.actor.uid || after.actor.tenantId !== before.actor.tenantId || after.workspaceId !== before.workspaceId) throw new KnowledgeError(403, "FORBIDDEN");
       options.sources.resolve(call.arguments.sourceId, after.actor);
       return KnowledgeToolResult.parse({ tool: call.tool, result });

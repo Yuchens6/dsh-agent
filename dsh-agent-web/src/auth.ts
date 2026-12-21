@@ -1,3 +1,4 @@
+import { streamWatch } from "./stream-watch.js";
 import { observedFetch as fetch } from "@dsh-agent/observability";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -27,8 +28,11 @@ export function registerAuth(app: FastifyInstance, config: AuthConfig) {
     return /^[A-Za-z0-9_-]{43}$/.test(value) ? sessionHash(value) : null;
   }
   const live = (s: BrowserSession | null) => Boolean(s && !s.revocation && s.expiresAt > now() && s.seenAt + idleMs > now());
-  const streams = new Map<string, Set<AbortController>>();
-  function cancelStreams(hash: string) { for (const controller of streams.get(hash) ?? []) controller.abort(); }
+  const streams = streamWatch(async hash => {
+    const session = await store.read(hash);
+    return Boolean(live(session) && session?.tokens && session.tokens.refreshUntil > now());
+  });
+  const touchMs = Math.min(30000, Math.floor(idleMs / 10));
   function csrf(req: FastifyRequest, session: BrowserSession) {
     if (req.headers.origin !== origin || !equal(req.headers["x-csrf-token"], session.csrf)) throw new AuthError(403, "CSRF_REJECTED");
   }
@@ -65,6 +69,7 @@ export function registerAuth(app: FastifyInstance, config: AuthConfig) {
   async function renew(s: BrowserSession, save: (s: BrowserSession | null) => Promise<void>): Promise<string | null> {
     if (!s.tokens || !s.clientId) return null;
     if (s.tokens.refreshUntil <= now()) { revoke(s); await save(s); return null; }
+    if (s.tokens.accessUntil > now() + 30_000 && now() - s.seenAt < touchMs) return s.tokens.access;
     if (s.tokens.accessUntil <= now() + 30_000) {
       try { s.tokens = await tokens(await protocol("token", { grant_type: "refresh_token", client_id: s.clientId, refresh_token: s.tokens.refresh }), s.clientId, undefined, s.tokens.subject); }
       catch (error) {
@@ -73,6 +78,29 @@ export function registerAuth(app: FastifyInstance, config: AuthConfig) {
       }
     }
     s.seenAt = now(); await save(s); return s.tokens.access;
+  }
+  // Fast reads never mutate a shared snapshot. Refresh, expiry and activity
+  // persistence lock and re-read the row before using any refresh token.
+  async function identity(hash: string, mutation?: FastifyRequest) {
+    const snapshot = await store.read(hash);
+    if (!snapshot || snapshot.revocation) return null;
+    if (live(snapshot)) {
+      if (!snapshot.tokens) return { csrfToken: snapshot.csrf, access: null };
+      if (mutation) csrf(mutation, snapshot);
+      if (snapshot.clientId && snapshot.tokens.accessUntil > now() + 30_000 &&
+          snapshot.tokens.refreshUntil > now() && now() - snapshot.seenAt < touchMs) {
+        return { csrfToken: snapshot.csrf, access: snapshot.tokens.access };
+      }
+    }
+    return store.locked(hash, async (s, save) => {
+      if (!s || !live(s)) {
+        if (s?.tokens && !s.revocation) { revoke(s); await save(s); }
+        return null;
+      }
+      if (mutation) csrf(mutation, s);
+      const access = await renew(s, save);
+      return s.revocation ? null : { csrfToken: s.csrf, access };
+    });
   }
   async function retryRevocation(hash: string): Promise<boolean> {
     return store.locked(hash, async (s, save) => {
@@ -100,7 +128,7 @@ export function registerAuth(app: FastifyInstance, config: AuthConfig) {
   app.addHook("onReady", async () => { void maintain(); });
   app.addHook("preClose", async () => {
     clearInterval(timer);
-    for (const hash of streams.keys()) cancelStreams(hash);
+    await streams.close();
     await maintenance;
   });
   app.addHook("onClose", async () => { clearInterval(timer); await maintenance; });
@@ -108,13 +136,8 @@ export function registerAuth(app: FastifyInstance, config: AuthConfig) {
   app.get("/auth/session", async (req, reply) => {
     const hash = id(req);
     if (hash) {
-      const result = await store.locked(hash, async (s, save) => {
-        if (!s || !live(s)) { if (s?.tokens && !s.revocation) { revoke(s); await save(s); } return null; }
-        const authenticated = s.tokens ? Boolean(await renew(s, save)) : false;
-        if (s.revocation) return null;
-        return { authenticated, csrfToken: s.csrf };
-      });
-      if (result) return result;
+      const result = await identity(hash);
+      if (result) return { authenticated: Boolean(result.access), csrfToken: result.csrfToken };
     }
     const raw = opaque(), session = { csrf: opaque(), expiresAt: now() + 600_000, seenAt: now() };
     await store.create(sessionHash(raw), session); cookie(reply, raw, session.expiresAt);
@@ -177,7 +200,7 @@ export function registerAuth(app: FastifyInstance, config: AuthConfig) {
       revoke(s); await save(s); return s.clientId;
     });
     // Local revocation committed first; provider failure never restores the local session.
-    cancelStreams(hash);
+    streams.cancel(hash);
     cookie(reply, "", 0);
     let complete = false;
     try { complete = await retryRevocation(hash); } catch { /* Local logout is committed; the durable worker will retry. */ }
@@ -190,27 +213,12 @@ export function registerAuth(app: FastifyInstance, config: AuthConfig) {
   async function access(req: FastifyRequest, reply: FastifyReply) {
     if (req.headers.authorization) throw new AuthError(400, "BROWSER_BEARER_NOT_ALLOWED");
     const hash = id(req); if (!hash) throw new AuthError(401, "UNAUTHENTICATED");
-    const token = await store.locked(hash, async (s, save) => {
-      if (!s || !live(s) || !s.tokens) { if (s?.tokens && !s.revocation) { revoke(s); await save(s); } return null; }
-      if (!["GET", "HEAD"].includes(req.method)) csrf(req, s);
-      return renew(s, save);
-    });
+    const token = (await identity(hash, ["GET", "HEAD"].includes(req.method) ? undefined : req))?.access;
     if (!token) { cookie(reply, "", 0); throw new AuthError(401, "UNAUTHENTICATED"); }
     return token;
   }
   function watch(req: FastifyRequest, controller: AbortController) {
-    const hash = id(req)!;
-    const group = streams.get(hash) ?? new Set<AbortController>(); group.add(controller); streams.set(hash, group);
-    let checking = false;
-    const check = async () => {
-      if (checking || controller.signal.aborted) return; checking = true;
-      try { if (!await store.locked(hash, async s => Boolean(live(s) && s?.tokens))) controller.abort(); }
-      catch { controller.abort(); } finally { checking = false; }
-    };
-    const interval = setInterval(() => void check(), 15000); interval.unref(); void check();
-    const cleanup = () => { clearInterval(interval); group.delete(controller); if (!group.size) streams.delete(hash); };
-    controller.signal.addEventListener("abort", cleanup, { once: true });
-    return cleanup;
+    return streams.watch(id(req)!, controller);
   }
   return { access, watch, cookieName, isAuthError: (error: unknown): error is AuthError => error instanceof AuthError, maintain };
 }

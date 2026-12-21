@@ -1,33 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:net";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
-import { mkdtemp,rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { previewCache } from "../dsh-agent-database/src/preview-cache.js";
 import { modelGate } from "../dsh-agent-runtime-dsh/src/model-gate.js";
-import { createClient } from "redis";
+import { isolatedRedis } from "./redis-fixture.js";
 
 test("P0 Redis encrypted scoped snapshots and cross-instance model limits", {skip:!process.env.REDIS_SERVER_BIN,timeout:20000}, async t => {
-  const server = createServer();
-  server.listen(0,"127.0.0.1"); await once(server,"listening");
-  const port = (server.address() as {port:number}).port;
-  await new Promise<void>(resolve => server.close(()=>resolve()));
-  const directory = await mkdtemp(join(tmpdir(),"dsh-redis-test-"));
-  const proc = spawn(process.env.REDIS_SERVER_BIN!,["--bind","127.0.0.1","--port",String(port),"--save","","--appendonly","no"],
-    {cwd: directory, windowsHide:true, stdio:"ignore"});
-  const url = "redis://127.0.0.1:"+port;
-  const client = createClient({url,socket:{reconnectStrategy:n=>n<40?75:false}}).on("error",()=>{});
-  t.after(async () => {
-    if(client.isOpen) client.destroy();
-    if(proc.exitCode===null){const exit=once(proc,"exit");proc.kill();await exit;}
-    await rm(directory,{recursive:true,force:true,maxRetries:3});
-  });
-  await client.connect();
+  const { url, client } = await isolatedRedis(t);
   const key = randomUUID();
   const cache = previewCache({PREVIEW_REDIS_URL:url, PREVIEW_ENCRYPTION_KEY:key})!;
   t.after(()=>cache.close());
@@ -41,14 +21,18 @@ test("P0 Redis encrypted scoped snapshots and cross-instance model limits", {ski
   const opts={MODEL_LIMIT_REDIS_URL:url,MODEL_GLOBAL_CONCURRENCY:"1",MODEL_TPM:"100",MODEL_TOKEN_RESERVATION:"60"};
   const a=modelGate(2,opts),b=modelGate(2,opts);
   t.after(()=>{a.close();b.close();});
+  assert.deepEqual(await Promise.all(Array.from({length:16}, () => b.claimDelay())), Array(16).fill(0));
+  assert.equal(await client.exists("dsh:model:{deepseek}:rate"), 0);
   const first=await a.acquire(AbortSignal.timeout(1500),()=>{});
+  assert.ok(await b.claimDelay() > 0);
   await assert.rejects(b.acquire(AbortSignal.timeout(90),()=>{}),{name:"AbortError"});
   await first(10);
   const second=await b.acquire(AbortSignal.timeout(1000),()=>{});
   await first(10);
   assert.equal(await client.zCard("dsh:model:{deepseek}:active"),1);
   await second(20);
-  await wait(5);
+  await wait(175);
+  assert.equal(await b.claimDelay(), 0);
   assert.equal(await client.zCard("dsh:model:{deepseek}:active"),0);
   const rate = await client.hGetAll("dsh:model:{deepseek}:rate");
   assert.ok(Number(rate.tokens)===30 || Number(rate.tokens)===20);
@@ -56,5 +40,6 @@ test("P0 Redis encrypted scoped snapshots and cross-instance model limits", {ski
   t.after(()=>limiter.close());
   const finish=await limiter.acquire(AbortSignal.timeout(1000),()=>{});
   await finish(10);
+  assert.ok(await limiter.claimDelay() > 0);
   await assert.rejects(limiter.acquire(AbortSignal.timeout(80),()=>{}),{name:"AbortError"});
 });

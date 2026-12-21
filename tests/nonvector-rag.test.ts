@@ -63,9 +63,12 @@ test("纯图谱：别名定位、双向有界遍历、环去重、图谱证据�
   assert.ok(second.entities.some(row => row.name === "GIN索引")); assert.equal(second.entities.some(row => row.name === "分词"),false);
   const third = await retrieve(registry("graph",3).resolve("handbook",alice),request,AbortSignal.timeout(5000));
   assert.ok(third.entities.some(row => row.name === "分词")); assert.equal(third.relationships.length,4);
-  const hybrid = await retrieve(registry("hybrid").resolve("handbook",alice),query({ keywords: ["数据库","agent-platform"],filters: { points: 20 } }),AbortSignal.timeout(5000));
+  const filtered = await retrieve(registry("hybrid").resolve("handbook",alice),query({ keywords: ["数据库","agent-platform"],filters: { points: 20 } }),AbortSignal.timeout(5000));
+  assert.ok(filtered.chunks.length && filtered.chunks.every(r=>r.content.includes('"points":20')));
+  assert.deepEqual(filtered.entities,[]);assert.deepEqual(filtered.relationships,[]);
+  const hybrid = await retrieve(registry("hybrid").resolve("handbook",alice),query({ keywords: ["数据库","agent-platform"] }),AbortSignal.timeout(5000));
   assert.ok(hybrid.chunks.some(row => row.content.includes("平台使用 PostgreSQL")));
-  assert.ok(hybrid.chunks.some(row => row.content.includes('"points":20'))); assert.ok(hybrid.relationships.length);
+  assert.ok(hybrid.relationships.length);
   // Model-side LightRAG mode never overrides the configured PostgreSQL mode.
   assert.deepEqual(await retrieve(registry("fulltext").resolve("handbook",alice),query({ mode: "global" }),AbortSignal.timeout(5000)), await retrieve(registry("fulltext").resolve("handbook",alice),query(),AbortSignal.timeout(5000)));
 });

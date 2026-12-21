@@ -25,7 +25,7 @@ export class CatalogRepository {
     return { items: result.rows.map(r => {
       const d = AgentDefinition.parse(r.document);
       return DefinitionSummary.parse({ id: d.id, version: d.version, name: d.name,
-        description: d.description, tools: d.tools, isDefault: r.is_default, kind: d.workflow ? "workflow" : "agent" });
+        ...(d.application ? {application:true} : {}), description: d.description, tools: d.tools, isDefault: r.is_default, kind: d.workflow ? "workflow" : "agent" });
     }) };
   }
   async upgradeCandidate(actor: Principal, id: string, version: number) {
@@ -42,7 +42,7 @@ export class CatalogRepository {
     // Only descriptive fields and prompt may change automatically. Future fields default to equality.
     const contract = ({ name, description, systemPrompt, version, compatibleFrom, ...rest }: AgentDefinition) => rest;
     return { definitionId: id, fromVersion: version, targetVersion: latest.version,
-      compatible: latest.version > version && latest.compatibleFrom?.includes(version) === true &&
+      compatible: !latest.application && !latest.objectPolicy && latest.version > version && latest.compatibleFrom?.includes(version) === true &&
         isDeepStrictEqual(contract(current), contract(latest)) };
   }
   async getDefault(actor: Principal) {

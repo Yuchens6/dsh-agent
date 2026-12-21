@@ -120,3 +120,14 @@ test("项目运行：能力只绑定该运行的项目工作区，同用户其�
   await runs.cancel(alice, run.id);
   assert.equal((await app.inject({ method: "POST", url: "/execution/v1/tools", payload: { tool: "workspace.read", arguments: { path: "result.txt" } } })).statusCode, 409);
 });
+
+test("青禾备课任务固定到项目会话，历史恢复和原生模式保持相同边界",async t=>{
+  const f=await fixture();t.after(()=>f.pg.close());
+  const p=await f.chat.projects.create(alice,{name:"单元",description:""},"teaching-create-project");
+  const taskId=randomUUID();
+  const first=await f.chat.start(alice,{...start(p.id),taskId},"teaching-start-test","test");
+  for(const mode of ["full","native"] as const)
+    assert.equal((await f.chat.executionContext(alice,first.session.id,first.message.id,mode)).taskId,taskId);
+  await assert.rejects(f.chat.start(alice,{...start(p.id),taskId:randomUUID()},"teaching-start-test","test"),/IDEMPOTENCY_CONFLICT/);
+  await assert.rejects(f.chat.start(alice,{...start(),taskId},"teaching-no-project","test"),/INVALID_REQUEST/);
+});

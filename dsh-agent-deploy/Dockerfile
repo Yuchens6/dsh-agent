@@ -2,6 +2,8 @@ FROM node:24.14.0-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
 COPY dsh-agent-contracts/ dsh-agent-contracts/
+COPY qinghe-design/ qinghe-design/
+COPY dsh-agent-memory/ dsh-agent-memory/
 COPY dsh-agent-ppt/ dsh-agent-ppt/
 COPY dsh-agent-database/ dsh-agent-database/
 COPY dsh-agent-observability/ dsh-agent-observability/
@@ -25,6 +27,8 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dsh-agent-contracts ./dsh-agent-contracts
+COPY --from=build --chown=node:node /app/qinghe-design ./qinghe-design
+COPY --from=build --chown=node:node /app/dsh-agent-memory ./dsh-agent-memory
 COPY --from=build --chown=node:node /app/dsh-agent-ppt ./dsh-agent-ppt
 COPY --from=build --chown=node:node /app/dsh-agent-database ./dsh-agent-database
 COPY --from=build --chown=node:node /app/dsh-agent-observability ./dsh-agent-observability

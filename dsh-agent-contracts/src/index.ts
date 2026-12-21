@@ -1,3 +1,11 @@
+import {ObjectPolicy,ObjectOperation,ObjectResult} from "./objects.js";
+export * from "./objects.js";
+import { ApplicationPolicy, StepAccess, canSearchTeaching } from "./application.js";
+export * from "./application.js";
+import { TeachingOperation, TeachingResult } from "./teaching.js";
+export * from "./teaching.js";
+import { MemoryPolicy, MemoryEntry, MemoryOperation, MemoryResult } from "./memory.js";
+export * from "./memory.js";
 import { z } from "zod";
 import { PptWorkflow, PptWorkflowResult } from "./ppt-workflow.js";
 import { HTML_COURSEWARE_MEDIA_TYPE, CoursewareBuild, CoursewareBuildResult } from "./html-courseware.js";
@@ -170,7 +178,7 @@ export const SendMessage = z.object({
   content: z.string().trim().min(1).max(MODEL_OUTPUT_MAX_CHARS),
   attachmentIds:AttachmentIds.optional(),
 }).strict();
-export const StartConversation = CreateSession.extend({ content: SendMessage.shape.content,attachmentIds:AttachmentIds.optional() }).strict();
+export const StartConversation = CreateSession.extend({ taskId:ResourceId.optional(), content: SendMessage.shape.content,attachmentIds:AttachmentIds.optional() }).strict();
 export type StartConversation = z.infer<typeof StartConversation>;
 export const IdempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{8,128}$/);
 export const Session = z.object({
@@ -232,9 +240,9 @@ const eventBase = {
   traceId: z.string(),
   traceparent: z.string().regex(/^00-(?!0{32})[a-f0-9]{32}-(?!0{16})[a-f0-9]{16}-0[01]$/).optional(),
 };
-export const AgentTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "knowledge.search", "presentation.export", "presentation.create", "image.generate", "image.inspect", "ppt.workflow", "courseware.build"]);
+export const AgentTool = z.enum(["project.objects","teaching.design", "workspace.list", "workspace.read", "workspace.write", "knowledge.search", "presentation.export", "presentation.create", "image.generate", "image.inspect", "ppt.workflow", "courseware.build"]);
 // 原生内存技能加载器仅用于进度展示，不授予远程工具调用权限。
-export const RuntimeTool = z.union([AgentTool, z.literal("skill"), z.literal("skill.resource"),z.literal("attachment.read")]);
+export const RuntimeTool = z.union([AgentTool, z.literal("skill"), z.literal("skill.resource"),z.literal("attachment.read"),z.literal("memory")]);
 export const KnowledgeWarning = z.enum(["KNOWLEDGE_SOURCES_FILTERED", "KNOWLEDGE_FORBIDDEN", "KNOWLEDGE_UNAVAILABLE", "KNOWLEDGE_INVALID_REQUEST"]);
 // 公共事件使用白名单字段；上游额外字段（工具参数、内部路径、密钥等）会被剔除。
 const previewFields = {
@@ -415,8 +423,9 @@ export const PresentationJobStatus = z.discriminatedUnion("state", [
     dataBase64: BinaryFile.shape.dataBase64 }).strict(),
 ]);
 export const WorkspaceTool = z.enum(["workspace.list", "workspace.read", "workspace.write", "presentation.export", "presentation.create", "image.generate", "image.inspect", "ppt.workflow", "courseware.build"]);
-export const WorkflowStep = z.object({ id: IdentityId, instructions: z.string().min(1).max(4000),
+export const WorkflowStep = z.object({ access:StepAccess.optional(), id: IdentityId, instructions: z.string().min(1).max(4000),
   maxTurns: z.number().int().min(1).max(50), tools: z.array(AgentTool).max(AgentTool.options.length),
+  whenPreviousEquals: z.object({key:z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/),value:z.string().min(1).max(200)}).strict().optional(),
   whenPreviousContains: z.string().min(1).max(200).optional() }).strict();
 export const WorkflowDefinition = z.object({ steps: z.array(WorkflowStep).min(1).max(8) }).strict();
 const SkillName = z.string().min(1).max(128).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -458,7 +467,7 @@ export const ApprovedSkill = z.object({
 const CompatibleFrom = z.array(DefinitionReference.shape.version).min(1).max(100)
   .refine(versions => new Set(versions).size === versions.length);
 export const AgentDefinition = z.object({
-  compatibleFrom: CompatibleFrom.optional(),
+  compatibleFrom: CompatibleFrom.optional(), application: ApplicationPolicy.optional(), objectPolicy:ObjectPolicy.optional(),
   presentationMode: z.literal("page-reference").optional(),
   id: IdentityId, version: z.number().int().positive(), name: z.string().min(1).max(100),
   description: z.string().max(1000), systemPrompt: z.string().min(1).max(16_000),
@@ -466,7 +475,7 @@ export const AgentDefinition = z.object({
   tools: z.array(AgentTool).max(AgentTool.options.length),
   knowledgeSources: z.array(IdentityId).min(1).max(16).optional(),
   skills: z.array(ApprovedSkill).max(10),
-  skillLibrary: SkillLibraryPolicy.optional(),
+  skillLibrary: SkillLibraryPolicy.optional(), memory: MemoryPolicy.optional(),
   execution: z.object({
     maxTurns: z.number().int().min(1).max(50), maxOutputTokens: z.number().int().min(1).max(MODEL_MAX_OUTPUT_TOKENS),
     timeoutSeconds: z.number().int().min(1).max(3600),
@@ -481,9 +490,38 @@ export const AgentDefinition = z.object({
     value.knowledgeSources && new Set(value.knowledgeSources).size !== value.knowledgeSources.length) {
     ctx.addIssue({ code: "custom", message: "Knowledge tools require unique approved source IDs", path: ["knowledgeSources"] });
   }
+  const application=value.application ?? value.objectPolicy;
+  if(value.objectPolicy && (value.application || value.tools.includes("teaching.design")) ||
+    value.workflow && value.tools.includes("project.objects") && !value.objectPolicy)
+    ctx.addIssue({code:"custom",message:"Use one application policy per workflow",path:["objectPolicy"]});
+  if(application) {
+    const tool=value.objectPolicy?"project.objects":"teaching.design";
+    const kinds=new Set(application.objects.map(o=>o.id));
+    const skills=new Set([...value.skills,...(value.skillLibrary?.mode==="selected"?value.skillLibrary.skills:[])].map(s=>s.id));
+    for(const object of value.application?.objects??[]){
+      const id=object.skillId;
+      if(!id)continue;
+      const writers=value.workflow?.steps.filter(step=>step.access?.writes.includes(object.id))??[];
+      if(!skills.has(id) || !writers.length || writers.some(w=>w.access?.skillIds && !w.access.skillIds.includes(id)))
+        ctx.addIssue({code:"custom",message:"Output skill must be selected and permitted for each writer",path:["application","objects"]});
+    }
+    if(!value.tools.includes(tool) || !value.workflow || value.workflow.steps.some(step=>
+      !step.access || step.access.writes.some(k=>!kinds.has(k)) ||
+      value.objectPolicy && step.tools.includes("knowledge.search") && !step.access.knowledge ||
+      step.access.writes.length && (!step.tools.includes(tool) || !step.access.content) ||
+      step.access.skillIds?.some(id=>!skills.has(id))))
+      ctx.addIssue({code:"custom",message:"Invalid application role, tool or output",path:["workflow"]});
+  } else if(value.workflow?.steps.some(step=>step.access)) {
+    ctx.addIssue({code:"custom",message:"Role policies require an application",path:["workflow"]});
+  }
   if (!value.workflow) return;
   const steps = value.workflow.steps;
-  if (new Set(steps.map(s => s.id)).size !== steps.length || steps[0]?.whenPreviousContains !== undefined ||
+  if (value.tools.includes("teaching.design") && steps.some(step=>
+    step.tools.includes("knowledge.search") && (!canSearchTeaching(step) || !step.tools.includes("teaching.design")))) {
+    ctx.addIssue({code:"custom",message:"Scoped retrieval requires explicit access",path:["workflow"]});
+  }
+  if (new Set(steps.map(s => s.id)).size !== steps.length || steps[0]?.whenPreviousContains !== undefined || steps[0]?.whenPreviousEquals ||
+    steps.some(s=>s.whenPreviousContains && s.whenPreviousEquals) ||
     steps.reduce((sum, s) => sum + s.maxTurns, 0) > value.execution.maxTurns ||
     steps.some(s => new Set(s.tools).size !== s.tools.length || s.tools.some(tool => !value.tools.includes(tool)) ||
       value.systemPrompt.length + s.instructions.length + 64 > 16_000)) {
@@ -493,16 +531,16 @@ export const AgentDefinition = z.object({
 export type AgentDefinition = z.infer<typeof AgentDefinition>;
 export const DefinitionSummary = z.object({ id: AgentDefinition.shape.id, version: AgentDefinition.shape.version,
   name: AgentDefinition.shape.name, description: AgentDefinition.shape.description, tools: AgentDefinition.shape.tools,
-  isDefault: z.boolean(), kind: z.enum(["agent", "workflow"]).default("agent") });
+  application: z.literal(true).optional(), isDefault: z.boolean(), kind: z.enum(["agent", "workflow"]).default("agent") });
 export const DefinitionPage = z.object({ items: z.array(DefinitionSummary) }).strict();
 // Studio only accepts text/configuration. Provider, sources and execution budget are inherited from an authorized platform template.
 export const StudioPublish = z.object({
-  compatibleFrom: CompatibleFrom.optional(),
+  compatibleFrom: CompatibleFrom.optional(), application: ApplicationPolicy.optional(), objectPolicy:ObjectPolicy.optional(),
   slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(48),
   expectedVersion: z.number().int().min(0), base: DefinitionReference,
   name: z.string().trim().min(1).max(100), description: z.string().max(1000),
   systemPrompt: z.string().min(1).max(16_000), tools: z.array(AgentTool).max(AgentTool.options.length),
-  skills: z.array(ApprovedSkill).max(10), skillLibrary: SkillLibraryPolicy.optional(), workflow: WorkflowDefinition.optional(),
+  skills: z.array(ApprovedSkill).max(10), skillLibrary: SkillLibraryPolicy.optional(), memory: MemoryPolicy.optional(), workflow: WorkflowDefinition.optional(),
 }).strict();
 export type StudioPublish = z.infer<typeof StudioPublish>;
 export const StudioAgent = z.object({ id: IdentityId, slug: z.string(), version: z.number().int().positive(),
@@ -535,6 +573,9 @@ export const RunRequest = z.object({
 }).strict();
 export type RunRequest = z.infer<typeof RunRequest>;
 export const RunLease = z.object({ leaseId: ResourceId, attempt: z.number().int().positive() }).strict();
+export const ObjectRequest=RunLease.extend({operation:ObjectOperation}).strict();
+export const TeachingRequest = RunLease.extend({operation:TeachingOperation}).strict();
+export const MemoryRequest = RunLease.extend({operation:MemoryOperation}).strict();
 export type RunLease = z.infer<typeof RunLease>;
 export const WorkerPreview = z.object({ lease: RunLease, ...previewFields }).strict();
 export type WorkerPreview = z.infer<typeof WorkerPreview>;
@@ -595,6 +636,7 @@ export type FinishRun = z.infer<typeof FinishRun>;
 export const EXECUTION_HISTORY_MAX_BYTES = 32 * 1024 * 1024;
 export const EXECUTION_INPUT_MAX_BYTES = 64 * 1024 * 1024;
 export const ExecutionContext = z.object({
+  taskId:ResourceId.optional(),
   historyMode:z.enum(["full","native"]).optional(),
   attachmentMessages:z.array(z.object({id:ResourceId,attachments:z.array(UploadedAttachment).max(4)}).strict()).optional(),
   attachmentScope:z.string().regex(/^[a-f0-9]{64}$/).optional(),
@@ -607,6 +649,7 @@ export const ExecutionContext = z.object({
 export type ExecutionContext = z.infer<typeof ExecutionContext>;
 export const ExecutionInput = z.object({
   runId: ResourceId, context: ExecutionContext, definition: AgentDefinition, capturedAt: z.iso.datetime(),
+  recalledMemories: z.array(MemoryEntry).max(12).optional(),
   skillLibrary: z.array(LibrarySkill).max(20).optional(),
 }).strict();
 export type ExecutionInput = z.infer<typeof ExecutionInput>;
@@ -685,12 +728,21 @@ export const KnowledgeSourceAuthorization = WorkspaceRunReference.extend({
 }).strict();
 export type KnowledgeSourceAuthorization = z.infer<typeof KnowledgeSourceAuthorization>;
 export const KnowledgeAuthorizationRequest = WorkspaceRunReference.extend({ tool: z.literal("knowledge.search"), sourceId: IdentityId }).strict();
-export const KnowledgeAuthorization = KnowledgeAuthorizationRequest.extend({ actor: Principal, workspaceId: ResourceId, leaseExpiresAt: z.iso.datetime() }).strict();
+export const KnowledgeAuthorization = KnowledgeAuthorizationRequest.extend({
+  actor: Principal, workspaceId: ResourceId, leaseExpiresAt: z.iso.datetime(),
+  requiredFilters:KnowledgeSearch.shape.filters
+}).strict();
 export type KnowledgeAuthorization = z.infer<typeof KnowledgeAuthorization>;
 export const AgentToolCall = z.discriminatedUnion("tool", [...WorkspaceToolCall.options, KnowledgeToolCall,
+  z.object({tool:z.literal("project.objects"),arguments:ObjectOperation}).strict(),
+  z.object({tool:z.literal("teaching.design"),arguments:TeachingOperation}).strict(),
+  z.object({tool:z.literal("memory"),arguments:MemoryOperation}).strict(),
     z.object({tool:z.literal("image.generate"),arguments:ImageGenerate}).strict(),
   z.object({tool:z.literal("presentation.export"),arguments:PresentationExport}).strict()]);
 export const AgentToolResult = z.discriminatedUnion("tool", [...WorkspaceToolResult.options, KnowledgeToolResult,
+  z.object({tool:z.literal("project.objects"),result:ObjectResult}).strict(),
+  z.object({tool:z.literal("teaching.design"),result:TeachingResult}).strict(),
+  z.object({tool:z.literal("memory"),result:MemoryResult}).strict(),
     z.object({tool:z.literal("image.inspect"),result:z.union([ImageLayoutReview,z.object({error:z.enum(["VISION_NOT_CONFIGURED","VISION_UNAVAILABLE"])}).strict()])}).strict(),
     z.object({tool:z.literal("image.generate"),result:z.union([FileMetadata, z.object({error: z.literal("IMAGE_PROVIDER_NOT_CONFIGURED")}).strict()])}).strict(),
   z.object({tool:z.literal("presentation.export"),result:PresentationExportResult}).strict()]);

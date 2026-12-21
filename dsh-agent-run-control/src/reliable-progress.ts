@@ -57,7 +57,8 @@ export async function recordProgress(tx: Sql, row: Record<string, unknown>, data
       retry: report.retry, maxRetries: report.maxRetries, delayMs: report.delayMs });
   } else {
     const allowed = step ? input.definition.workflow!.steps.find(s => s.id === step.step_id)!.tools : input.definition.tools;
-      if (report.tool === "skill" ? !input.definition.skills.length && !input.skillLibrary?.length :
+      if (report.tool === "memory" ? !input.definition.memory?.enabled :
+        report.tool === "skill" ? !input.definition.skills.length && !input.skillLibrary?.length :
         report.tool === "skill.resource" ? !input.skillLibrary?.some(skill => skill.resources.length) :
         report.tool === "attachment.read" ? !input.context.messages.some(m=>m.attachments?.some(a=>a.file)) : !allowed.includes(report.tool)) {
         throw new RunError(403, "FORBIDDEN");

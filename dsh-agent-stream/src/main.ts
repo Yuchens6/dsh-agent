@@ -1,4 +1,4 @@
-import { brokerOptions } from "@dsh-agent/contracts";
+import { brokerOptions, streamPartition } from "@dsh-agent/contracts";
 import { z } from "zod";
 import { connect } from "@nats-io/transport-node";
 import { createStreamApp } from "./app.js";
@@ -8,6 +8,8 @@ import { previewCache } from "@dsh-agent/database";
 const env = z.object({
   IAM_ISSUER: z.string().url(), IAM_JWKS_URL: z.string().url(),
   IAM_AUDIENCE: z.string().default("agent-platform"), CHAT_CAPABILITY_SECRET: z.string().min(32),
+  STREAM_NODE_COUNT: z.coerce.number().int().min(1).max(64).default(1),
+  STREAM_NODE_INDEX: z.coerce.number().int().min(0).max(63).default(0),
   STREAM_MAX_CONNECTIONS: z.coerce.number().int().min(1).max(100000).default(1000),
   NATS_URL: z.string().min(1), NATS_TOKEN: z.string().min(1),
   PORT: z.coerce.number().int().default(8080),
@@ -15,7 +17,7 @@ const env = z.object({
 }).parse(process.env);
 const nc = await connect(brokerOptions(env.NATS_URL, env.NATS_TOKEN));
 const checkpoints = previewCache();
-const events = await sharedSource(nc, checkpoints);
+const events = await sharedSource(nc, checkpoints, "DSH_EVENTS", streamPartition(env.STREAM_NODE_INDEX, env.STREAM_NODE_COUNT));
 const app = createStreamApp({
   authenticate: remoteIdentityVerifier(env.IAM_ISSUER, env.IAM_AUDIENCE, env.IAM_JWKS_URL),
   verifyCapability: capabilityVerifier(env.CHAT_CAPABILITY_SECRET),

@@ -1,3 +1,4 @@
+import { eventSubject } from "@dsh-agent/contracts";
 import { brokerOptions } from "@dsh-agent/contracts";
 import { maintainEvents } from "@dsh-agent/database";
 import { connect } from "@nats-io/transport-node";
@@ -20,6 +21,7 @@ import { pressureEnv, brokerPressure } from "./broker-pressure.js";
 import { monitorBroker } from "./broker-monitor.js";
 
 const env = z.object({
+  EVENT_PARTITIONED: z.enum(["true", "false"]).default("false"),
   ...pressureEnv.shape,
   ...AttachmentRetentionEnv.shape,
   DATABASE_URL: z.string().min(1),
@@ -119,7 +121,7 @@ const app = createChatApp({
   signCapability: capabilitySigner(env.CHAT_CAPABILITY_SECRET),
   logger: true,
   ready: async () => {
-    const migrated = await db.query("SELECT version FROM chat.schema_migrations WHERE version=11");
+    const migrated = await db.query("SELECT version FROM chat.schema_migrations WHERE version=12");
     if (!migrated.rows.length) throw new Error("Database migration is missing");
     // Keep reads, projections and idempotent replays routable during an outage.
     // The local guard owns new-work admission once monitoring is enabled.
@@ -162,7 +164,7 @@ const publisher = backgroundWorkers(
     (await repository.publishBatch(async (subject, event) => {
       await observed(
         "queue.publish",
-        () => js.publish(subject, JSON.stringify(event), { msgID: event.eventId }),
+        () => js.publish(eventSubject(subject, event.sessionId, env.EVENT_PARTITIONED === "true"), JSON.stringify(event), { msgID: event.eventId }),
         { "messaging.system": "nats" },
         event.traceparent,
       );

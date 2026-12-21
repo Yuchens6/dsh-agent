@@ -86,3 +86,19 @@ export function parseShardList(spec: string, totalShards: number): number[] {
 // Stable partitioning for the high-frequency, non-durable preview channel.
 export const previewShard = (sessionId: string) => sessionShard(sessionId, 64);
 export const previewSubject = (sessionId: string) => "agent.preview.s" + previewShard(sessionId);
+
+// The same 64 logical shards drive Web routing, transient previews and
+// durable delivery. Commands retain their independent subject scheme.
+export function eventSubject(subject: string, sessionId: string, partitioned: boolean) {
+  return partitioned && subject.startsWith("agent.events.")
+    ? subject + ".s" + previewShard(sessionId) : subject;
+}
+
+export function streamPartition(index = 0, count = 1) {
+  if (!Number.isInteger(count) || count < 1 || count > 64 || !Number.isInteger(index) || index < 0 || index >= count)
+    throw new Error("Invalid stream partition");
+  const owns = (sessionId: string) => previewShard(sessionId) % count === index;
+  const filters = ["agent.events.*.*.*"];
+  for (let shard = index; shard < 64; shard += count) filters.push("agent.events.*.*.*.s" + shard);
+  return { owns, filters: count === 1 ? undefined : filters };
+}

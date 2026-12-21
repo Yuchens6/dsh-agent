@@ -45,6 +45,17 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
   app.get("/health/ready", async () => { await config.sessions.ready(); return { status: "ok" }; });
   app.get("/config", async () => ({ issuer: config.issuer, clientId: config.clientId, emailClientId: config.emailClientId, redirectUri: publicUrl.origin + "/callback", maxMessageCharacters: MODEL_OUTPUT_MAX_CHARS, projectsEnabled: true }));
   const assets = { "/": ["index.html", "text/html"],
+    "/objects.mjs": ["objects.mjs","text/javascript"],
+    "/object-editor.mjs": ["object-editor.mjs","text/javascript"],
+    "/application.mjs": ["application.mjs","text/javascript"],
+    "/application.css": ["application.css","text/css"],
+    "/teaching-review.mjs":["teaching-review.mjs","text/javascript"],
+    "/teaching-library.mjs":["teaching-library.mjs","text/javascript"],
+    "/teaching-map.mjs":["teaching-map.mjs","text/javascript"],
+    "/teaching-cards.mjs":["teaching-cards.mjs","text/javascript"],
+    "/teaching.css":["teaching.css","text/css"],
+    "/teaching.mjs": ["teaching.mjs", "text/javascript"],
+    "/memory.mjs": ["memory.mjs", "text/javascript"],
     "/conversation.mjs": ["conversation.mjs", "text/javascript"],
     "/event-channel.mjs": ["event-channel.mjs", "text/javascript"],
     "/watch-run.mjs": ["watch-run.mjs", "text/javascript"],
@@ -68,6 +79,7 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
   app.post("/api/v1/attachments",{bodyLimit:UPLOAD_JSON_MAX_BYTES},proxy(config.apiUrl,false));
   app.put("/api/v1/workspaces/:workspaceId/file",{bodyLimit:UPLOAD_JSON_MAX_BYTES},proxy(config.apiUrl,false));
   const streamNodes = config.streamNodes?.length ? config.streamNodes : [config.streamUrl];
+  if (streamNodes.length > 64) throw new Error("STREAM_URLS exceeds 64 logical shards");
   const streamProxy = (events: boolean) => {
     const proxies = streamNodes.map(node => proxy(node, events));
     return (req: import("fastify").FastifyRequest, reply: import("fastify").FastifyReply) => {

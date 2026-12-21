@@ -44,6 +44,7 @@
                   }
                 ],
                 "env": [
+                  { "name": "EVENT_PARTITIONED", "value": "false" },
                   { "name": "DB_POOL_MAX", "value": "10" },
                   { "name": "DB_MAX_WAITING", "value": "64" },
                   {

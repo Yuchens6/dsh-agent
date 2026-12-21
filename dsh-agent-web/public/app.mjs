@@ -1,3 +1,5 @@
+import {applicationPanel} from "./application.mjs";
+import { memoryPanel, mountMemories } from "./memory.mjs";
 import { toolNames, knowledgeWarnings, latestDefinitions, newDraft, validateDraft } from "./model.mjs";
 import { readEvents } from "./event-channel.mjs";
 import { watchRun } from "./watch-run.mjs";
@@ -117,8 +119,10 @@ async function go(tab) {
 function shell() {
   const sidebar = $("aside", { class: "sidebar" }, $("a", { href: "/", class: "brand" }, $("span", { class: "brand-symbol" }, "d"), $("span", {}, "DSH", $("small", {}, "AGENT STUDIO"))),
     $("div", { class: "section-label" }, "构建与运行"));
-  for (const [key, icon, label] of [["agents", "◈", "智能体"], ["workflows", "⌘", "工作流"], ["skills", "✦", "技能库"], ["chat", "▤", "对话测试"]])
+  for (const [key, icon, label] of [["agents", "◈", "智能体"], ["workflows", "⌘", "工作流"], ["skills", "✦", "技能库"], ["chat", "▤", "对话测试"], ["memories", "◇", "我的记忆"]])
     sidebar.append(button($("span", {}, $("span", { class: "nav-icon" }, icon), label), () => go(key), "nav-item " + (state.tab === key ? "selected" : ""), state.sending));
+  if (config?.projectsEnabled) sidebar.append(button("项目任务中心",()=>go("objects"),"nav-item "+(state.tab==="objects"?"selected":""),state.sending));
+  if (config?.projectsEnabled) sidebar.append(button("青禾备课", () => go("teaching"), "nav-item " + (state.tab === "teaching" ? "selected" : ""), state.sending));
   if (config?.projectsEnabled) sidebar.append(button("▣ 个人项目", () => go("projects"), "nav-item " + (state.tab === "projects" ? "selected" : ""), state.projectBusy));
   if (state.project) sidebar.append($("p", { class: "sidebar-note small" }, "当前项目：", state.project.name), button("查看项目文件", () => go("projects"), "recent"));
   sidebar.append($("div", { class: "section-label recent-label" }, "最近会话"));
@@ -143,6 +147,19 @@ function render() {
   if (state.project && !["chat", "projects"].includes(state.tab)) content.append($("p", { class: "banner" }, `当前项目：${state.project.name} · 新对话将在该项目中开始`));
   if (state.draft) editor(content);
   else if (state.tab === "chat") chat(content);
+  else if(state.tab==="objects") safely(async()=>{
+    const {mountObjects}=await import("./objects.mjs");
+    await mountObjects(content,{$,button,heading,api,notice,confirmAction,go,launch,project:state.project,
+      definitions:state.definitions.filter(d=>d.tools.includes("project.objects")),preferred:state.preferredObjects});
+  });
+  else if (state.tab === "teaching") safely(async () => {
+    const {mountTeaching}=await import("./teaching.mjs");
+    const focus=state.teachingFocus?.projectId===state.project?.id?state.teachingFocus?.id:undefined;
+    state.teachingFocus=null;
+    await mountTeaching(content,{ $,button,heading,api,notice,confirmAction,go,launch,project:state.project,focus,
+      definitions:state.definitions.filter(d=>d.tools.includes("teaching.design")), preferred:state.preferredTeaching });
+  });
+  else if (state.tab === "memories") safely(() => mountMemories(content, { $, button, heading, api, confirmAction, notice }));
   else if (state.tab === "skills") safely(() => skillLibrary(content));
   else if (state.tab === "projects") safely(async () => { const { mountProjects } = await import("./projects.mjs"); await mountProjects(content, { state, api, $, button, heading, selectProject, openSession, go }); });
   else collection(content);
@@ -216,8 +233,27 @@ function check(label, checked, change, disabled = false) {
   input.addEventListener("change", () => { change(input.checked); state.dirty = true; });
   return $("label", { class: "check" }, input, label);
 }
+function clearCondition(step) {
+  delete step.whenPreviousContains;
+  delete step.whenPreviousEquals;
+}
+function stepCondition(step,editable) {
+  const exact=step.whenPreviousEquals;
+  return $("div",{},check("使用上一步 JSON 字段精确匹配",!!exact,enabled=>{
+    clearCondition(step);
+    if(enabled)step.whenPreviousEquals={key:"decision",value:""};
+    render();
+  },!editable),exact?[
+    $("p",{class:"small muted"},"上一成功步骤需返回 JSON 对象。字段缺失、格式错误或字符串不一致时跳过本步。"),
+    $("div",{class:"two-columns"},field("字段名",exact.key,v=>exact.key=v,{maxlength:64}),
+      field("等于此字符串",exact.value,v=>exact.value=v,{maxlength:200}))
+  ]:field("条件：上一步包含此文本才执行（留空始终执行）",step.whenPreviousContains,v=>{
+    if(v)step.whenPreviousContains=v;else delete step.whenPreviousContains;
+  },{maxlength:200}));
+}
 function editor(parent) {
   const draft = state.draft, base = state.base, editable = state.studio.canPublish;
+  const applicationTool=draft.objectPolicy?"project.objects":draft.application?"teaching.design":null;
   heading(parent, "AGENT BUILDER", draft.expectedVersion ? `编辑 · ${draft.name}` : "构建你的智能体", "配置是数据，不是执行脚本。保存后生成不可变版本，供本租户使用。",
     $("div", { class: "actions" }, button("返回", () => go(state.tab), "button"), button(`发布 v${draft.expectedVersion + 1}`, publish, "button primary", !editable)));
   const form = $("div", { class: "editor-main" });
@@ -230,13 +266,14 @@ function editor(parent) {
       draft.tools = enabled ? [...draft.tools, tool] : draft.tools.filter(value => value !== tool);
       if (!enabled) for (const step of draft.workflow?.steps ?? []) step.tools = step.tools.filter(value => value !== tool);
       render();
-    }, !editable)))));
-  if (draft.expectedVersion) form.append(check(
-    `声明可从 v${draft.expectedVersion} 的聊天历史安全续接（仅在模型、工具、技能、工作流和执行配置不变时自动升级）`,
+    }, !editable || tool===applicationTool)))));
+  if (draft.expectedVersion && !applicationTool) form.append(check(
+    `声明可从 v${draft.expectedVersion} 的聊天历史安全续接（仅在模型、工具、技能、工作流、记忆策略和执行配置不变时自动升级）`,
     !!draft.compatibleFrom, enabled => {
       if (enabled) draft.compatibleFrom = [draft.expectedVersion];
       else delete draft.compatibleFrom;
     }, !editable));
+  const skillNames=new Map();
   const policy = draft.skillLibrary ?? { mode: "auto" }, policyPanel = $("section", { class: "panel" },
     $("div", { class: "panel-heading" }, $("h2", {}, "02 / 从技能库添加"), button("管理技能库", () => go("skills"), "button compact")),
     $("p", { class: "small muted" }, "选择已上传的技能，多个智能体可以复用同一版本，无需重复创建。新技能请先在技能库上传。"));
@@ -259,9 +296,11 @@ function editor(parent) {
     const warning = $("p", { class: "small muted" }, "共享智能体请选择租户共享技能。个人技能不会随智能体发布而共享，其他成员运行时会被拒绝。");
     policyPanel.append(count, warning);
     for (const skill of active) {
+      skillNames.set(skill.id,skill.name);
       const selected = policy.skills.find(ref => ref.id === skill.id);
       policyPanel.append($("div", { class: "sub-panel" }, check(`${skill.name} · v${selected?.version ?? skill.version} · ${skill.visibility === "private" ? "个人" : "租户共享"}`, !!selected, enabled => {
         policy.skills = enabled ? [...policy.skills, { id: skill.id, version: selected?.version ?? skill.version }] : policy.skills.filter(ref => ref.id !== skill.id);
+        if(applicationTool)render();
         count.textContent = `已选择 ${policy.skills.length}/20 个技能`;
       }, !editable), $("p", { class: "small muted" }, skill.description)));
     }
@@ -277,21 +316,26 @@ function editor(parent) {
     policyPanel.append(legacy);
   }
   form.append(policyPanel);
+  if(applicationTool) form.append(applicationPanel(draft,{ $,field,check,button,editable,skillNames,
+    changed:()=>{state.dirty=true;},redraw:()=>{state.dirty=true;render();} }));
   const workflow = $("section", { class: "panel" }, $("div", { class: "panel-heading" }, $("h2", {}, "03 / 原生工作流"),
-    check("启用多步骤流程", !!draft.workflow, enabled => { draft.workflow = enabled ? { steps: [{ id: "step-1", instructions: "根据用户任务输出结果。", maxTurns: 1, tools: [] }] } : undefined; render(); }, !editable)),
+    check("启用多步骤流程", !!draft.workflow, enabled => { draft.workflow = enabled ? { steps: [{ id: "step-1", instructions: "根据用户任务输出结果。", maxTurns: 1, tools: [] }] } : undefined; render(); }, !editable || !!applicationTool)),
     $("p", { class: "muted small" }, "各步顺序执行；条件匹配上一成功步骤的输出。总调用预算不超过模板上限。"));
   draft.workflow?.steps.forEach((step, index) => {
     workflow.append($("div", { class: "sub-panel step-panel" }, $("div", { class: "panel-heading" }, $("strong", {}, `${String(index + 1).padStart(2, "0")} / 执行步骤`),
-      $("div", { class: "actions" }, button("上移", () => { [draft.workflow.steps[index - 1], draft.workflow.steps[index]] = [step, draft.workflow.steps[index - 1]]; delete draft.workflow.steps[0].whenPreviousContains; state.dirty = true; render(); }, "quiet", !editable || index === 0),
-        button("移除", () => { draft.workflow.steps.splice(index, 1); if (draft.workflow.steps[0]) delete draft.workflow.steps[0].whenPreviousContains; state.dirty = true; render(); }, "quiet danger", !editable))),
+      $("div", { class: "actions" }, button("上移", () => { [draft.workflow.steps[index - 1], draft.workflow.steps[index]] = [step, draft.workflow.steps[index - 1]]; clearCondition(draft.workflow.steps[0]); state.dirty = true; render(); }, "quiet", !editable || index === 0),
+        button("移除", () => { draft.workflow.steps.splice(index, 1); if (draft.workflow.steps[0]) clearCondition(draft.workflow.steps[0]); state.dirty = true; render(); }, "quiet danger", !editable))),
       $("div", { class: "two-columns" }, field("步骤标识", step.id, value => step.id = value, { maxlength: 128 }),
         field("最多模型调用次数", step.maxTurns, value => step.maxTurns = Number(value), { inputmode: "numeric" })),
       field("步骤指令", step.instructions, value => step.instructions = value, { multiline: true, maxlength: 4000 }),
-      index > 0 ? field("条件：上一步包含此文本才执行（留空始终执行）", step.whenPreviousContains, value => { if (value) step.whenPreviousContains = value; else delete step.whenPreviousContains; }, { maxlength: 200 }) : null,
-      $("div", { class: "checks" }, ...draft.tools.map(tool => check(toolNames[tool], step.tools.includes(tool), enabled => { step.tools = enabled ? [...step.tools, tool] : step.tools.filter(value => value !== tool); }, !editable)))));
+      index > 0 ? stepCondition(step,editable) : null,
+      $("div", { class: "checks" }, ...draft.tools.map(tool => check(toolNames[tool], step.tools.includes(tool), enabled => { step.tools = enabled ? [...step.tools, tool] : step.tools.filter(value => value !== tool);
+        if(step.access && tool==="knowledge.search") {step.access.knowledge=enabled;render();}
+      }, !editable)))));
   });
-  if (draft.workflow) workflow.append(button("+ 添加步骤", () => { draft.workflow.steps.push({ id: `step-${crypto.randomUUID().slice(0, 6)}`, instructions: "", maxTurns: 1, tools: [] }); state.dirty = true; render(); }, "button", !editable || draft.workflow.steps.length >= 8));
-  form.append(workflow);
+  if (draft.workflow) workflow.append(button("+ 添加步骤", () => { draft.workflow.steps.push({ id: `step-${crypto.randomUUID().slice(0, 6)}`, instructions: "", maxTurns: 1, tools: applicationTool?[applicationTool]:[], ...(applicationTool?{access:{label:"新角色",writes:[],memory:false,classroom:false,content:false,knowledge:false,skillIds:[]}}:{}) }); state.dirty = true; render(); }, "button", !editable || draft.workflow.steps.length >= 8));
+  form.append(workflow, memoryPanel(draft, { $, field, button, check, editable,
+    changed: () => { state.dirty = true; }, redraw: () => { state.dirty = true; render(); } }));
   const aside = $("aside", { class: "editor-aside panel" }, $("span", { class: "pill blue" }, "权限与预算"), $("h3", {}, base.name), $("p", { class: "muted small" }, `来源版本 v${base.version}`),
     $("dl", {}, $("dt", {}, "模型"), $("dd", {}, base.model.name), $("dt", {}, "总调用上限"), $("dd", {}, `${base.execution.maxTurns} 次`),
       $("dt", {}, "输出上限"), $("dd", {}, `${base.execution.maxOutputTokens} 词元`), $("dt", {}, "最长执行"), $("dd", {}, `${base.execution.timeoutSeconds} 秒`)),
@@ -333,14 +377,16 @@ async function selectProject(project) {
   Object.assign(state, { project, tab: "projects", draft: null, dirty: false, session: null, newConversation: null, messages: [], preview: "", progress: "", pending: null, runId: null, retryMessage: null, unsent: "" });
   render();
 }
-async function launch(item) {
+async function launch(item, taskId, instruction="") {
+  if(item.tools?.includes("project.objects") && !taskId){state.preferredObjects=item.id;return go("objects");}
+  if (item.tools?.includes("teaching.design") && !taskId) {state.preferredTeaching=item.id;return go("teaching");}
   if (state.running || state.sending || state.skillBusy || state.projectBusy) throw new Error("请先等待当前提交或运行结束。");
   if (state.dirty && !await confirmAction("离开会丢弃未发布修改。继续？")) return;
   if (state.newConversation?.attempt && !await confirmAction("上次发送可能已被接受。建议先重试原消息确认结果，或到最近会话核对。仍要另开对话？")) return;
   streamStop?.abort();
   state.uploadDraft=null;
-  Object.assign(state, { draft: null, dirty: false, session: null, newConversation: conversationDraft(item, state.project?.id), tab: "chat",
-    messages: [], preview: "", progress: "", warnings: [], steps: [], runId: null, pending: null, unsent: "", retryMessage: null });
+  Object.assign(state, { draft: null, dirty: false, session: null, newConversation: conversationDraft(item, state.project?.id, taskId), tab: "chat",
+    messages: [], preview: "", progress: "", warnings: [], steps: [], runId: null, pending: null, unsent: instruction, retryMessage: null });
   render();
 }
 async function openSession(session) {
@@ -386,6 +432,16 @@ function chat(parent) {
   if (state.running) transcript.append($("article", { class: "message assistant" }, $("div", { class: "message-author" }, $("span", { class: "live-dot" }), "DSH 智能体"),
     $("div", { class: "message-content", id: "live-answer" }), $("small", { class: "muted" }, "预览可能变化，以最终回答为准。")));
   if (!state.messages.length && !state.running) transcript.append($("div", { class: "chat-empty" }, $("span", { class: "card-icon" }, "◈"), $("h2", {}, "准备就绪"), $("p", { class: "muted" }, "发送任务后，这里会实时显示状态与回答。")));
+  const session=state.session;
+  if(!state.running && session?.projectId && state.messages.length && state.definitions.some(d=>
+    d.id===session.agentDefinitionId && d.version===session.agentDefinitionVersion && d.tools.includes("teaching.design"))){
+    const messages=state.messages.slice();
+    safely(async()=>{
+      const {mountTeachingCards}=await import("./teaching-cards.mjs");
+      if(transcript.isConnected)await mountTeachingCards(transcript,{session,messages,api,$,button,notice,confirmAction,
+        open:id=>{state.teachingFocus={projectId:session.projectId,id};return go("teaching");}});
+    });
+  }
   const composer = $("form", { class: "composer" });
   const input = $("textarea", { id: "message-input", rows: 3, placeholder: "描述你的任务，或输入 /技能名…", maxlength: config?.maxMessageCharacters ?? 32000, "aria-label": "消息内容", disabled: state.running || state.sending });
   input.value = state.unsent ?? "";

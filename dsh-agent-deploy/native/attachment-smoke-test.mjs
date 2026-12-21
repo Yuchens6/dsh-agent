@@ -21,9 +21,9 @@ try{
  const page=await fetch("http://localhost:3000/");assert.equal(page.status,200);assert.match(await page.text(),/html/i);
  const admin=await webLogin(0);sessions.push(admin);const other=await webLogin(1);sessions.push(other);
  const me=await api(admin,"GET","/me");
- assert.equal(Number((await db.query("SELECT max(version) AS version FROM chat.schema_migrations")).rows[0].version),9);
+ assert.ok(Number((await db.query("SELECT max(version) AS version FROM chat.schema_migrations")).rows[0].version) >= 12);
  const config=await api(admin,"GET","/attachments/config");assert.equal(config.enabled,true);assert.equal(config.maxDocumentBytes,null);assert.equal(config.retentionSeconds,604800);
- report.retentionSeconds=config.retentionSeconds;report.checks.push("网页、真实Cookie登录、Chat迁移9和7天配置生效");
+ report.retentionSeconds=config.retentionSeconds;report.checks.push("网页、真实Cookie登录、Chat迁移12和7天配置生效");
  const bytes=docx(),file=await api(admin,"POST","/attachments",{name:"本机验收-合同.docx",mediaType:"",data:bytes.toString("base64")},201);
  assert.ok(Math.abs(Date.parse(file.expiresAt)-Date.now()-604800000)<15000);
  const downloaded=await webRequest(admin,"GET",`/api/v1/attachments/${file.id}/download`);assert.equal(downloaded.status,200);assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),bytes);

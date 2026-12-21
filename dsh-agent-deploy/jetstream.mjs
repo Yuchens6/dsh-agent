@@ -46,8 +46,25 @@ function peersReady(info, replicas) {
     peers.every(peer => peer.current && !peer.offline && !peer.lag);
 }
 
-async function waitForReplication(manager, name, target, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
+async function applyChange(manager, spec, current, change, deadline) {
+  while (change) {
+    try {
+      if (current) await manager.streams.update(spec.name, change);
+      else await manager.streams.add(change);
+      return;
+    } catch (error) {
+      // A metadata leader may be available before the last storage peer.
+      // Retry only explicit placement refusals, never ambiguous timeouts.
+      if (change.num_replicas !== 3 || !/no suitable peers for placement.*peer offline/i.test(error.message) ||
+          Date.now() + 500 >= deadline) throw error;
+      await pause(500);
+      if (current) current = (await manager.streams.info(spec.name)).config;
+      change = streamChange(spec, current, 3);
+    }
+  }
+}
+
+async function waitForReplication(manager, name, target, deadline) {
   // A stream can report current before the old durable consumers have
   // finished moving. Include their ack state in the rollout barrier.
   let stable = 0;
@@ -86,9 +103,9 @@ export async function prepareStreams(manager, setting, timeoutMs = 60_000) {
     changes.push({ spec, current, change: streamChange(spec, current, replicas) });
   }
   for (const { spec, current, change } of changes) {
-    if (change && current) await manager.streams.update(spec.name, change);
-    else if (change) await manager.streams.add(change);
+    const deadline = Date.now() + timeoutMs;
+    await applyChange(manager, spec, current, change, deadline);
     const target = change?.num_replicas ?? current.num_replicas;
-    await waitForReplication(manager, spec.name, target, timeoutMs);
+    await waitForReplication(manager, spec.name, target, deadline);
   }
 }

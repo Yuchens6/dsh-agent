@@ -19,6 +19,7 @@ import { coursewareBuilder } from "./html-courseware.js";
 import { generatedImage } from "./generated-image.js";
 export function createWorkspaceApp(options: {
   pptWorkflow?: {source:string;root:string;python:string;nodeModules?:string;attachmentRoot?:string};
+  downloadConcurrency?: number;
   metrics?: MetricsOptions;
   summaries?: {queue:FileSummaries;secret:string};
   repository: WorkspaceRepository; authenticate: (header?: string) => Promise<Caller>;
@@ -95,9 +96,26 @@ export function createWorkspaceApp(options: {
       options.repository.list(apiActor(req), id(req.params), FileListQuery.parse(req.query)));
     routes.get("/workspaces/:workspaceId/file", async req =>
       options.repository.read(apiActor(req), id(req.params), FileQuery.parse(req.query).path));
-    routes.get("/workspaces/:workspaceId/download", async req => {
+    let activeDownloads = 0;
+    routes.get("/workspaces/:workspaceId/download", async (req, reply) => {
       const query = ArtifactDownloadQuery.parse(req.query);
-      return options.repository.download(apiActor(req),id(req.params),query.path,query.version);
+      const actor = apiActor(req), workspaceId = id(req.params);
+      if (activeDownloads >= (options.downloadConcurrency ?? 32)) throw new WorkspaceError(503,"DEPENDENCY_UNAVAILABLE");
+      activeDownloads++;
+      const controller = new AbortController();
+      const release = () => {
+        if (controller.signal.aborted) return;
+        activeDownloads--;
+        controller.abort();
+      };
+      reply.raw.once("close", release);
+      reply.raw.once("finish", release);
+      if (req.headers.accept !== "application/octet-stream")
+        return options.repository.download(actor, workspaceId, query.path, query.version);
+      const { file, body } = await options.repository.openDownload(actor, workspaceId, query.path, query.version, controller.signal);
+      controller.signal.addEventListener("abort", () => body.destroy(), { once: true });
+      return reply.type("application/octet-stream").header("content-length", file.sizeBytes)
+        .header("x-artifact-info", Buffer.from(JSON.stringify(file)).toString("base64url")).send(body);
     });
     routes.put("/workspaces/:workspaceId/file", { bodyLimit: UPLOAD_JSON_MAX_BYTES }, async req => {
       z.object({}).strict().parse(req.query);

@@ -1,6 +1,7 @@
+import { sessionReader } from "./session-reader.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import pg from "pg";
-import { databaseCache, type Sql, type Database } from "@dsh-agent/database";
+import { databaseCache, type SharedCache, type Sql, type Database } from "@dsh-agent/database";
 export type { Sql, Database } from "@dsh-agent/database";
 
 export interface Tokens { access: string; refresh: string; subject: string; accessUntil: number; refreshUntil: number }
@@ -12,6 +13,7 @@ export interface BrowserSession {
   revocation?: { retryAt: number; attempts: number };
 }
 export interface SessionStore {
+  read(id: string): Promise<BrowserSession | null>;
   create(id: string, session: BrowserSession): Promise<void>;
   locked<T>(id: string, work: (session: BrowserSession | null, save: (session: BrowserSession | null, newId?: string) => Promise<void>) => Promise<T>): Promise<T>;
   pending(now: number): Promise<string[]>;
@@ -41,7 +43,7 @@ export function postgres(connectionString: string, max = 8, maxWaiting = 32) {
   return { db: cached, close: async () => { cached.closeCache(); await pool.end(); } };
 }
 
-export function sessionStore(db: Database, encryptionKey: string): SessionStore {
+export function sessionStore(db: Database, encryptionKey: string, shared?: SharedCache): SessionStore {
   if (!/^[a-f0-9]{64}$/i.test(encryptionKey)) throw new Error("WEB_SESSION_ENCRYPTION_KEY must be a 32-byte hex key");
   const key = Buffer.from(encryptionKey, "hex");
   function seal(id: string, value: BrowserSession) {
@@ -60,6 +62,7 @@ export function sessionStore(db: Database, encryptionKey: string): SessionStore 
       [id, seal(id, session), session.expiresAt, session.revocation?.retryAt ?? null]);
   }
   return {
+    read: sessionReader(db, open, shared),
     create: (id, session) => insert(db, id, session),
     locked: (id, work) => db.transaction(async tx => {
       const row = (await tx.query<{ encrypted_payload: string }>("SELECT encrypted_payload FROM web.browser_sessions WHERE id_hash=$1 FOR UPDATE", [id])).rows[0];

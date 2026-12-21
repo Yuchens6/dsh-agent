@@ -1,3 +1,4 @@
+import { admitTenant, beginReservation, chargeUserBudget } from "./reservation.js";
 import {
   QuotaReserve,
   QuotaClose,
@@ -33,118 +34,12 @@ export class QuotaRepository {
 
   async reserve(value: unknown) {
     const data = QuotaReserve.parse(value);
-    const { actor, runId, outputTokenBudget: budget } = data;
     return this.db.transaction(async tx => {
-      // Serialize concurrent reserves within the same tenant via tenant row lock.
-      // close() no longer acquires this lock, preventing terminal completions from blocking new reserves.
-      await tx.query("INSERT INTO quota.tenants VALUES($1) ON CONFLICT DO NOTHING", [actor.tenantId]);
-      await tx.query("SELECT tenant_id FROM quota.tenants WHERE tenant_id=$1 FOR UPDATE", [actor.tenantId]);
-
-      const previous = (
-        await tx.query(
-          "SELECT *, deadline_at > clock_timestamp() AS valid FROM quota.reservations WHERE run_id=$1",
-          [runId],
-        )
-      ).rows[0];
-      if (previous) {
-        if (previous.tenant_id !== actor.tenantId || previous.owner_uid !== actor.uid) {
-          throw new ServiceError(409, "IDEMPOTENCY_CONFLICT");
-        }
-        if (previous.closed || !previous.valid) {
-          throw new ServiceError(409, "INVALID_STATE");
-        }
-        if (
-          Number(previous.budget) !== budget ||
-          new Date(previous.deadline_at as string).toISOString() !== data.deadlineAt
-        ) {
-          throw new ServiceError(409, "IDEMPOTENCY_CONFLICT");
-        }
-        const priced = (
-          await tx.query("SELECT price FROM quota.points_runs WHERE run_id=$1", [runId])
-        ).rows[0];
-        if (priced && (priced.price as { model: string; provider: string }).model !== data.billingModel?.name) {
-          throw new ServiceError(409, "IDEMPOTENCY_CONFLICT");
-        }
-        return { reserved: true as const };
-      }
-
-      const timeRow = (
-        await tx.query(
-          "SELECT ($1::timestamptz > clock_timestamp() AND $1::timestamptz <= clock_timestamp() + interval '3700 seconds') AS valid, " +
-            "(clock_timestamp() AT TIME ZONE 'UTC')::date AS today",
-          [data.deadlineAt],
-        )
-      ).rows[0]!;
-      if (!timeRow.valid) throw new ServiceError(409, "INVALID_STATE");
-      const today = timeRow.today;
-
-      // Active concurrency uses partial index (WHERE NOT closed) rather than scanning full history.
-      const activeRow = (
-        await tx.query(
-          "SELECT count(*)::integer AS active, " +
-            "count(*) FILTER (WHERE owner_uid=$2)::integer AS user_active " +
-          "FROM quota.reservations " +
-          "WHERE tenant_id=$1 AND NOT closed AND deadline_at > clock_timestamp()",
-          [actor.tenantId, actor.uid],
-        )
-      ).rows[0]!;
-      if (
-        Number(activeRow.active) >= this.policy.tenantActive ||
-        Number(activeRow.user_active) >= this.policy.userActive
-      ) {
-        throw new ServiceError(429, "QUOTA_EXCEEDED");
-      }
-
-      // Daily token totals use O(1) incremental summary tables instead of summing historical reservations.
-      if (this.enforceDailyTokenLimits) {
-        const dailyRow = (
-          await tx.query(
-            "SELECT " +
-              "COALESCE((SELECT reserved_tokens FROM quota.tenant_daily_totals WHERE tenant_id=$1 AND day=$3), 0) AS tenant_daily, " +
-              "COALESCE((SELECT reserved_tokens FROM quota.user_daily_totals WHERE tenant_id=$1 AND owner_uid=$2 AND day=$3), 0) AS user_daily",
-            [actor.tenantId, actor.uid, today],
-          )
-        ).rows[0]!;
-        if (
-          Number(dailyRow.tenant_daily) + budget > this.policy.tenantDailyOutputTokens ||
-          Number(dailyRow.user_daily) + budget > this.policy.userDailyOutputTokens
-        ) {
-          throw new ServiceError(429, "QUOTA_EXCEEDED");
-        }
-      }
-
-      const inserted = await tx.query(
-        "INSERT INTO quota.reservations(run_id,tenant_id,owner_uid,budget,day,deadline_at) " +
-          "VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING run_id",
-        [runId, actor.tenantId, actor.uid, budget, today, data.deadlineAt],
-      );
-      if (!inserted.rows.length) {
-        const conflict = (
-          await tx.query("SELECT tenant_id, owner_uid, closed FROM quota.reservations WHERE run_id=$1", [runId])
-        ).rows[0];
-        if (
-          conflict &&
-          conflict.tenant_id === actor.tenantId &&
-          conflict.owner_uid === actor.uid &&
-          conflict.closed
-        ) {
-          throw new ServiceError(409, "INVALID_STATE");
-        }
-        throw new ServiceError(409, "IDEMPOTENCY_CONFLICT");
-      }
-
-      await tx.query(
-        "INSERT INTO quota.tenant_daily_totals(tenant_id, day, reserved_tokens) VALUES($1, $2, $3) " +
-          "ON CONFLICT (tenant_id, day) DO UPDATE SET reserved_tokens = quota.tenant_daily_totals.reserved_tokens + EXCLUDED.reserved_tokens",
-        [actor.tenantId, today, budget],
-      );
-      await tx.query(
-        "INSERT INTO quota.user_daily_totals(tenant_id, owner_uid, day, reserved_tokens) VALUES($1, $2, $3, $4) " +
-          "ON CONFLICT (tenant_id, owner_uid, day) DO UPDATE SET reserved_tokens = quota.user_daily_totals.reserved_tokens + EXCLUDED.reserved_tokens",
-        [actor.tenantId, actor.uid, today, budget],
-      );
-
-      if (this.billingEnabled) await reservePoints(tx, actor, runId, data.billingModel);
+      const day = await beginReservation(tx, data);
+      if (day === null) return { reserved: true as const };
+      await chargeUserBudget(tx, data, day, this.enforceDailyTokenLimits ? this.policy.userDailyOutputTokens : null);
+      if (this.billingEnabled) await reservePoints(tx, data.actor, data.runId, data.billingModel);
+      await admitTenant(tx, data, day, this.policy, this.enforceDailyTokenLimits);
       return { reserved: true as const };
     });
   }

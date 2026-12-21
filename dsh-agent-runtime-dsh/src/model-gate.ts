@@ -32,14 +32,16 @@ if action=="release" then
   return 1
 end
 if action=="renew" and not held then return 0 end
-if action=="take" and not held then
+if action=="probe" or (action=="take" and not held) then
   if maximum>0 and redis.call("ZCARD",active)>=maximum then return 0 end
   if tonumber(redis.call("HGET",rate,"minute"))~=minute then
+    if action=="probe" then return 1 end
     redis.call("HSET",rate,"minute",minute,"calls",0,"tokens",0)
     redis.call("PEXPIRE",rate,120000)
   end
   if rpm>0 and tonumber(redis.call("HGET",rate,"calls"))>=rpm then return -1 end
   if tpm>0 and tonumber(redis.call("HGET",rate,"tokens"))+reserve>tpm then return -1 end
+  if action=="probe" then return 1 end
   redis.call("HINCRBY",rate,"calls",1)
   redis.call("HINCRBY",rate,"tokens",reserve)
 end
@@ -60,12 +62,28 @@ export function modelGate(slots: number, env: NodeJS.ProcessEnv = process.env) {
   const redis = shared ? redisCommands(opt.MODEL_LIMIT_REDIS_URL!) : undefined;
   const prefix = "dsh:model:{" + opt.MODEL_LIMIT_NAMESPACE + "}";
   let local = 0;
+  const limits = ["EVAL", script, "2", prefix + ":active", prefix + ":rate"];
+  const budgets = [opt.MODEL_GLOBAL_CONCURRENCY, opt.MODEL_RPM, opt.MODEL_TPM, opt.MODEL_TOKEN_RESERVATION].map(String);
+  // Availability is advisory. A real permit is still required for every model call.
+  // Share a probe across slots and cache only saturation, never an available permit.
+  let pending: Promise<number> | undefined;
+  let blockedUntil = 0;
+  async function claimDelay() {
+    if (local >= localMax) return 100;
+    if (!redis) return 0;
+    const left = blockedUntil - performance.now();
+    if (left > 0) return Math.ceil(left);
+    pending ??= redis.command<number>([...limits, "probe", "-", ...budgets]).then(status => {
+      const delay = status > 0 ? 0 : status < 0 ? 1000 : 150;
+      blockedUntil = performance.now() + delay;
+      return delay;
+    }).finally(() => { pending = undefined; });
+    return pending;
+  }
   async function acquire(signal: AbortSignal, lost: () => void): Promise<Permit> {
     const owner = randomUUID();
     let minute = 0, released = false;
-    const evalLimit = (action: string, actual = -1) => redis!.command<number>(["EVAL", script, "2",
-      prefix + ":active", prefix + ":rate", action, owner, String(opt.MODEL_GLOBAL_CONCURRENCY),
-      String(opt.MODEL_RPM), String(opt.MODEL_TPM), String(opt.MODEL_TOKEN_RESERVATION), String(minute), String(actual)]);
+    const evalLimit = (action: string, actual = -1) => redis!.command<number>([...limits, action, owner, ...budgets, String(minute), String(actual)]);
     while (local >= localMax) await pause(50, undefined, { signal });
     signal.throwIfAborted();
     local++;
@@ -92,5 +110,5 @@ export function modelGate(slots: number, env: NodeJS.ProcessEnv = process.env) {
       return release;
     } catch (error) { await release(); throw error; }
   }
-  return { acquire, close: () => redis?.close() };
+  return { acquire, claimDelay, close: () => redis?.close() };
 }

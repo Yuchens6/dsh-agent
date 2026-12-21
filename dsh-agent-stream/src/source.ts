@@ -1,3 +1,4 @@
+import { eventSubject } from "@dsh-agent/contracts";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { jetstream, jetstreamManager, DeliverPolicy } from "@nats-io/jetstream";
 import type { Principal } from "@dsh-agent/contracts";
@@ -18,7 +19,7 @@ export function natsSource(nc: NatsConnection, stream = "DSH_EVENTS"): EventSour
       }
       const subject = "agent.events." + actor.tenantId + "." + actor.uid + "." + sessionId;
       const consumer = await jetstream(nc, { timeout: 3000 }).consumers.get(stream, {
-        filter_subjects: subject, inactive_threshold: 120_000_000_000,
+        filter_subjects: [subject, eventSubject(subject, sessionId, true)], inactive_threshold: 120_000_000_000,
         deliver_policy: after === undefined ? DeliverPolicy.All : DeliverPolicy.StartSequence,
         ...(after === undefined ? {} : { opt_start_seq: after + 1 }),
       });

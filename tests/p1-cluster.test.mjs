@@ -56,8 +56,10 @@ test("P1 three-node JetStream: upgrade, failover, durable delivery and rejoin", 
 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), "dsh-p1-nats-"));
   const addresses = await ports();
-  const token = randomBytes(24).toString("hex");
-  const password = randomBytes(24).toString("hex");
+  // NATS interprets unquoted environment variables as config values.
+  // A hex value starting with digits can be parsed as a number or byte size.
+  const token = "client_" + randomBytes(24).toString("hex");
+  const password = "route_" + randomBytes(24).toString("hex");
   const nodes = [0, 1, 2].map(i => ({
     name: "dsh-" + i, client: addresses[i], route: addresses[i+3], process: null,
   }));
@@ -72,7 +74,7 @@ test("P1 three-node JetStream: upgrade, failover, durable delivery and rejoin", 
     });
     node.process = proc;
     proc.stderr.on("data", chunk => {
-      if (/\[FTL\]|error parsing|invalid config/i.test(chunk)) t.diagnostic(chunk.toString().replaceAll(password, "***").replaceAll(token,"***"));
+      if (/\[FTL\]|error parsing|invalid config|could not be parsed/i.test(chunk)) t.diagnostic(chunk.toString().replaceAll(password, "***").replaceAll(token,"***"));
     });
   }
   async function stop(node) {
@@ -122,8 +124,11 @@ test("P1 three-node JetStream: upgrade, failover, durable delivery and rejoin", 
   messages = await openRequestConsumer(other);
   const iterator = messages[Symbol.asyncIterator]();
   assert.equal((await next(iterator)).value.string(), "before");
+  const current = await shared.source.open({tenantId:"tenant",uid:"user"}, "session", first.seq);
+  const oldConnection = next(current[Symbol.asyncIterator](), 10000);
   const startTime = Date.now();
   await stop(lost);
+  assert.equal((await oldConnection).done, true, "old SSE must reconnect with its cursor");
   const replacement = await eventually(async () => {
     const info = await manager.streams.info(requestStream);
     return info.cluster?.leader && info.cluster.leader !== leader && info.cluster.leader;
@@ -134,7 +139,7 @@ test("P1 three-node JetStream: upgrade, failover, durable delivery and rejoin", 
   await eventually(() => publishing.publish(requestSubject, "after", { msgID: "after" }));
   t.diagnostic("Leader " + leader + " -> " + replacement + ", publish confirmed after " + (Date.now()-startTime) + " ms");
   assert.equal((await manager.streams.getMessage("DSH_EVENTS", { seq: first.seq })).json().n, 1);
-  const second = await publishing.publish(subject, JSON.stringify({ n: 2 }));
+  const second = await eventually(() => publishing.publish(subject, JSON.stringify({ n: 2 }), { msgID: "second" }));
   await eventually(() => shared.ready());
   const sub = await shared.source.open({tenantId:"tenant",uid:"user"}, "session", first.seq);
   const events = sub[Symbol.asyncIterator]();

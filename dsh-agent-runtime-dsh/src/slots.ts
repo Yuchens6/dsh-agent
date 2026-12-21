@@ -4,6 +4,7 @@ export async function runSlots<T>(options: {
   concurrency:number; signal:AbortSignal; claim:(signal:AbortSignal)=>Promise<T|null>;
   execute:(claim:T,signal:AbortSignal)=>Promise<void>; health:(slot:number,healthy:boolean)=>void;
   idleMs?:number;
+  claimDelay?: () => Promise<number>;
   wait?: (ms: number, signal: AbortSignal) => Promise<void>;
 }) {
   if (!Number.isInteger(options.concurrency) || options.concurrency<1 || options.concurrency>16) throw new Error("Invalid runtime concurrency");
@@ -11,6 +12,16 @@ export async function runSlots<T>(options: {
     while(!options.signal.aborted) {
       let delay=options.idleMs ?? 1000;
       try {
+        if (options.claimDelay) {
+          const backoff = await options.claimDelay();
+          if (options.signal.aborted) return;
+          if (backoff > 0) {
+            options.health(slot, true);
+            // Queue wakeups indicate available work, not available model budget.
+            await pause(backoff * (1 + Math.random() / 4), undefined, { signal: options.signal });
+            continue;
+          }
+        }
         const claim=await options.claim(options.signal); options.health(slot,true);
         if(claim!==null) { await options.execute(claim,options.signal); continue; }
       } catch {

@@ -85,6 +85,7 @@ const loop = (async () => {
     await runSlots({
       concurrency: env.RUNTIME_CONCURRENCY,
       signal: stop.signal,
+      claimDelay: gate.claimDelay,
       idleMs: wake ? 5000 : 1000,
       wait: wake ? (ms, signal) => wake.wait(affinityHealthy ? ms : 250, signal) : undefined,
       claim: signal => affinityHealthy ? client.claim(signal) : Promise.resolve(null),

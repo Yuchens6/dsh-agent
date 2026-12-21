@@ -1,0 +1,52 @@
+.qh-workspace{scroll-margin-top:18px}
+.qh-map,.qh-detail,.qh-changes,.qh-chat-card{display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.qh-map select{border:1px solid var(--line);border-radius:8px;background:white;padding:8px 10px;max-width:100%}
+.qh-viewport{max-width:100%;height:clamp(300px,43vh,520px);overflow:auto;border-radius:14px;border:1px solid #dbe7ec;background:radial-gradient(#cfdeeb .85px,transparent .9px) 0 0/16px 16px,#f5f9fc;cursor:grab;touch-action:none;overscroll-behavior:contain}
+.qh-viewport:active{cursor:grabbing}
+.qh-canvas{position:relative;overflow:hidden;min-width:100%}
+.qh-stage{position:relative;transform-origin:top left}
+.qh-stage svg{position:absolute;top:0;left:0;pointer-events:none}
+.qh-node{position:absolute;width:210px;height:94px;background:white;border:1px solid #c9d9e5;border-radius:12px;padding:12px 14px;text-align:left;color:#193956;box-shadow:0 3px 9px #1432580a}
+.qh-node span{display:grid;gap:6px;min-width:0}
+.qh-node small,.qh-node strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.qh-node small{color:#5c7384;font-size:12px}
+.qh-node small:last-child{color:#21806c}
+.qh-node.pending small:last-child{color:#7652c3}
+.qh-node.stale small:last-child{color:#ab590c}
+.qh-node.dim{opacity:.56}
+.qh-node:hover,.qh-node[aria-pressed=true]{box-shadow:0 0 0 3px #c9ddff;border-color:#3265e8;opacity:1}
+.qh-node[aria-pressed=true]{background:#f4f8ff}
+.qh-chat-card,.qh-changes{margin-top:12px;background:white;color:#213654;border:1px solid #d3dfed;overflow-wrap:anywhere;border-radius:12px;padding:16px;line-height:1.55}
+.qh-chat-card summary{cursor:pointer;color:#31599f}
+.qh-chat-card p{white-space:pre-wrap;margin:7px 0}
+.qh-change{border-top:1px solid #e4eaf1;padding-top:8px}
+.qh-change>div{display:grid;grid-template-columns:56px minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:baseline;margin-top:6px}
+.qh-change del,.qh-change ins{white-space:pre-wrap;padding:7px 10px;border-radius:5px;text-decoration:none}
+.qh-change del{color:#963942;background:#fff1f2}
+.qh-change ins{color:#156453;background:#ebf8f3}
+.qh-change input{width:auto;accent-color:#3265e8}
+@media(max-width:640px){.qh-change>div{grid-template-columns:minmax(0,1fr)}.qh-workspace.panel{padding:12px}.qh-chat-card{padding:10px}}
+.qh-choice{display:flex;gap:9px;align-items:center;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.qh .qh-choice input[type=checkbox]{width:17px;height:17px;flex:none;accent-color:#147468}
+.qh-library .qh-detail{gap:12px}
+.qh-library .qh-entry{padding-bottom:6px}
+.qh-library .qh-row>div:has(>.field){flex:1 1 180px}
+.qh-library .qh-row>.qh-choice{flex:0 1 200px}
+.qh-library select{max-width:100%}
+@media(max-width:600px){.qh-library .qh-row>.field,.qh-library .qh-row>.qh-choice{flex-basis:100%}}
+.qh-review [hidden]{display:none}
+.qh-matrix{max-height:390px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.qh-matrix table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}
+.qh-matrix th,.qh-matrix td{border-bottom:1px solid var(--line);padding:12px 10px;min-width:102px}
+.qh-matrix thead th{position:sticky;top:0;background:#f1f6f4;color:#365951}
+.qh-matrix th:first-child{min-width:170px;max-width:260px;overflow-wrap:anywhere}
+.qh-badge{display:inline-block;border-radius:6px;padding:4px 7px;margin:2px 0;background:#edf3fb;color:#345d87;white-space:nowrap}
+.qh-badge.verified{background:#e5f6ef;color:#146649}
+.qh-badge.pending{background:#fcf2d8;color:#795a19}
+.qh-badge.rejected{background:#fff0ea;color:#9c4530}
+.qh-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.qh-metrics>div{padding:16px;background:#f2f7f6;border-radius:12px}
+.qh-metrics strong{font-size:24px;color:#215b50;font-variant-numeric:tabular-nums}
+.qh-metrics p{margin:6px 0 0}
+.qh-review blockquote{margin:0;padding:10px 15px;border-left:3px solid #709b8a;background:#f6f9f8;overflow-wrap:anywhere}
+@media(max-width:650px){.qh-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.qh-review .qh-row>.field{flex-basis:100%}}

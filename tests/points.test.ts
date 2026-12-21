@@ -132,3 +132,22 @@ test("积分计量边界：主体、模型、金额不得伪造，缺缓存细�
   assert.equal((await points.balance(alice)).balance,"20.000000"); assert.equal((await points.balance(alice)).held,"1.000000");
   assert.equal((await points.ledger(alice,{limit:20})).items.filter(i=>i.kind==="charge").length,0);
 });
+
+test("企业额度拒绝后回滚个人积分冻结、日计数和预留记录", async t => {
+  const { db, pg } = await serviceDatabase("quota");
+  t.after(() => pg.close());
+  const points = new PointsRepository(db, true);
+  const quota = new QuotaRepository(db, {
+    userActive: 2, tenantActive: 1, userDailyOutputTokens: 50000, tenantDailyOutputTokens: 50000,
+  }, true);
+  await points.command({ kind: "price", policy: policy() });
+  await fund(points, "10", alice.uid);
+  await fund(points, "10", bob.uid);
+  await quota.reserve(reservation(alice));
+  await assert.rejects(quota.reserve(reservation(bob)), /QUOTA_EXCEEDED/);
+  assert.equal((await points.balance(bob)).held, "0.000000");
+  for (const table of ["reservations","points_runs","user_daily_totals"]) {
+    assert.equal((await db.query("SELECT 1 FROM quota." + table + " WHERE owner_uid=$1", [bob.uid])).rows.length, 0);
+  }
+  assert.equal(Number((await db.query("SELECT reserved_tokens FROM quota.tenant_daily_totals")).rows[0]!.reserved_tokens), 5000);
+});

@@ -43,3 +43,29 @@ test("P1 initialization preflights both streams and retains custom limits", asyn
   assert.deepEqual(items.get(requests.name).subjects, [...requests.subjects, "agent.commands.run.requested.v1.*"]);
   await prepareStreams({ streams });
 });
+
+test("P1 waits for an offline placement peer but never retries ambiguous writes", async () => {
+  let attempts = 0;
+  const config = new Map();
+  const streams = {
+    async info(name) {
+      if (!config.has(name)) throw Object.assign(new Error(), { code: 10059 });
+      return { config: config.get(name), state: { consumer_count: 0 },
+        cluster: { leader: "a", replicas: [{current:true},{current:true}] } };
+    },
+    async add(value) { config.set(value.name, value); },
+    async update(name, value) {
+      if (++attempts === 1) throw new Error("no suitable peers for placement, peer offline");
+      config.set(name, value);
+    },
+  };
+  const manager = { streams, consumers: { list: () => [] } };
+  await prepareStreams(manager, "1");
+  await prepareStreams(manager, "3", 5000);
+  assert.equal(attempts, 3);
+  assert.equal(config.get("DSH_EVENTS").num_replicas, 3);
+  config.get("DSH_EVENTS").num_replicas = 1;
+  streams.update = async () => { attempts++; throw new Error("timeout"); };
+  await assert.rejects(prepareStreams(manager, "3"), /timeout/);
+  assert.equal(attempts, 4);
+});

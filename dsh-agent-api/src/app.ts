@@ -1,3 +1,6 @@
+import {ObjectCommand,ObjectView,ObjectVersion} from "@dsh-agent/contracts";
+import { TeachingShelf,ShelfQuery, TeachingAsset, TeachingVersion, TeachingCommand, TeachingView, MemoryList, MemoryManage, MemoryPage } from "@dsh-agent/contracts";
+import { ArtifactStream } from "./download.js";
 import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
@@ -14,7 +17,7 @@ import { SkillUpload, SkillUpdate, SkillRevision, SkillPage, SkillDetail, SkillS
 import { CreateProject, UpdateProject, Project, ProjectPage, SessionListQuery } from "@dsh-agent/contracts";
 import { FileChangeQuery,FileChangePage,FileDiff } from "@dsh-agent/contracts";
 import { SkillCallPage } from "@dsh-agent/contracts";
-import { DownloadFile, SessionFileQuery, SessionFilePage } from "@dsh-agent/contracts";
+import { SessionFileQuery, SessionFilePage } from "@dsh-agent/contracts";
 import { AttachmentUpload,UploadedAttachment,AttachmentBytes,AttachmentConfig,AttachmentPage,UPLOAD_JSON_MAX_BYTES } from "@dsh-agent/contracts";
 
 export function createApiApp(options: {
@@ -157,6 +160,61 @@ export function createApiApp(options: {
       return options.runs(...args);
     };
     const runPath = (params: unknown) => "/runs/" + ResourceId.parse((params as { runId: string }).runId);
+    routes.get("/projects/:projectId/objects",async req=>{
+      const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
+      return runs(ctx(req),"GET","/objects/"+project.workspaceId,ObjectView);
+    });
+    routes.get("/projects/:projectId/objects/history/:revision",async req=>{
+      const revision=z.object({revision:z.coerce.number().int().positive()}).parse(req.params).revision;
+      const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
+      return runs(ctx(req),"GET","/objects/"+project.workspaceId+"/history/"+revision,ObjectVersion);
+    });
+    routes.post("/projects/:projectId/objects",async req=>{
+      const change=ObjectCommand.parse(req.body);
+      const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
+      const target="/objects/"+project.workspaceId;
+      if(change.action!=="bind")return runs(ctx(req),"POST",target,ObjectView,{change});
+      const {id,version}=change.definition;
+      const approved=await catalog(ctx(req),"GET","/definitions/"+id+"/versions/"+version,AgentDefinition);
+      if(!approved.objectPolicy || approved.id!==id || approved.version!==version)throw new ApiError(403,"FORBIDDEN");
+      return runs(ctx(req),"POST",target,ObjectView,{change,binding:{definition:change.definition,policy:approved.objectPolicy}});
+    });
+    routes.get("/projects/:projectId/teaching", async req => {
+      const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
+      return runs(ctx(req),"GET","/teaching/"+project.workspaceId,TeachingView);
+    });
+    routes.get("/projects/:projectId/teaching/materials",async req=>{
+      const query=ShelfQuery.parse(req.query);
+      const search=new URLSearchParams(Object.entries(query).map(([k,v])=>[k,String(v)]));
+      const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
+      return runs(ctx(req),"GET","/teaching/"+project.workspaceId+"/materials?"+search,TeachingShelf);
+    });
+    routes.get("/projects/:projectId/teaching/assets/:assetId/versions/:version",async req=>{
+      const {assetId,version}=z.object({assetId:z.uuid(),version:z.coerce.number().int().positive().max(2147483647)}).parse(req.params);
+      const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
+      return runs(ctx(req),"GET","/teaching/"+project.workspaceId+"/assets/"+assetId+"/versions/"+version,TeachingAsset);
+    });
+    routes.get("/projects/:projectId/teaching/history/:revision", async req=>{
+      const revision=z.object({revision:z.coerce.number().int().positive()}).parse(req.params).revision;
+      const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
+      return runs(ctx(req),"GET","/teaching/"+project.workspaceId+"/history/"+revision,TeachingVersion);
+    });
+    routes.post("/projects/:projectId/teaching",{bodyLimit:MODEL_OUTPUT_MAX_JSON_BYTES}, async req => {
+      const change=TeachingCommand.parse(req.body);
+      const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
+      if ("definition" in change && change.definition) {
+        const {id,version}=change.definition;
+        const approved=await catalog(ctx(req),"GET","/definitions/"+id+"/versions/"+version,AgentDefinition);
+        if(approved.id!==id || approved.version!==version || !approved.application) throw new ApiError(403,"FORBIDDEN");
+        const binding={definition:change.definition,policy:approved.application};
+        return runs(ctx(req),"POST","/teaching/"+project.workspaceId,TeachingView,{change,binding});
+      }
+      return runs(ctx(req),"POST","/teaching/"+project.workspaceId,TeachingView,change);
+    });
+    routes.get("/memories", async req =>
+      runs(ctx(req),"GET","/memories"+queryString(MemoryList.parse(req.query)),MemoryPage));
+    routes.post("/memories", async req =>
+      runs(ctx(req),"POST","/memories",MemoryPage,MemoryManage.parse(req.body)));
     routes.get("/runs", async req => runs(ctx(req), "GET", "/runs" + queryString(RunListQuery.parse(req.query)), RunPage));
     routes.get("/runs/:runId", async req => runs(ctx(req), "GET", runPath(req.params), Run));
     routes.get("/runs/:runId/skills",async req=>runs(ctx(req),"GET",runPath(req.params)+"/skills"+queryString(PageQuery.parse(req.query)),SkillCallPage));
@@ -184,13 +242,16 @@ export function createApiApp(options: {
       workspace(ctx(req), "GET", workspacePath(req.params) + "/file" + queryString(FileQuery.parse(req.query)), TextFile));
     routes.get("/workspaces/:workspaceId/download", async (req,reply) => {
       const query = ArtifactDownloadQuery.parse(req.query);
-      const file = await workspace(ctx(req),"GET",workspacePath(req.params)+"/download"+queryString(query),DownloadFile);
-      const bytes=Buffer.from(file.dataBase64,"base64");
-      if(file.path!==query.path || file.version!==query.version || bytes.length!==file.sizeBytes || bytes.toString("base64")!==file.dataBase64) throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
+      const file = await workspace(ctx(req),"GET",workspacePath(req.params)+"/download"+queryString(query),ArtifactStream);
+      if (file.path !== query.path || file.version !== query.version) {
+        file.body.destroy();
+        throw new ApiError(503,"DEPENDENCY_UNAVAILABLE");
+      }
+      reply.header("content-length", file.sizeBytes);
       const filename=encodeURIComponent(file.path.split("/").at(-1)!).replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16));
       const fallback=file.path.split("/").at(-1)!.replace(/[^A-Za-z0-9._-]/g,"_");
       return reply.type(file.mediaType).header("x-content-type-options","nosniff")
-        .header("content-disposition",`attachment; filename="${fallback}"; filename*=UTF-8''${filename}`).send(bytes);
+        .header("content-disposition",`attachment; filename="${fallback}"; filename*=UTF-8''${filename}`).send(file.body);
     });
     routes.put("/workspaces/:workspaceId/file", { bodyLimit: UPLOAD_JSON_MAX_BYTES }, async req => {
       z.object({}).strict().parse(req.query);

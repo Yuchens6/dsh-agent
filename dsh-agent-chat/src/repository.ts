@@ -1,9 +1,10 @@
+import { publishConversationBatch, type PublishEvent } from "./outbox.js";
 import { isDeepStrictEqual } from "node:util";
 import type { SessionUpgrade, UpgradeCandidate, VersionChoice } from "@dsh-agent/contracts";
 import { traceparent } from "@dsh-agent/observability";
 import { createHash } from "node:crypto";
 import { v7 as uuid } from "uuid";
-import { SessionBinding, AssistantResult, ExecutionContext, EXECUTION_HISTORY_MAX_BYTES, runRequestSubject, type Principal, type Session, type Message, type PublicEvent } from "@dsh-agent/contracts";
+import { SessionBinding, AssistantResult, ExecutionContext, EXECUTION_HISTORY_MAX_BYTES, runRequestSubject, type Principal, type Session, type Message } from "@dsh-agent/contracts";
 import type { Database, Sql } from "./database.js";
 import { UpdateSession, DefinitionReference, StartConversation } from "@dsh-agent/contracts";
 import { enqueueAudit, publishAuditBatch } from "./audit.js";
@@ -132,6 +133,7 @@ export class ChatRepository {
       const target = await tx.query("SELECT * FROM chat.conversation_messages WHERE id=$1 AND session_id=$2 AND role='user'",
         [messageId, id]);
       if (!target.rows[0]) throw new ChatError(404, "NOT_FOUND");
+      const task = conversation.task_id ? {taskId:String(conversation.task_id)} : {};
       const binding = { workspaceId: conversation.workspace_id, agentDefinitionId: conversation.agent_definition_id,
         agentDefinitionVersion: Number(target.rows[0].agent_definition_version ?? conversation.agent_definition_version) };
       if(mode==="native"){
@@ -145,7 +147,7 @@ export class ChatRepository {
         }while(true);
         return ExecutionContext.parse({sessionId:id,messageId,historyMode:"native",messages:[message(target.rows[0])],attachmentMessages,truncated:false,
           ...(attachmentMessages.length?{attachmentScope:attachmentScope(actor)}:{}),
-          binding });
+          ...task, binding });
       }
       const messages: Message[] = [];
       let cursor: unknown = null, bytes = 2;
@@ -169,7 +171,7 @@ export class ChatRepository {
       }
       return ExecutionContext.parse({ sessionId: id, messageId, messages, truncated: false,
         ...(messages.some(m=>m.attachments?.length)?{attachmentScope:attachmentScope(actor)}:{}),
-        binding });
+        ...task, binding });
     });
   }
   async appendAssistant(actor: Principal, id: string, input: unknown) {
@@ -243,6 +245,7 @@ export class ChatRepository {
   }
   async start(actor: Principal, input: unknown, key: string, traceId: string) {
     const data = StartConversation.parse(input);
+    if (data.taskId && !data.projectId) throw new ChatError(400,"INVALID_REQUEST");
     // Distinct operation hash prevents collision with the legacy explicit empty-session API.
     const requestHash = hash({ operation: "start", ...data });
     const replay = async (tx: Sql, row: Record<string, unknown>) => {
@@ -263,9 +266,9 @@ export class ChatRepository {
     return this.db.transaction(async tx => {
       const row = (await tx.query(
         "INSERT INTO chat.conversations(id,tenant_id,owner_uid,title,agent_definition_id,agent_definition_version," +
-        "idempotency_key,request_hash,workspace_id,project_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) " +
+        "idempotency_key,request_hash,workspace_id,project_id,task_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) " +
         "ON CONFLICT(tenant_id,owner_uid,idempotency_key) DO NOTHING RETURNING *",
-        [uuid(), actor.tenantId, actor.uid, data.title, binding.agentDefinitionId, binding.agentDefinitionVersion, key, requestHash, binding.workspaceId, data.projectId ?? null])).rows[0];
+        [uuid(), actor.tenantId, actor.uid, data.title, binding.agentDefinitionId, binding.agentDefinitionVersion, key, requestHash, binding.workspaceId, data.projectId ?? null,data.taskId ?? null])).rows[0];
       if (!row) {
         const existing = (await tx.query("SELECT * FROM chat.conversations WHERE tenant_id=$1 AND owner_uid=$2 AND idempotency_key=$3",
           [actor.tenantId, actor.uid, key])).rows[0]!;
@@ -371,23 +374,8 @@ export class ChatRepository {
       await this.event(tx, actor, id, String(rows[0]!.id), "conversation.message.accepted.v1", traceId, String(conversation.agent_definition_id));
       return message(rows[0]!);
   }
-  async publishBatch(publish: (subject: string, event: PublicEvent) => Promise<void>) {
-    // 与消息写入共用会话行锁；使用独立后台连接池防止发布突发阻塞前台读写。
-    return this.bgDb.transaction(async tx => {
-      const chosen = await tx.query(
-        "SELECT c.id FROM chat.conversations c WHERE EXISTS " +
-        "(SELECT 1 FROM chat.conversation_outbox o WHERE o.session_id=c.id AND o.published_at IS NULL) " +
-        "ORDER BY c.id FOR UPDATE OF c SKIP LOCKED LIMIT 1");
-      if (!chosen.rows[0]) return 0;
-      const events = await tx.query(
-        "SELECT * FROM chat.conversation_outbox WHERE session_id=$1 AND published_at IS NULL ORDER BY sequence LIMIT 50",
-        [chosen.rows[0].id]);
-      for (const row of events.rows) {
-        await publish(String(row.subject), row.envelope as PublicEvent);
-        await tx.query("UPDATE chat.conversation_outbox SET published_at=now() WHERE event_id=$1", [row.event_id]);
-      }
-      return events.rows.length;
-    });
+  publishBatch(publish: PublishEvent) {
+    return publishConversationBatch(this.bgDb, publish);
   }
   private async audit(tx: Sql, actor: Principal, sessionId: string, subjectId: string, action: ChatAuditRecord["action"], extra: Partial<Pick<ChatAuditRecord, "revision" | "archived" | "runId">> = {}) {
     await enqueueAudit(tx, { eventId: uuid(), occurredAt: new Date().toISOString(), producer: "dsh-agent-chat",

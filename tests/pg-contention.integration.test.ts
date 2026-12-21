@@ -64,7 +64,7 @@ test(
       "010_expired_lease_quota.sql",
       "011_session_affinity.sql",
       "012_scalable_scheduler.sql",
-      "013_execution_pool.sql",
+      "013_execution_pool.sql", "014_personal_memory.sql",
     ];
     for (const file of runMigrations) {
       await pool.query(await readFile(new URL("../dsh-agent-run-control/migrations/" + file, import.meta.url), "utf8"));
@@ -136,6 +136,25 @@ test(
     ]);
 
     // 2. Quota contention: 20 concurrent reserve calls for one tenant with tenantActive = 5.
+    // The first ten slots remain occupied. Add six, reserving three of the
+    // new slots for ordinary work across two independent scheduler objects.
+    const schedulers = Array.from({ length: 2 }, () => new RunRepository(db,
+      { leaseSeconds: 30, timeoutSeconds: 120, maxActive: 16, standardReserve: 3 },
+      { userActive: 2, tenantActive: 4, agingSeconds: 60 }, 0, db, new Set(["slides"])));
+    for (let i = 0; i < 12; i++) {
+      const messageId = uuid();
+      await schedulers[i % 2]!.accept({
+        eventId: uuid(), eventType: "conversation.message.accepted.v1", occurredAt: new Date().toISOString(),
+        producer: "dsh-agent-chat", tenantId: "slides-"+i, ownerUid: "owner", sessionId: uuid(),
+        subjectId: messageId, traceId: "slide-trace-"+i, payload: { messageId, definitionId: "slides" },
+      });
+    }
+    const compete = async (lane: "standard" | "heavy") => (await Promise.all(
+      Array.from({ length: 12 }, (_, i) => schedulers[i % 2]!.claim(lane+"-"+i, lane)))).filter(Boolean);
+    assert.equal((await compete("heavy")).length, 3);
+    assert.equal((await compete("standard")).length, 3);
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM run_control.active_slots WHERE run_id IS NOT NULL")).rows[0]!.n, 16);
+
     const quota = new QuotaRepository(db, {
       userActive: 5,
       tenantActive: 5,

@@ -1,3 +1,4 @@
+import { eventSubject } from "@dsh-agent/contracts";
 import { brokerOptions } from "@dsh-agent/contracts";
 import { maintainEvents } from "@dsh-agent/database";
 import { previewCache } from "@dsh-agent/database";
@@ -20,6 +21,7 @@ import { backgroundWorkers } from "./background.js";
 import { knowledgeCapabilitySigner, knowledgeServiceVerifier } from "./knowledge-auth.js";
 
 const env = z.object({
+  EVENT_PARTITIONED: z.enum(["true", "false"]).default("false"),
   DATABASE_URL: z.string().min(1),
   API_RUN_CONTROL_SECRET: z.string().min(1),
   RUNTIME_RUN_CONTROL_SECRET: z.string().min(1),
@@ -30,6 +32,7 @@ const env = z.object({
   RUN_LEASE_SECONDS: z.coerce.number().int().positive().default(30),
   RUN_SESSION_AFFINITY_SECONDS: z.coerce.number().int().min(10).max(600).default(30),
   RUN_TIMEOUT_SECONDS: z.coerce.number().int().positive().max(3600).default(120),
+  RUN_STANDARD_RESERVE: z.coerce.number().int().nonnegative().default(0),
   RUN_MAX_ACTIVE: z.coerce.number().int().positive().max(100000).default(64),
   RUN_HEAVY_DEFINITIONS: z.string().default("ppt-workflow-agent,ppt-agent,presentation-draft-agent,html-courseware-agent"),
   CHAT_URL: z.url(),
@@ -81,7 +84,7 @@ const nc = await connect(brokerOptions(env.NATS_URL, env.NATS_TOKEN));
 const js = jetstream(nc, { timeout: 3000 });
 const repository = new RunRepository(
   db,
-  { leaseSeconds: env.RUN_LEASE_SECONDS, timeoutSeconds: env.RUN_TIMEOUT_SECONDS, maxActive: env.RUN_MAX_ACTIVE },
+  { leaseSeconds: env.RUN_LEASE_SECONDS, timeoutSeconds: env.RUN_TIMEOUT_SECONDS, maxActive: env.RUN_MAX_ACTIVE, standardReserve: env.RUN_STANDARD_RESERVE },
   { userActive: env.RUN_USER_ACTIVE, tenantActive: env.RUN_TENANT_ACTIVE, agingSeconds: env.RUN_AGING_SECONDS },
   env.RUN_SESSION_AFFINITY_SECONDS,
   backgroundDb,
@@ -136,7 +139,7 @@ const app = createRunControlApp({
     : {}),
   ready: async () => {
     if (!consumers.ready() || nc.isClosed()) throw new Error("Consumer unavailable");
-    const result = await db.query("SELECT version FROM run_control.schema_migrations WHERE version=13");
+    const result = await db.query("SELECT version FROM run_control.schema_migrations WHERE version=14");
     if (!result.rows.length) throw new Error("Missing migration");
     await nc.flush();
   },
@@ -172,7 +175,7 @@ const publisher = backgroundWorkers(
     (await repository.publishBatch(async (subject, event) => {
       await observed(
         "queue.publish",
-        () => js.publish(subject, JSON.stringify(event), { msgID: event.eventId }),
+        () => js.publish(eventSubject(subject, event.sessionId, env.EVENT_PARTITIONED === "true"), JSON.stringify(event), { msgID: event.eventId }),
         { "messaging.system": "nats" },
         event.traceparent,
       );

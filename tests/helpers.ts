@@ -24,6 +24,8 @@ export async function database() {
   await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/009_attachment_retention.sql", import.meta.url), "utf8"));
   await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/010_message_version.sql", import.meta.url), "utf8"));
   await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/011_outbox_age.sql", import.meta.url), "utf8"));
+  await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/012_outbox_claim.sql", import.meta.url), "utf8"));
+  await pg.exec(await readFile(new URL("../dsh-agent-chat/migrations/013_task_binding.sql", import.meta.url), "utf8"));
   const db: Database = {
     query: (sql, values) => pg.query(sql, values),
     transaction: work => pg.transaction(tx => work({ query: (sql, values) => tx.query(sql, values) })),

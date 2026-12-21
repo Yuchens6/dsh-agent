@@ -1,3 +1,4 @@
+import { allowedTool } from "./memory.js";
 import { fork } from "node:child_process";
 import { startOperation, recordDiagnostic, diagnostic } from "@dsh-agent/observability";
 import { fileURLToPath } from "node:url";
@@ -68,7 +69,7 @@ export function processExecutor(config: { apiKey: string; baseUrl: string; maxTo
           }, () => { usageActive = false; fail(); });
           return;
         }
-        if (active || usageActive || progressActive || message.id !== lastId + 1 || message.id > config.maxToolCalls || !input.definition.tools.includes(message.call.tool)) { fail(); return; }
+        if (active || usageActive || progressActive || message.id !== lastId + 1 || message.id > config.maxToolCalls || !allowedTool(input, message.call)) { fail(); return; }
         lastId = message.id; active = true;
         void tool(message.call).then(result => {
           active = false;
