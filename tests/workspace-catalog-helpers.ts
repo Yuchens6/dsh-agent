@@ -29,6 +29,7 @@ export async function serviceDatabase(...schemas: Array<"chat" | "workspace" | "
     if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/017_object_spaces.sql", import.meta.url), "utf8"));
     if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/018_teaching_resources.sql", import.meta.url), "utf8"));
     if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/019_teaching_materials.sql", import.meta.url), "utf8"));
+    if (schema === "run_control") await pg.exec(await readFile(new URL("../dsh-agent-run-control/migrations/020_teaching_reliability.sql", import.meta.url), "utf8"));
     if (schema === "quota") await pg.exec(await readFile(new URL("../dsh-agent-quota/migrations/002_usage.sql", import.meta.url), "utf8"));
     if (schema === "quota") await pg.exec(await readFile(new URL("../dsh-agent-quota/migrations/003_points.sql", import.meta.url), "utf8"));
     if (schema === "quota") await pg.exec(await readFile(new URL("../dsh-agent-quota/migrations/004_quota_counters.sql", import.meta.url), "utf8"));

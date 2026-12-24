@@ -68,6 +68,18 @@ export function applicationPanel(d,ui){
       field("角色名称",r.label,v=>r.label=v,{maxlength:80}),
       checks([check("读取产物正文",r.content,v=>r.content=v,!editable),
         check("使用个人记忆",r.memory!==false,v=>r.memory=v,!editable||!d.memory?.enabled),
+        d.application?[
+          check("查看核验资料目录",r.directory??(r.knowledge||r.content),v=>{
+            r.directory=v;if(!v){r.readEvidence=false;r.proposePoints=false;}refresh();
+          },!editable),
+          check("读取核验原文与知识点",r.readEvidence??(r.knowledge||r.content),v=>{
+            r.readEvidence=v;if(v)r.directory=true;else r.proposePoints=false;refresh();
+          },!editable),
+          check("提议知识点并暂停待审",r.proposePoints??r.knowledge,v=>{
+            r.proposePoints=v;if(v){r.directory=true;r.readEvidence=true;}refresh();
+          },!editable),
+          check("保存草稿后暂停待审",!!r.pauseAfterDraft,v=>r.pauseAfterDraft=v,!editable||!r.writes.length)
+        ]:null,
         d.application?check("读取班级画像",r.classroom,v=>r.classroom=v,!editable):null,
         d.tools.includes("knowledge.search")?check("允许知识源检索",r.knowledge,v=>{
           r.knowledge=v;s.tools=toggle(s.tools.filter(k=>k!=="knowledge.search"),"knowledge.search",v);ui.redraw();

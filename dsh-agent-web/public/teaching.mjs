@@ -1,3 +1,4 @@
+import {approvals,activeApproval,blockingIssues} from "./teaching-approvals.mjs";
 import {reviewDesk} from "./teaching-review.mjs";
 import {teachingLibrary} from "./teaching-library.mjs";
 import {mapPanel} from "./teaching-map.mjs";
@@ -99,8 +100,8 @@ export async function mountTeaching(parent,{ $,button,heading,api,notice,confirm
         minutes:Number(minutes.value),constraints:constraints.value.trim()||undefined}),"button primary"),
       s.tasks.filter(t=>!t.closed).reverse().map(t=>$("div",{class:"qh-entry"},
         $("strong",{},label(t)),small(t.constraints??"未指定临时要求"),library?.taskInfo(t),row(
-          button("开始备课",()=>launch(definition,t.id),"button compact",!definition),
-          button("结束任务",()=>submit({action:"close",taskId:t.id},"结束后该任务的对话将无法继续调用教学工具，已保存的版本保留。"),"quiet")))));
+          activeApproval(s,t.id)?button("查看审批待办",()=>host.querySelector(".qh-approvals")?.scrollIntoView(),"button compact"):button("开始备课",()=>launch(definition,t.id),"button compact",!definition),
+          button("结束任务",()=>submit({action:"close",taskId:t.id},"结束后该任务的对话将无法继续调用教学工具，已保存的版本保留。"),"quiet",!!activeApproval(s,t.id))))));
   }
   function editor(v,card){
     const citations=desk?.citations(v);
@@ -172,7 +173,7 @@ export async function mountTeaching(parent,{ $,button,heading,api,notice,confirm
       small((n.draft?"待确认":"已发布")+" · v"+v.version+" · "+(t.lesson?"第 "+t.lesson+" 课":"单元")+" · "+(s.classes.find(c=>c.id===t.classroomId)?.name??"通用")),
       n.stale.length?$("p",{class:"banner"},"待同步 · "+n.stale.map(i=>i.id+" @"+i.version).join("、")):null,
       desk?.finding(v),
-      s.feedback?.filter(f=>f.id===v.id && f.version===v.version&&!f.resolvedAt).map(f=>$("p",{class:"banner"},"待处理 · "+f.note)),
+      blockingIssues(s,v).map(f=>$("p",{class:"banner"},"待处理 · 原版本 v"+f.version+" · "+f.note)),
       syncSelection(n,{$,button,send:submit}),
       n.stale.flatMap(i=>i.parts??[]).length?small("受影响片段 · "+[...new Set(n.stale.flatMap(i=>i.parts??[]))].join("、")):null,
       v.warnings?.map(w=>small("提示 · "+w))??[],
@@ -254,11 +255,17 @@ export async function mountTeaching(parent,{ $,button,heading,api,notice,confirm
         s.application.policy.objects.map(o=>small(o.label+" ← "+(o.parents.map(nameOf).join("、")||"教材范围")+(o.review?" · 需复核":"")))):null);
     desk=view.quality?reviewDesk({$,input,button,box,select,row,small,api,submit,path,view,ui,launch,definition}):null;
     library=view.resources && s.scope?teachingLibrary({$,button,input,box,select,row,small,submit,api,path,go,nameOf,view,project,ui}):null;
+    const queue=s.scope&&view.quality?approvals(s,{$,small,row,box,input,button,api,path,submit,launch,definition,
+      focus:(id,ids)=>{
+        if(id){mode="map";focus=id;}
+        else{ui.review="points";ui.pointStatus="pending";ui.reviewIds=ids;}
+        draw();host.querySelector(id?".qh-workspace":".qh-review")?.scrollIntoView({block:"start"});
+      }}):null;
     host.replaceChildren(row($("strong",{},project.name+" · 修订 "+s.revision),button("刷新",async()=>{view=await api(path);draw();})),
-      settings,desk?.panel(),materials(s),...(s.scope?[library?.panel(),tasks(s),workspace(s),
+      settings,...(queue?[queue]:[]),...(desk?[desk.panel()]:[]),materials(s),...(s.scope?[...(library?[library.panel()]:[]),tasks(s),workspace(s),
       $("details",{class:"panel"},$("summary",{},"近期变更"),
         view.history.map(h=>{
-          const label="v"+h.revision+" · "+new Date(h.at).toLocaleString()+" · "+({importMaterials:"批量登记资料",completeMaterial:"补充原文",reviewMaterials:"处理资料",points:"登记知识点",correctPoint:"更正知识点",suggestPoints:"提议知识点",reviewPoints:"审核知识点",feedback:"提出质量问题",resolveFeedback:"处理质量问题",taskConditions:"确认任务条件",preference:"保存偏好",forgetPreference:"删除偏好",updateClass:"更新学情",saveAsset:"资产入库",assetState:"调整资产",reuseAsset:"复用资产",derive:"派生教案",refreshExercise:"更新共享版本",forkExercise:"拆分练习",scope:"绑定范围",verify:"核验资料",class:"保存班情",task:"新增任务",close:"关闭任务",propose:"提议",sync:"同步提议",selectParts:"采纳片段",draft:"编辑",review:"复核",publish:"发布",reject:"拒绝"}[h.action]??h.action);
+          const label="v"+h.revision+" · "+new Date(h.at).toLocaleString()+" · "+({approval:"处理审批",resume:"开始续办",resumed:"续办完成",interrupted:"续办中断",migrateEvidence:"迁移历史证据",importMaterials:"批量登记资料",completeMaterial:"补充原文",reviewMaterials:"处理资料",points:"登记知识点",correctPoint:"更正知识点",suggestPoints:"提议知识点",reviewPoints:"审核知识点",feedback:"提出质量问题",resolveFeedback:"处理质量问题",taskConditions:"确认任务条件",preference:"保存偏好",forgetPreference:"删除偏好",updateClass:"更新学情",saveAsset:"资产入库",assetState:"调整资产",reuseAsset:"复用资产",derive:"派生教案",refreshExercise:"更新共享版本",forkExercise:"拆分练习",scope:"绑定范围",verify:"核验资料",class:"保存班情",task:"新增任务",close:"关闭任务",propose:"提议",sync:"同步提议",selectParts:"采纳片段",draft:"编辑",review:"复核",publish:"发布",reject:"拒绝"}[h.action]??h.action);
           if(!h.title)return small(label);
           const body=$("div",{class:"qh-content"});
           return $("div",{},button(label+" · "+h.title,async()=>{

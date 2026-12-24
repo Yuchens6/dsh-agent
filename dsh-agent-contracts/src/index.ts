@@ -648,11 +648,13 @@ export const ExecutionContext = z.object({
 }).strict();
 export type ExecutionContext = z.infer<typeof ExecutionContext>;
 export const ExecutionInput = z.object({
+  continuation:z.object({id:z.uuid(),stepId:IdentityId,decision:z.enum(["approve","return"]),reason:z.string().max(500).optional()}).strict().optional(),
   runId: ResourceId, context: ExecutionContext, definition: AgentDefinition, capturedAt: z.iso.datetime(),
   recalledMemories: z.array(MemoryEntry).max(12).optional(),
   skillLibrary: z.array(LibrarySkill).max(20).optional(),
 }).strict();
 export type ExecutionInput = z.infer<typeof ExecutionInput>;
+export const NO_MATCHING_CONTINUATION = "工作流已完成，后续步骤均未满足执行条件。";
 export const WorkflowProgress = z.object({ runId: ResourceId, state: RunState, enabled: z.boolean(),
   steps: z.array(z.object({ id: IdentityId, state: z.enum(["pending", "running", "succeeded", "skipped", "interrupted"]),
     startedAt: z.iso.datetime().nullable(), completedAt: z.iso.datetime().nullable() }).strict()).max(8) }).strict();

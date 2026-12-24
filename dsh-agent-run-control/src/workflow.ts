@@ -7,9 +7,10 @@ export async function activeStep(tx: Sql, row: Record<string, unknown>) {
 }
 // State projection only: DSH selects steps/conditions, this boundary validates permissions/accounting.
 export async function observeStep(tx: Sql, row: Record<string, unknown>, report: Extract<RunProgress, { kind: "workflow" }>) {
-  const workflow = ExecutionInput.parse(row.execution_input).definition.workflow;
+  const {definition:{workflow},continuation}=ExecutionInput.parse(row.execution_input);
   const position = workflow?.steps.findIndex(s => s.id === report.stepId) ?? -1;
-  if (position < 0) throw new RunError(409, "INVALID_STATE");
+  const start=continuation ? workflow?.steps.findIndex(s=>s.id===continuation.stepId)??-1 : 0;
+  if (position < 0 || start<0 || (position<start && report.state!=="skipped")) throw new RunError(409, "INVALID_STATE");
   const records = (await tx.query("SELECT * FROM run_control.workflow_steps WHERE run_id=$1 AND attempt=$2 ORDER BY position", [row.id, row.attempt])).rows;
   const step = records.find(r => r.step_id === report.stepId);
   if (report.state === "succeeded") {

@@ -2,6 +2,7 @@ import type { Sql } from "./index.js";
 
 // Reviewed query boundaries, never inferred from arbitrary SQL or caller input.
 export const scopeColumns: Readonly<Record<string, readonly string[]>> = {
+  "run_control.object_projects": ["tenant_id","owner_uid","workspace_id","space"],
   "workspace.files": ["workspace_id"],
   "quota.model_calls": ["tenant_id", "owner_uid"],
   "knowledge.corpora": ["id"],

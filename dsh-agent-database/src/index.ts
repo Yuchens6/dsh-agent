@@ -85,6 +85,20 @@ export function withDatabaseCache(raw: Database, schema: string, options: CacheO
   };
   async function revision(tables: string[], scope?: readonly string[]) {
     try {
+      // Never remove the generic cache's RLS exclusion. Only the teaching projection
+      // has an explicit, transaction-scoped owner check and a dedicated project token.
+      if(schema==="run_control" && tables.length===1 && tables[0]==="object_projects" && scope?.[3]==="teaching"){
+        const args=[...scope];
+        return await db.transaction(async tx=>{
+          await tx.query("SELECT set_config('objects.tenant',$1,true),set_config('objects.uid',$2,true),"+
+            "set_config('objects.workspace',$3,true),set_config('objects.space',$4,true)",args);
+          const head=(await tx.query<{token:string}>("SELECT cache_token::text AS token FROM run_control.object_projects "+
+            "WHERE tenant_id=$1 AND owner_uid=$2 AND workspace_id=$3 AND space=$4 AND revision>0 "+
+            "AND EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid='run_control.object_projects'::regclass "+
+            "AND tgname='project_cache_token' AND tgenabled='A')",args)).rows[0];
+          return head?.token??null;
+        });
+      }
       // Checking trigger presence/enabled state also makes a missing migration fail open to SQL.
       // Tokens are random UUIDs, preventing an ABA when a migration reinstalls the fence.
       const { rows } = await db.query(scope ? scopeRevisionSql(schema) : `SELECT r.table_name,r.revision::text FROM ${schema}.cache_revisions r
@@ -187,7 +201,7 @@ export type CacheSchema = keyof typeof cacheTables;
 // Only relatively stable/high-reuse reads occupy process memory. Usage aggregates use
 // Redis only; cheap/high-churn lists and security/financial decisions remain SQL.
 export const localCacheTables: readonly string[] = [
-  "chat.projects", "workspace.files", ...cacheTables.catalog.map(table => `catalog.${table}`),
+  "run_control.object_projects", "chat.projects", "workspace.files", ...cacheTables.catalog.map(table => `catalog.${table}`),
   ...cacheTables.knowledge.map(table => `knowledge.${table}`),
 ];
 export function databaseCache(db: Database, schema: CacheSchema, connectionString: string, env: NodeJS.ProcessEnv = process.env) {

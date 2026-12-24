@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { z } from "zod";
 import * as c from "../dist/index.js";
-const names = ["TeachingShelf","TeachingAsset","ObjectView","ObjectVersion","ObjectCommand","TeachingVersion", "TeachingView", "TeachingCommand", "MemoryManage", "MemoryPage", "MemoryPolicy", "Principal", "CreateProject", "UpdateProject", "Project", "ProjectPage", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SessionUpgrade", "SendMessage", "Message",
+const names = ["TeachingStorage","TeachingShelf","TeachingAsset","ObjectView","ObjectVersion","ObjectCommand","TeachingVersion", "TeachingView", "TeachingCommand", "MemoryManage", "MemoryPage", "MemoryPolicy", "Principal", "CreateProject", "UpdateProject", "Project", "ProjectPage", "CreateSession", "StartConversation", "StartedConversation", "Session", "SessionPage", "SessionUpgrade", "SendMessage", "Message",
   "NativeImageRef", "NativeFileRef", "UploadedAttachment", "ImageUpload", "AttachmentUpload", "AttachmentPage", "AttachmentConfig", "MessagePage", "Subscription", "ErrorEnvelope", "PublicEvent", "Workspace", "FileMetadata", "SessionFilePage", "FileChangePage", "FileDiff", "SkillCallPage", "PointsBalance", "PointsLedgerPage",
   "TextFile", "WriteTextFile", "FilePage", "DeleteFileResult", "AgentDefinition", "DefinitionPage", "StudioPublish", "StudioState", "Run", "RunPage", "UpdateSession", "QuotaUsage", "AuditPage", "ModelUsageSummary", "WorkflowProgress", "SkillUpload", "SkillUpdate", "SkillRevision", "SkillSummary", "SkillDetail", "SkillPage"];
 const schemas = Object.fromEntries(names.map(name => {
@@ -56,6 +56,10 @@ const document = {
     "/api/v1/projects/{projectId}/teaching": {
       parameters: [{ in:"path", name:"projectId", required:true, schema:{type:"string",format:"uuid"} }],
       get: operation("TeachingView"),post:operation("TeachingView",200,{requestBody:{required:true,...json("TeachingCommand")}})
+    },
+    "/api/v1/projects/{projectId}/teaching/storage": {
+      parameters:[{in:"path",name:"projectId",required:true,schema:{type:"string",format:"uuid"}}],
+      get:operation("TeachingStorage")
     },
     "/api/v1/projects/{projectId}/teaching/materials": {
       parameters:[{in:"path",name:"projectId",required:true,schema:{type:"string",format:"uuid"}},

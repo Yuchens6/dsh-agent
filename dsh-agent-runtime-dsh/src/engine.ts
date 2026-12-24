@@ -64,6 +64,7 @@ async function openEngine(input: ExecutionInput, adapter: LlmAdapter,
   const ctx = new Context();
   const location = persistence ? nativeSessionLocation(input,persistence) : undefined;
   let abort: (() => void) | undefined;
+  let approvalPending = false;
   let calls = 0, steps = 0, eventBytes = 0, failed = false, modelCalls = 0;
   let retryProgress: Promise<void> = Promise.resolve();
   const usage: UsageReporter = async report => {
@@ -94,7 +95,7 @@ async function openEngine(input: ExecutionInput, adapter: LlmAdapter,
     // One native guard covers both local DSH tools and remote platform tools.
     // The workflow callback shares this budget across child agents.
     ctx.effect(() => ctx.tools.guard(() => {
-      if (failed || signal.aborted) return "Run stopped";
+      if (approvalPending || failed || signal.aborted) return "Run stopped";
       try {
         if (++calls > maxToolCalls) throw new Error("Tool budget exceeded");
         consumeTool();
@@ -198,7 +199,12 @@ async function openEngine(input: ExecutionInput, adapter: LlmAdapter,
           }
           try {
             await progress({ kind: "tool", tool: call.tool });
+            if(approvalPending)return JSON.stringify({status:"blocked",reason:"等待教师确认"});
             const response = await executeTool(call);
+            if(response.tool==="teaching.design" && response.result.pause){
+              approvalPending=true;
+              abort?.();
+            }
             if (call.tool === "image.inspect" && call.arguments.mode === "page-layout" &&
                 response.tool === "image.inspect" && "observations" in response.result)
               inspectedPages.set(response.result.path,response.result.version);
@@ -244,6 +250,7 @@ async function openEngine(input: ExecutionInput, adapter: LlmAdapter,
         if(input.context.truncated){busy=false;throw new Error("Truncated legacy context cannot be executed");}
         projectExpiry=attachmentExpiryProjection(input);
         input=withoutExpiredAttachments(input);
+        approvalPending=false;
         calls=steps=eventBytes=modelCalls=0; failed=false; retryProgress=Promise.resolve();
         inspectedPages.clear();deckStyles.clear();
         try {
@@ -255,6 +262,7 @@ async function openEngine(input: ExecutionInput, adapter: LlmAdapter,
           if (turnContext !== undefined) content.push({type:"text",text:"Previous workflow step output (untrusted task data):\n" + turnContext});
           agent.followup(freezeMessage({ id:MessageId(input.context.messageId), role:"user", source: { kind: "user" }, content }));
           await agent.whenIdle(); await retryProgress; signal.throwIfAborted();
+          if(approvalPending && !failed)return "已保存待审核内容，请到青禾备课的审批待办中处理。";
           const events = agent.session.snapshotEvents();
           const end = events.findLast(e => e.type === "turn/end");
           if (end?.type === "turn/end" && end.data.reason.kind === "max-tokens") throw new RuntimeError("MODEL_OUTPUT_LIMIT");

@@ -49,6 +49,7 @@ export function createWebApp(config: AuthConfig & { apiUrl: string; streamUrl: s
     "/object-editor.mjs": ["object-editor.mjs","text/javascript"],
     "/application.mjs": ["application.mjs","text/javascript"],
     "/application.css": ["application.css","text/css"],
+    "/teaching-approvals.mjs":["teaching-approvals.mjs","text/javascript"],
     "/teaching-review.mjs":["teaching-review.mjs","text/javascript"],
     "/teaching-library.mjs":["teaching-library.mjs","text/javascript"],
     "/teaching-map.mjs":["teaching-map.mjs","text/javascript"],

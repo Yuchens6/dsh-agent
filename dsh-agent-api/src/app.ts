@@ -1,5 +1,5 @@
 import {ObjectCommand,ObjectView,ObjectVersion} from "@dsh-agent/contracts";
-import { TeachingShelf,ShelfQuery, TeachingAsset, TeachingVersion, TeachingCommand, TeachingView, MemoryList, MemoryManage, MemoryPage } from "@dsh-agent/contracts";
+import { TeachingStorage,TeachingShelf,ShelfQuery, TeachingAsset, TeachingVersion, TeachingCommand, TeachingView, MemoryList, MemoryManage, MemoryPage } from "@dsh-agent/contracts";
 import { ArtifactStream } from "./download.js";
 import { instrumentHttp, requestLogging } from "@dsh-agent/observability";
 import Fastify from "fastify";
@@ -182,6 +182,10 @@ export function createApiApp(options: {
     routes.get("/projects/:projectId/teaching", async req => {
       const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
       return runs(ctx(req),"GET","/teaching/"+project.workspaceId,TeachingView);
+    });
+    routes.get("/projects/:projectId/teaching/storage",async req=>{
+      const project=await options.chat(ctx(req),"GET",projectPath(req.params),Project);
+      return runs(ctx(req),"GET","/teaching/"+project.workspaceId+"/storage",TeachingStorage);
     });
     routes.get("/projects/:projectId/teaching/materials",async req=>{
       const query=ShelfQuery.parse(req.query);

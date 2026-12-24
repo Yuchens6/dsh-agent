@@ -1036,6 +1036,55 @@ test("青禾工作流按步骤收窄技能和个人记忆，不影响其他步�
   assert.ok(second.definition.memory?.enabled);
 });
 
+for(const skip of [false,true])test("青禾审批边界释放运行槽并由 DSH 跳过已经结束的步骤 · "+(skip?"条件不匹配":"通过"),async t=>{
+  const {db,pg}=await serviceDatabase("run_control");t.after(()=>pg.close());
+  const runs=new RunRepository(db),first=input();
+  const preset=JSON.parse(await readFile(new URL("../dsh-agent-catalog/definitions/qinghe-teaching.v2.json",import.meta.url),"utf8"));
+  if(skip)for(const step of preset.workflow.steps.slice(2))step.whenPreviousEquals={key:"decision",value:"return"};
+  const appDef=ExecutionInput.shape.definition.parse({...preset,model:definition.model});
+  const scope={subject:"语文",edition:"A",grade:"初一",volume:"上",unit:"一"};
+  const workspaceId=first.context.binding.workspaceId;
+  const ref={id:appDef.id,version:appDef.version};
+  const initial=await runs.teaching(alice,workspaceId,{action:"verify",revision:0,scope,definition:ref,
+    evidence:[{documentId:"教材",version:"1",scope,page:"1",quote:"原文"}]},{definition:ref,policy:appDef.application!});
+  const ready=await runs.teaching(alice,workspaceId,{action:"task",revision:1,minutes:45,lesson:null,classroomId:null});
+  const taskId=ready.state.tasks[0]!.id,workerKey="test-approval-workflow-worker-secret-32";
+  let data=first;
+  const auth=authenticators(secret,workerKey);
+  const app=createRunControlApp({repository:runs,authenticateApi:auth.api,authenticateWorker:auth.worker,resolveInput:async()=>data,ready:async()=>{}});
+  t.after(()=>app.close());
+  const url=await app.listen({host:"127.0.0.1",port:0});
+  const client=runtimeClient({runControlUrl:url,workspaceUrl:url,workerId:"workflow-worker",secret:workerKey});
+  async function run(model:Awaited<ReturnType<typeof modelServer>>){
+    data=input();data.definition=appDef;
+    data.context.taskId=taskId;
+    data.context.binding={workspaceId,agentDefinitionId:appDef.id,agentDefinitionVersion:appDef.version};
+    const run=await runs.accept({eventId:randomUUID(),eventType:"conversation.message.accepted.v1",producer:"dsh-agent-chat",
+      tenantId:alice.tenantId,ownerUid:alice.uid,sessionId:data.context.sessionId,subjectId:data.context.messageId,
+      payload:{messageId:data.context.messageId},occurredAt:new Date().toISOString(),traceId:"test"});
+    data.runId=run.id;
+    const claim=(await client.claim())!;
+    await executeClaim(client,claim,processExecutor({apiKey:"test-key",baseUrl:model.url,maxToolCalls:12}),AbortSignal.timeout(25000));
+    const progress=await runs.workflowProgress(alice,run.id);
+    assert.equal((await runs.get(alice,run.id)).state,"succeeded",JSON.stringify(progress));
+    return progress.steps.map(step=>step.state);
+  }
+  const model=await modelServer([{text:"提取"},{tool:"teaching_design",args:{action:"suggestPoints",revision:2,
+    points:[{name:"新词",category:"词汇",description:"释义",evidenceId:initial.state.evidence[0]!.id}]}}]);t.after(model.close);
+  assert.deepEqual(await run(model),["succeeded","succeeded","skipped","skipped","skipped"]);
+  assert.equal(model.requests.length,2);
+  const board=await runs.teaching(alice,workspaceId);
+  const id=board.state.approvals![0]!.id;
+  assert.equal(board.state.approvals![0]!.state,"waiting");
+  const reviewed=await runs.teaching(alice,workspaceId,{action:"reviewPoints",revision:board.state.revision,ids:[board.state.points![0]!.id],decision:"approve"});
+  const authorized=await runs.teaching(alice,workspaceId,{action:"approval",revision:reviewed.state.revision,id,decision:"approve"});
+  assert.equal(authorized.state.approvals![0]!.state,"ready");
+  const resumed=await modelServer([{text:"已规划"},{text:"已设计"},{text:"已审校"}]);t.after(resumed.close);
+  assert.deepEqual(await run(resumed),skip?Array(5).fill("skipped"):["skipped","skipped","succeeded","succeeded","succeeded"]);
+  assert.equal(resumed.requests.length,skip?0:3);
+  assert.equal((await runs.teaching(alice,workspaceId)).state.approvals![0]!.state,"completed");
+});
+
 for(const version of [1,2]) test("青禾原生工作流经运行租约调用教学工具，五个角色只提交草稿 v"+version,async t=>{
   const {db,pg}=await serviceDatabase("run_control");t.after(()=>pg.close());
   const runs=new RunRepository(db),data=input();

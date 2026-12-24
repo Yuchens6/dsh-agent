@@ -18,13 +18,22 @@ import SubagentRuntime, { type SubagentResult } from "@deepseek-ai/dsh-subagent"
 import WorkflowPtc from "@deepseek-ai/dsh-workflow-ptc";
 import { ExecutionInput, type WorkflowStep } from "@dsh-agent/contracts";
 import { runEngine, NativeEngineHost } from "./engine.js";
+import { NO_MATCHING_CONTINUATION } from "@dsh-agent/contracts";
 import { RuntimeError } from "./client.js";
 
 // Trusted deployment code. Prompts and model outputs are data, never script source.
 // Sequencing and conditions execute in the official DSH workflow engine.
 const script = `
-let previousOutput = null;
+let previousOutput = args.resume;
+let paused = false;
+let executed = false;
+let index = -1;
 for (const step of args.steps) {
+  index++;
+  if (paused || index < args.startAt) {
+    log(JSON.stringify({ stepId: step.id, state: "skipped" }));
+    continue;
+  }
   let matches = step.whenPreviousContains === undefined || (previousOutput ?? "").includes(step.whenPreviousContains);
   if (step.whenPreviousEquals) {
     const rule = step.whenPreviousEquals;
@@ -33,15 +42,17 @@ for (const step of args.steps) {
       matches = data !== null && typeof data === "object" && !Array.isArray(data) && data[rule.key] === rule.value;
     } catch { matches = false; }
   }
-  if (!matches) {
+  if (!matches && !(args.rework && index === args.startAt)) {
     log(JSON.stringify({ stepId: step.id, state: "skipped" }));
     continue;
   }
   const output = await agent(JSON.stringify({ stepId: step.id, previousOutput }), { label: step.id });
   if (typeof output !== "string" || !output) throw new Error("Step failed");
-  previousOutput = output;
+  executed = true;
+  paused = output[0] === "P";
+  previousOutput = output.slice(1);
 }
-return previousOutput;
+return !executed && args.resume !== null ? args.noMatch : previousOutput;
 `;
 
 export function stepInput(input: ExecutionInput, step: WorkflowStep): ExecutionInput {
@@ -61,6 +72,9 @@ export function stepInput(input: ExecutionInput, step: WorkflowStep): ExecutionI
 export const runNativeWorkflow = async (...args:[...Parameters<typeof runEngine>,host?:NativeEngineHost]):Promise<string> => {
   const [input,adapter,tool,signal,maxToolCalls,reportUsage=async()=>{},reportProgress=async()=>{},consumeTool=()=>{},attachments,persistence,,host]=args;
   const workflow = input.definition.workflow!;
+  const continuation=input.continuation;
+  const startAt=continuation?workflow.steps.findIndex(s=>s.id===continuation.stepId):0;
+  if(startAt<0 || continuation && !input.definition.tools.includes("teaching.design"))throw new Error("Invalid workflow continuation");
   // Bootstrap every possibly used step before emitting workflow progress or
   // invoking any model. A later missing step must never replay earlier effects.
   await (host??new NativeEngineHost()).requireHistory(input,persistence,workflow.steps.map(step=>"workflow-"+step.id));
@@ -98,10 +112,12 @@ export const runNativeWorkflow = async (...args:[...Parameters<typeof runEngine>
         const childSignal = AbortSignal.any([runSignal, request.signal, childStop.signal]);
         const result: Promise<SubagentResult> = (async (): Promise<SubagentResult> => {
           await observe({ kind: "workflow", stepId: step.id, state: "running" });
-          let calls = 0;
+          let calls = 0, paused = false;
           const output = await (host?.run ?? runEngine)(stepInput(input, step), adapter, async (call, toolSignal) => {
             if (call.tool === "memory" ? !input.definition.memory?.enabled : !step.tools.includes(call.tool)) throw new Error("Step tool denied");
-            return tool(call, toolSignal);
+            const response=await tool(call,toolSignal);
+            if(response.tool==="teaching.design" && response.result.pause)paused=true;
+            return response;
           }, childSignal, maxToolCalls, async value => {
             if (value.call > step.maxTurns || callOffset + value.call > input.definition.execution.maxTurns) throw new Error("Model budget exceeded");
             calls = Math.max(calls, value.call);
@@ -113,7 +129,8 @@ export const runNativeWorkflow = async (...args:[...Parameters<typeof runEngine>
           childSignal.throwIfAborted();
           await observe({ kind: "workflow", stepId: step.id, state: "succeeded", output });
           callOffset += calls;
-          return { output: [{ type: "text", text: output }], stopReason: "completed" };
+          // Only this trusted adapter can prefix the output with a pause marker.
+          return { output: [{ type: "text", text: (paused?"P":"N")+output }], stopReason: "completed" };
         })().catch(error => { if (error instanceof RuntimeError && error.code === "MODEL_OUTPUT_LIMIT") modelLimit = error;
           return { output: [], stopReason: childSignal.aborted ? "aborted" : "error" }; });
         return { id: SessionId(randomUUID()), localAgent: undefined, result,
@@ -133,7 +150,8 @@ export const runNativeWorkflow = async (...args:[...Parameters<typeof runEngine>
     try {
       const run = ctx.workflowEngine.start({ meta: { name: "approved-preset", description: "Approved platform workflow" },
         // PTC bindings accept lossless JSON, so absent optional fields must be omitted.
-        script, args: { steps: workflow.steps.map(({ id, whenPreviousContains, whenPreviousEquals }) => ({ id,
+        script, args: { startAt,rework:continuation?.decision==="return",noMatch:NO_MATCHING_CONTINUATION,
+          resume:continuation?JSON.stringify(continuation):null, steps: workflow.steps.map(({ id, whenPreviousContains, whenPreviousEquals }) => ({ id,
           ...(whenPreviousEquals === undefined ? {} : { whenPreviousEquals }),
           ...(whenPreviousContains === undefined ? {} : { whenPreviousContains }) })) },
         parent: parent.agent, signal: runSignal });

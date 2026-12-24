@@ -5,7 +5,8 @@ const columns="tenant_id,owner_uid,workspace_id,space";
 const where="tenant_id=$1 AND owner_uid=$2 AND workspace_id=$3 AND space=$4";
 type Entry={id:string};
 type Change={action:string;id?:string;summary:string;snapshot?:unknown};
-type Snapshot={nodes:Entry[];tasks:Entry[]};
+type Category="class"|"point"|"feedback"|"evidence"|"approval";
+type Snapshot={nodes:Entry[];tasks:Entry[];collections?:Partial<Record<Category,Entry[]>>};
 type Scope={tenantId:string;uid:string};
 type Space="generic"|"teaching";
 
@@ -13,10 +14,14 @@ type Space="generic"|"teaching";
 export class ProjectLedger {
   private previous=new Map<string,{data:unknown;ordinal:number;category:string}>();
   private constructor(private tx:Sql,readonly args:string[],public revision:number,public binding:unknown){}
-  static async open(tx:Sql,actor:Scope,workspace:string,space:Space,write:boolean){
+  static async scope(tx:Sql,actor:Scope,workspace:string,space:Space){
     const args=[actor.tenantId,actor.uid,workspace.toLowerCase(),space];
     await tx.query("SELECT set_config('objects.tenant',$1,true),set_config('objects.uid',$2,true),"+
       "set_config('objects.workspace',$3,true),set_config('objects.space',$4,true)",args);
+    return args;
+  }
+  static async open(tx:Sql,actor:Scope,workspace:string,space:Space,write:boolean){
+    const args=await ProjectLedger.scope(tx,actor,workspace,space);
     if(write)await tx.query("INSERT INTO run_control.object_projects("+columns+") VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",args);
     const [head]=(await tx.query<{revision:number;binding:unknown}>("SELECT revision,binding FROM run_control.object_projects WHERE "+where+
       (write?" FOR UPDATE":" FOR SHARE"),args)).rows;
@@ -28,7 +33,7 @@ export class ProjectLedger {
     }
     return ledger;
   }
-  entries(category:"node"|"task"){
+  entries(category:"node"|"task"|Category){
     return [...this.previous.values()].filter(r=>r.category===category).map(r=>r.data);
   }
   async snapshot(revision:number,action?:string){
@@ -43,14 +48,15 @@ export class ProjectLedger {
   }
   private async flush(state:Snapshot){
     const entries=[...state.nodes.map((data,ordinal)=>({data,ordinal,category:"node"})),
-      ...state.tasks.map((data,ordinal)=>({data,ordinal,category:"task"}))];
+      ...state.tasks.map((data,ordinal)=>({data,ordinal,category:"task"})),
+      ...Object.entries(state.collections??{}).flatMap(([category,items])=>items.map((data,ordinal)=>({data,ordinal,category})))];
     const next=new Map(entries.map(e=>[e.data.id,e]));
     if(next.size!==entries.length)throw Error("Duplicate project entry");
     const removed=[...this.previous.keys()].filter(id=>!next.has(id));
     if(removed.length)await this.tx.query("DELETE FROM run_control.object_entries WHERE "+where+" AND id=ANY($5::text[])",[...this.args,removed]);
     const dirty=entries.filter(e=>{
       const old=this.previous.get(e.data.id);
-      return old?.ordinal!==e.ordinal || !isDeepStrictEqual(e.data,old.data);
+      return old?.category!==e.category || old.ordinal!==e.ordinal || !isDeepStrictEqual(e.data,old.data);
     });
     if(dirty.length)await this.tx.query("INSERT INTO run_control.object_entries("+columns+",id,category,ordinal,data) "+
       "SELECT $1,$2,$3,$4,item->'data'->>'id',item->>'category',(item->>'ordinal')::int,item->'data' FROM jsonb_array_elements($5::jsonb) item "+

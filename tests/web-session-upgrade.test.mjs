@@ -200,7 +200,9 @@ test("Web 青禾资料地图导入核验、知识点审核、误引处理与依�
       "/api/v1/projects?limit=20":{items:[{id:"p",workspaceId:"ws",name:"项目",revision:1}]}};
     const ops=[];
     const inventory={items:[],total:0,page:1,pageSize:30,groups:[]};
+    const storage={format:"embedded",evidence:1,missing:1,merged:0};
     window.fetch=async (path,init={})=>{
+      if(path==="/api/v1/projects/p/teaching/storage")return Response.json(storage);
       if(path.startsWith("/api/v1/projects/p/teaching/materials?"))return Response.json(inventory);
       if(path==="/api/v1/projects/p/teaching"){
         if(init.body){
@@ -211,7 +213,12 @@ test("Web 青禾资料地图导入核验、知识点审核、误引处理与依�
             inventory.groups.push({kind:"textbook",scope,count:1,status:"pending"});inventory.total=1;
           }
           if(op.action==="reviewMaterials")view.state.evidence.push({...entry,page:"第2页",id:"e2"});
-          if(op.action==="points")view.state.points.push({...op.points[0],id:"k",status:"pending"});
+          if(op.action==="points"){
+            view.state.points.push({...op.points[0],id:"k",status:"pending"});
+            view.state.approvals=[{id:"w",taskId:"u",state:"waiting",label:"提取",stepId:"extract",next:"design",pointIds:["k"],createdAt:new Date()}];
+          }
+          if(op.action==="migrateEvidence")Object.assign(storage,{format:"rows",missing:0});
+          if(op.action==="approval"&&op.id==="w"&&op.decision==="approve")view.state.approvals[0].state="ready";
           if(op.action==="reviewPoints")view.state.points[0].status="approved";
           if(op.action==="feedback")view.state.feedback.push({...op,ticketId:"t"});
           if(op.action==="resolveFeedback")view.state.feedback[0].resolvedAt="now";
@@ -245,7 +252,7 @@ test("Web 青禾资料地图导入核验、知识点审核、误引处理与依�
       document.querySelector(".qh-review .qh-choice input").click();await click("核验并引入项目");
       await click("知识点审核");await click("手动登记候选");
       fill("知识点名称","方程");fill("知识点类型","概念");fill("释义","含未知数的等式");
-      await click("提交候选");document.querySelector(".qh-review .qh-choice input").click();await click("审核通过");
+      await click("提交候选");await click("审核本批知识点");document.querySelector(".qh-review .qh-choice input").click();await click("审核通过");
       await click("记录质量问题");fill("问题说明","错误页码");await click("提交质量问题");
       await click("质量评测");fill("处理说明","确认页码");await click("标记已处理");
       await click("编辑");await click("调整资料引用");
@@ -253,6 +260,12 @@ test("Web 青禾资料地图导入核验、知识点审核、误引处理与依�
       await click("保存草稿");
       if(ops.map(o=>o.action).join()!=="importMaterials,reviewMaterials,points,reviewPoints,feedback,resolveFeedback,draft"||
         ops[1].items[0].id!=="i"||ops[4].citationId!=="e"||ops.at(-1).draft.citations.join()!=="e2")throw Error(JSON.stringify(ops));
+      await click("确认通过");
+      if(!document.querySelector(".qh-approvals")?.textContent.includes("继续工作流"))throw Error("resume");
+      await click("检查历史资料");await click("迁移并检查");await wait();
+      if(ops.at(-1).action!=="migrateEvidence"||!document.querySelector(".qh-approvals").textContent.includes("无待迁移"))throw Error("migration");
+      await click("继续工作流");
+      if(![...document.querySelectorAll("textarea")].some(el=>el.value.includes("已批准的下一步")))throw Error("prefill");
       document.body.dataset.outcome="passed";
     }catch(e){document.body.textContent=e.stack+" "+document.querySelector("#notice")?.textContent;}
   </script>`);
@@ -419,10 +432,12 @@ test("Web 青禾配置依赖、角色、自定义字段并发布版本",{skip:!p
       [...article().querySelectorAll("label.check")].find(el=>el.textContent.includes("单独复核")).click();await wait();
       const role=find(".app-card summary","课时设计");
       role.click();await wait();
+      [...role.parentNode.querySelectorAll("label.check")].find(el=>el.textContent.includes("保存草稿后暂停待审")).click();await wait();
       [...role.parentNode.querySelectorAll("label.check")].find(el=>el.textContent==="记录").click();await wait();
       await click("发布 v1");
       if(!document.querySelector("dialog[open]"))throw Error(document.querySelector("#notice").textContent||"no confirm");
       document.querySelector("dialog[open] .primary").click();await wait();
+      if(!payload.workflow.steps[3].access.pauseAfterDraft)throw Error("pause binding");
       if(payload.application.objects.find(o=>o.id==="worksheet")?.skillId!=="guide"||
         !payload.workflow.steps[3].access.writes.includes("worksheet"))throw Error("skill binding");
       const added=payload.application.objects.at(-1);

@@ -156,6 +156,8 @@ test("原生 PostgreSQL 记忆表强制行级安全，应用角色无法越权�
       await client.query(await readFile(new URL("../dsh-agent-run-control/migrations/018_teaching_resources.sql",import.meta.url),"utf8"));
     if (!(await client.query("SELECT version FROM run_control.schema_migrations WHERE version=19")).rowCount)
       await client.query(await readFile(new URL("../dsh-agent-run-control/migrations/019_teaching_materials.sql",import.meta.url),"utf8"));
+    if (!(await client.query("SELECT version FROM run_control.schema_migrations WHERE version=20")).rowCount)
+      await client.query(await readFile(new URL("../dsh-agent-run-control/migrations/020_teaching_reliability.sql",import.meta.url),"utf8"));
     await client.query("GRANT SELECT,INSERT,UPDATE,DELETE ON run_control.teaching_materials,run_control.teaching_preferences,run_control.teaching_assets,run_control.teaching_asset_versions TO memory_rls_test");
     await client.query("GRANT SELECT,INSERT,UPDATE,DELETE ON run_control.object_projects,run_control.object_entries,run_control.object_history TO memory_rls_test");
     await client.query("SET LOCAL ROLE memory_rls_test");

@@ -41,6 +41,14 @@ export const TeachingAsset=z.object({info:TeachingAssetInfo,content:TeachingDraf
 export type TeachingAsset=z.infer<typeof TeachingAsset>;
 const groupTarget=z.object({classroomId:z.uuid(),standard:text(500)}).strict();
 const taskOptions={asset:resourceRef.optional(),term:text(80).optional(),overrides:z.array(condition).max(12).optional()};
+export const TeachingApproval=z.object({
+  id:z.uuid(),taskId:z.uuid(),stepId:text(128),label:text(100),runId:z.uuid(),createdAt:z.iso.datetime(),
+  definition:ApplicationRef.optional(),next:text(128).optional(),artifact:link.optional(),pointIds:z.array(z.uuid()).optional(),
+  state:z.enum(["waiting","ready","running","completed","canceled","interrupted"]),
+  decision:z.enum(["approve","return"]).optional(),reason:text(500).optional(),updatedAt:z.iso.datetime().optional(),
+  continuationRun:z.uuid().optional(),approvedVersion:rev.optional()
+}).strict();
+export type TeachingApproval=z.infer<typeof TeachingApproval>;
 export const TeachingTask = z.object({
   id:z.uuid(), lesson:z.number().int().positive().nullable(), classroomId:z.uuid().nullable(),
   ...taskOptions,derivedFrom:link.optional(),sharedExercise:link.optional(),standard:text(500).optional(),
@@ -82,6 +90,7 @@ const finding=link.extend({category:z.enum(["citation","coverage","accuracy","ot
   citationId:z.uuid().optional(),partId:key.optional()}).strict();
 const ticket=finding.extend({ticketId:z.uuid(),createdAt:z.iso.datetime(),resolvedAt:z.iso.datetime().optional(),resolution:text(500).optional()});
 export const TeachingState = z.object({
+  approvals:z.array(TeachingApproval).optional(),
   points:z.array(trackedPoint).optional(),feedback:z.array(ticket).optional(),
   revision:rev, application:ApplicationBinding.optional(), scope:TeachingScope.optional(),
   evidence:z.array(TeachingEvidence.extend({id:z.uuid(),verifiedAt:z.iso.datetime()})),
@@ -91,6 +100,8 @@ export type TeachingState = z.infer<typeof TeachingState>;
 export const TeachingCommand = z.discriminatedUnion("action",[
   z.object({action:z.literal("scope"),revision:rev,definition:ApplicationRef.optional(),scope:TeachingScope}).strict(),
   z.object({action:z.literal("verify"),revision:rev,definition:ApplicationRef.optional(),scope:TeachingScope,evidence:z.array(TeachingEvidence).min(1).max(80)}).strict(),
+  z.object({action:z.literal("approval"),revision:rev,id:z.uuid(),decision:z.enum(["approve","return","cancel","retry"]),reason:text(500).optional()}).strict(),
+  z.object({action:z.literal("migrateEvidence"),revision:rev}).strict(),
   z.object({action:z.literal("importMaterials"),revision:rev,entries:z.array(material).min(1).max(500)}).strict(),
   z.object({action:z.literal("reviewMaterials"),revision:rev,decision:z.enum(["assign","verify","reject","reopen"]),
     items:z.array(z.object({id:z.uuid(),revision:rev}).strict()).min(1).max(80),reason:text(500).optional()}).strict(),
@@ -126,10 +137,11 @@ export const TeachingOperation = z.object({
 }).strict();
 export type TeachingOperation = z.infer<typeof TeachingOperation>;
 export const TeachingResult = z.object({
-  status:z.enum(["ok","blocked","conflict"]), revision:rev, reason:z.string().optional(),
+  pause:z.uuid().optional(),status:z.enum(["ok","blocked","conflict"]), revision:rev, reason:z.string().optional(),
   data:z.json().optional()
 }).strict();
 export type TeachingResult = z.infer<typeof TeachingResult>;
+export const TeachingStorage=z.object({format:z.enum(["legacy","embedded","rows"]),evidence:rev,missing:rev,merged:rev}).strict();
 export const TeachingView = z.object({
   state:TeachingState, warning:z.string().optional(),
   quality:z.object({published:rev,rejected:rev,adopted:rev,declined:rev,revised:rev,

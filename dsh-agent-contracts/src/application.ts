@@ -47,6 +47,8 @@ export const ApplicationPolicy=z.object({
 });
 export type ApplicationPolicy=z.infer<typeof ApplicationPolicy>;
 export const StepAccess=z.object({
+  directory:z.boolean().optional(),readEvidence:z.boolean().optional(),proposePoints:z.boolean().optional(),
+  pauseAfterDraft:z.boolean().optional(),
   label, writes:keys, memory:z.boolean().optional(), classroom:z.boolean(), content:z.boolean(), knowledge:z.boolean(),
   skillIds:z.array(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)).max(30)
     .refine(ids=>new Set(ids).size===ids.length).optional()

@@ -1,6 +1,7 @@
+import { NO_MATCHING_CONTINUATION } from "@dsh-agent/contracts";
 import {ObjectStore} from "./objects/store.js";
 import type {ObjectCommand,ObjectBinding,ObjectOperation} from "@dsh-agent/contracts";
-import { TeachingStore } from "@dsh-agent/qinghe-design";
+import { Blocked,TeachingStore } from "@dsh-agent/qinghe-design";
 import type { ShelfQuery, ApplicationBinding, TeachingCommand,TeachingOperation } from "@dsh-agent/contracts";
 import { MemoryStore } from "@dsh-agent/memory/store";
 import type { MemoryManage, MemoryOperation, MemoryResult } from "@dsh-agent/contracts";
@@ -177,13 +178,17 @@ export class RunRepository {
     });
   }
   async teaching(actor:Principal,workspaceId:string,command?:TeachingCommand,binding?:ApplicationBinding) {
+    if(!command)return TeachingStore.read(this.db,actor,workspaceId);
     return this.db.transaction(async tx=>{
-      const design=await TeachingStore.bind(tx,actor,workspaceId,!!command);
-      return command ? design.manage(command,binding) : design.view();
+      const design=await TeachingStore.bind(tx,actor,workspaceId,true);
+      return design.manage(command,binding);
     });
   }
+  async teachingStorage(actor:Principal,workspaceId:string){
+    return this.db.transaction(async tx=>(await TeachingStore.bind(tx,actor,workspaceId,false)).storage());
+  }
   async teachingShelf(actor:Principal,workspaceId:string,query:ShelfQuery){
-    return this.db.transaction(async tx=>(await TeachingStore.bind(tx,actor,workspaceId,false)).shelf.list(query));
+    return this.db.transaction(async tx=>TeachingStore.listMaterials(tx,actor,workspaceId,query));
   }
   async teachingAsset(actor:Principal,workspaceId:string,id:string,version:number){
     return this.db.transaction(async tx=>{
@@ -272,6 +277,8 @@ export class RunRepository {
     // 外部服务调用不占用运行行锁；返回后重新授权，取消/租约到期优先于快照保存。
     const actor = { tenantId: String(initial.tenant_id), uid: String(initial.owner_uid), roles: [] };
     const input = ExecutionInput.parse(await resolve(actor, view(initial),mode));
+    // The resolver and the browser cannot supply a continuation. Claim it under the run and project locks.
+    delete input.continuation;
     if (input.runId !== id || input.context.sessionId !== initial.session_id || input.context.messageId !== initial.message_id ||
       input.definition.id !== input.context.binding.agentDefinitionId || input.definition.version !== input.context.binding.agentDefinitionVersion ||
       input.context.messages.some(m => m.sessionId !== initial.session_id) ||
@@ -290,6 +297,16 @@ export class RunRepository {
       const row = await this.leased(tx, workerId, id, lease);
       if (row.state !== "running" || row.lease_valid !== true) throw new RunError(409, "LEASE_LOST");
       if (row.execution_input) return ExecutionInput.parse(row.execution_input);
+      if(input.context.taskId && input.definition.tools.includes("teaching.design")){
+        const store=await TeachingStore.bind(tx,actor,input.context.binding.workspaceId,true);
+        try{
+          const next=await store.begin(input.context.taskId,input.definition,id);
+          if(next)input.continuation=next;
+        }catch(error){
+          if(error instanceof Blocked)throw new RunError(409,"INVALID_STATE");
+          throw error;
+        }
+      }
       await tx.query("UPDATE run_control.runs SET execution_input=$2 WHERE id=$1", [id, JSON.stringify(input)]);
       return input;
     });
@@ -414,7 +431,15 @@ export class RunRepository {
         const current = await progress(tx, row);
         if (!current.steps.length || current.steps.some(s => s.state !== "succeeded" && s.state !== "skipped")) throw new RunError(409, "INVALID_STATE");
         const last = (await tx.query("SELECT output FROM run_control.workflow_steps WHERE run_id=$1 AND attempt=$2 AND state='succeeded' ORDER BY position DESC LIMIT 1", [id,row.attempt])).rows[0];
-        if (last?.output !== data.output) throw new RunError(409, "INVALID_STATE");
+        const expected=last?.output??(ExecutionInput.parse(row.execution_input).continuation?NO_MATCHING_CONTINUATION:undefined);
+        if (expected !== data.output) throw new RunError(409, "INVALID_STATE");
+      }
+      if(row.execution_input){
+        const snapshot=ExecutionInput.parse(row.execution_input);
+        if(snapshot.continuation){
+          const store=await TeachingStore.bind(tx,{tenantId:String(row.tenant_id),uid:String(row.owner_uid)},snapshot.context.binding.workspaceId,true);
+          await store.end(id,data.state==="succeeded");
+        }
       }
       const result = await tx.query("UPDATE run_control.runs SET state=$2,output=$3,failure_code=$4,result_hash=$5,updated_at=now() " +
         "WHERE id=$1 RETURNING *", [id, data.state, data.state === "succeeded" ? data.output : null,

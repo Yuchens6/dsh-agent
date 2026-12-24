@@ -69,6 +69,10 @@ export function createRunControlApp(options: {
     });
     routes.get("/teaching/:workspaceId",async req=>options.repository.teaching(actors.get(req)!,
       z.object({workspaceId:ResourceId}).parse(req.params).workspaceId));
+    routes.get("/teaching/:workspaceId/storage",async req=>{
+      const {workspaceId}=z.object({workspaceId:ResourceId}).parse(req.params);
+      return options.repository.teachingStorage(actors.get(req)!,workspaceId);
+    });
     routes.get("/teaching/:workspaceId/materials",async req=>{
       const {workspaceId}=z.object({workspaceId:ResourceId}).parse(req.params);
       return options.repository.teachingShelf(actors.get(req)!,workspaceId,ShelfQuery.parse(req.query));

@@ -134,13 +134,13 @@ export function reviewDesk({$,input,button,box,select,row,small,api,submit,path,
     const evidence=select(s.evidence.map(e=>[e.id,refLabel(e)])),quote=small("");
     evidence.onchange=()=>quote.textContent=source(evidence.value)?.quote??"";
     evidence.onchange();
-    const tasks=s.tasks.filter(t=>!t.closed);
+    const tasks=s.tasks.filter(t=>!t.closed&&!s.approvals?.some(a=>a.taskId===t.id&&!["completed","canceled"].includes(a.state)));
     const task=select(tasks.map(t=>[t.id,(t.lesson?"第 "+t.lesson+" 课":"单元")+" · "+(s.classes.find(c=>c.id===t.classroomId)?.name??"通用")+" · "+t.id.slice(0,6)]));
     const list=grid(),filter=options({pending:"待审核",approved:"已通过",rejected:"已退回"});
     filter.value=ui.pointStatus??"pending";
     filter.onchange=()=>{
       ui.pointStatus=filter.value;
-      const records=points.filter(p=>p.status===filter.value).map(p=>{
+      const records=points.filter(p=>p.status===filter.value && (!ui.reviewIds||ui.reviewIds.includes(p.id))).map(p=>{
         const checkbox=pick(),e=source(p.evidenceId);
         const title=input(p.name),type=input(p.category),content=input(p.description,true);
         const basis=select(s.evidence.map(e=>[e.id,refLabel(e)]));
@@ -169,13 +169,14 @@ export function reviewDesk({$,input,button,box,select,row,small,api,submit,path,
           button("重新审核",()=>act("reopen"))),records.map(i=>i.element)));
     };
     filter.onchange();
+    const batch=ui.reviewIds?row(small("仅显示当前审批批次"),button("查看全部批次",()=>{delete ui.reviewIds;filter.onchange();batch.remove();},"quiet")):null;
     return grid(s.evidence.length?[
       fold("手动登记候选",box("已核验证据",evidence),quote,row(box("知识点名称",name),box("知识点类型",category)),box("释义",description),
         button("提交候选",()=>{ui.pointStatus="pending";return submit({action:"points",points:[{name:required(name,"名称"),category:required(category,"类型"),
           description:required(description,"释义"),evidenceId:evidence.value}]});})),
       tasks.length?row(box("提取范围",task),button("让资料助手提取",()=>launch(definition,task.value,
         "仅提取本次教学范围的知识点。由资料步骤使用 teaching_design 的 search 读取已核验原文，再调用 suggestPoints 提交候选，包含 name、category、description 和 evidenceId。等待教师审核，不生成其他草稿。"),"button",!definition)):small("创建备课任务后可由资料助手提取候选。")]:
-      small("请先核验资料。"),box("审核状态",filter),list);
+      small("请先核验资料。"),batch,box("审核状态",filter),list);
   }
   function finding(v){
     const category=options(findings),note=input("",true),part=select([["","整份产物"],...v.parts.map(p=>[p.id,p.id+" · "+p.text.slice(0,36)])]);
@@ -203,7 +204,7 @@ export function reviewDesk({$,input,button,box,select,row,small,api,submit,path,
       small("本项目共发布 "+q.published+" 份，拒绝 "+q.rejected+" 份。自启用评测起，模型建议采纳 "+q.adopted+" 份（含修订后采纳 "+q.revised+" 份），拒绝 "+q.declined+" 份。待定草稿不计入采纳率。"),
       fold("目标覆盖检查 · "+q.gaps.length,small("按当前草稿或正式版的关联编号检查。内容是否恰当仍需教师判断。"),
         q.gaps.map(g=>entry($("strong",{},g.reason),small(g.id+" · v"+g.version+" · "+g.goal+" · "+g.text)))),
-      small("请从具体产物的「记录质量问题」登记误引或其他问题。未解决的当前版本问题会阻止发布。"),
+      small("请从具体产物的「记录质量问题」登记误引或其他问题。未处理问题将阻止后续版本发布。更换错误引用后可继续发布，原问题保留供核对。"),
       open.map(card),fold("已处理记录 · "+(tickets.length-open.length),tickets.filter(t=>t.resolvedAt).map(card)));
   }
   function panel(){

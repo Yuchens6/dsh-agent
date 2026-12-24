@@ -6,20 +6,25 @@ import {check,find,materials,policyOf,ref,type Origin} from "./network.js";
 const normalized=(s:string)=>s.normalize("NFKC").trim().toLowerCase().replace(/\s+/gu," ");
 type Candidates=NonNullable<TeachingOperation["points"]>;
 
-export function addPoints(s:TeachingState,points:Candidates,task?:TeachingTask,origin?:Origin){
+export function addPoints(s:TeachingState,points:Candidates,task?:TeachingTask,origin?:Origin,returnedIds:string[]=[]){
   const permitted=new Set((task?materials(s,task):s.evidence).map(e=>e.id));
   const entries=s.points??[];
   const key=(p:Candidates[number])=>JSON.stringify([p.evidenceId,normalized(p.name),normalized(p.category)]);
-  const seen=new Set(entries.map(key));
+  const returned=new Map(entries.filter(p=>p.status==="rejected" && returnedIds.includes(p.id)).map(p=>[key(p),p]));
+  const seen=new Set(entries.filter(p=>!returned.has(key(p))).map(key));
   const added=[];
   for(const p of points){
     check(permitted.has(p.evidenceId),"知识点必须来自当前范围的已核验资料");
     if(seen.has(key(p)))continue;
     seen.add(key(p));
-    added.push({...p,id:randomUUID(),status:"pending" as const,createdAt:new Date().toISOString(),...origin});
+    const rejected=returned.get(key(p));
+    const candidate={...p,id:rejected?.id??randomUUID(),status:"pending" as const,createdAt:new Date().toISOString(),...origin};
+    added.push(candidate);
   }
   check(added.length,"对应证据下的同类知识点已登记");
-  s.points=[...entries,...added];
+  const replacements=new Map(added.map(p=>[p.id,p]));
+  const existing=new Set(entries.map(p=>p.id));
+  s.points=[...entries.map(p=>replacements.get(p.id)??p),...added.filter(p=>!existing.has(p.id))];
   return {points:added};
 }
 export function correctPoint(s:TeachingState,op:Extract<TeachingCommand,{action:"correctPoint"}>){
@@ -73,7 +78,7 @@ export function feedback(s:TeachingState,op:Extract<TeachingCommand,{action:"fee
   return {finding:entry};
 }
 
-function gaps(s:TeachingState){
+export function gaps(s:TeachingState){
   const result:{id:string;version:number;goal:string;text:string;reason:string}[]=[];
   const versions=s.nodes.flatMap(n=>n.draft??n.current??[]);
   const rules=policyOf(s).objects;
@@ -100,8 +105,8 @@ function gaps(s:TeachingState){
 }
 
 // Count final decisions, not visits or retries. No teacher text is sent to a separate tracking system.
-export async function quality(tx:Sql,args:string[],s:TeachingState,legacy:boolean){
-  const data={published:0,rejected:0,adopted:0,declined:0,revised:0,gaps:gaps(s)};
+export async function decisions(tx:Sql,args:string[],s:TeachingState,legacy:boolean){
+  const data={published:0,rejected:0,adopted:0,declined:0,revised:0};
   if(!s.revision)return data;
   const from=legacy?"run_control.qinghe_versions":"run_control.object_history";
   const v=legacy?"change->'version'":"snapshot->'version'";
@@ -121,4 +126,22 @@ export async function quality(tx:Sql,args:string[],s:TeachingState,legacy:boolea
     }
   }
   return data;
+}
+
+export function blockers(s:TeachingState,v:TeachingVersion){
+  return (s.feedback??[]).filter(f=>!f.resolvedAt && f.id===v.id &&
+    (f.version===v.version || f.category!=="citation" || (f.citationId && v.citations.includes(f.citationId))));
+}
+export function countDecision(data:Awaited<ReturnType<typeof decisions>>,action:string,v?:TeachingVersion){
+  if(!v)return;
+  if(action==="publish"){
+    data.published++;
+    if(v.proposalVersion){
+      data.adopted++;
+      if(v.proposalVersion!==v.version)data.revised++;
+    }
+  }else if(action==="reject"){
+    data.rejected++;
+    if(v.proposalVersion)data.declined++;
+  }
 }
